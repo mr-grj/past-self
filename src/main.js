@@ -2,10 +2,14 @@
 (function () {
   'use strict';
   const PS = window.PS;
-  const { Sim, C, dailySeed, dailyNumber, Save, SKINS, Sfx, Ads, Render, GHOST, GEM_COL } = PS;
+  const { Sim, C, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, Sfx, Ads, LB, Render, GHOST, GEM_COL } = PS;
   const cfg = window.PS_CONFIG || {};
   const $ = (id) => document.getElementById(id);
+  const COIN = '<i class="coin"></i>';
+  const NAME_RE = /^[A-Za-z0-9 _.-]{2,14}$/;
   const vibrate = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const byId = (list, id) => list.find((x) => x.id === id) || list[0];
 
   const DEATH_LINES = [
     'YOUR PAST CAUGHT UP', 'HAUNTED BY YOURSELF', 'PAST YOU 1 · YOU 0', 'YOU WERE IN YOUR OWN WAY',
@@ -13,21 +17,26 @@
   ];
 
   const G = {
-    state: 'boot', // menu | shop | ready | play | dying | continue | over | pause
-    sim: null, demo: null, demoWait: 0, daily: false, slow: 0, acc: 0, last: 0,
+    state: 'boot', // menu | shop | board | ready | play | dying | continue | over | pause | watch | watchend
+    sim: null, demo: null, demoWait: 0, daily: false, runDay: '', slow: 0, acc: 0, last: 0,
     keys: { left: false, right: false }, pointers: new Map(),
-    run: null, doubled: false, adBusy: false, maxGhosts: 0, contTimer: 0, overAt: 0,
+    run: null, rec: null, replayCode: '', doubled: false, adBusy: false, contTimer: 0, overAt: 0,
+    watch: null, shopTab: 'trail', boardDay: 'today',
+    ghostCol: GHOST, skin: SKINS[0],
     hud: {},
     bot: /[?&]bot=1/.test(location.search), // debug: autopilot plays real runs
   };
 
   // ---------------- screens ----------------
-  const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue'];
+  const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend'];
   function show(id) {
     if (id) $('hint').classList.add('hidden');
     SCREENS.forEach((s) => $(s).classList.toggle('hidden', s !== id));
-    const inGame = !id || id === 'pause' || id === 'continue';
-    $('hud').classList.toggle('hidden', !(G.sim && (inGame || id === 'over')));
+    const inGame = !id || ['pause', 'continue', 'over', 'watchend'].includes(id);
+    $('hud').classList.toggle('hidden', !(G.sim && inGame));
+    $('topbar').classList.toggle('hidden', id !== 'menu');
+    $('watchbar').classList.toggle('hidden', G.state !== 'watch');
+    $('btn-pause').classList.toggle('hidden', G.state === 'watch' || G.state === 'watchend');
   }
   function toast(html, ms) {
     const el = document.createElement('div');
@@ -37,6 +46,11 @@
     setTimeout(() => el.remove(), (ms || 2600) + 500);
   }
   function bump(el) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+  function setLook(skin, ghostColor) {
+    G.skin = skin; G.ghostCol = ghostColor;
+    document.documentElement.style.setProperty('--ghost', ghostColor);
+  }
+  function resetFx() { Render.particles = []; Render.floaters = []; Render.rings = []; Render.shake = 0; Render.flash = 0; }
 
   // ---------------- menu ----------------
   function renderMenu() {
@@ -45,38 +59,62 @@
     $('menu-best').textContent = d.best.toLocaleString();
     $('daily-label').textContent = `DAILY #${dailyNumber()}`;
     $('daily-best').textContent = d.daily.best ? `today's best ${d.daily.best}` : 'same run for everyone today';
-    $('btn-mute').textContent = d.muted ? '🔇' : '🔊';
+    $('btn-mute').classList.toggle('muted', d.muted);
     $('btn-tip').classList.toggle('hidden', !cfg.tipUrl);
+    $('btn-board').classList.toggle('hidden', !LB.enabled);
     const ul = $('missions-list'); ul.innerHTML = '';
     for (const m of d.missions) {
       const li = document.createElement('li');
       const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
-      li.innerHTML = `<span class="m-text">${Save.missionText(m)}</span><span class="m-reward">+${m.reward}🪙</span><div class="bar"><i style="width:${pct}%"></i></div>`;
+      li.innerHTML = `<span class="m-text">${Save.missionText(m)}</span><span class="m-reward">+${m.reward}${COIN}</span><div class="bar-p"><i style="width:${pct}%"></i></div>`;
       ul.appendChild(li);
     }
   }
   function goMenu() {
-    G.state = 'menu'; G.sim = null;
+    G.state = 'menu'; G.sim = null; G.watch = null;
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
     Ads.gameplayStop();
     renderMenu(); show('menu');
   }
 
   // ---------------- shop ----------------
   function renderShop() {
-    const d = Save.data;
+    const d = Save.data, now = new Date();
+    const ghostTab = G.shopTab === 'ghost';
+    const list = ghostTab ? GHOSTS : SKINS;
+    const owned = ghostTab ? d.ghostSkins : d.skins;
+    const current = ghostTab ? d.ghostSkin : d.skin;
     $('shop-coins').textContent = d.coins.toLocaleString();
+    document.querySelectorAll('#shop-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === G.shopTab));
+
+    const seasonal = list.filter((s) => s.months && PS.inSeason(s, now));
+    const banner = $('shop-season');
+    banner.classList.toggle('hidden', !seasonal.length);
+    if (seasonal.length) {
+      const days = Math.min(...seasonal.map((s) => PS.seasonDaysLeft(s, now)));
+      banner.textContent = `LIMITED DROP · ${seasonal.map((s) => s.name).join(', ')} · gone in ${days} day${days === 1 ? '' : 's'}`;
+    }
+
     const grid = $('shop-grid'); grid.innerHTML = '';
-    for (const s of SKINS) {
-      const owned = d.skins.includes(s.id), eq = d.skin === s.id;
+    for (const s of list) {
+      const has = owned.includes(s.id), eq = current === s.id;
+      if (s.months && !has && !PS.inSeason(s, now)) continue; // out of season and not owned
       const card = document.createElement('button');
-      card.className = 'skin' + (eq ? ' eq' : '') + (!owned && d.coins < s.price ? ' poor' : '');
-      const sw = s.color === 'rainbow' ? 'conic-gradient(#f55,#fd5,#5f8,#5cf,#a7f,#f55)' : s.color;
-      card.innerHTML = `<i style="background:${sw};box-shadow:0 0 18px ${s.color === 'rainbow' ? '#fff' : s.color}"></i><b>${s.name}</b><small>${eq ? 'EQUIPPED' : owned ? 'EQUIP' : '🪙 ' + s.price.toLocaleString()}</small>`;
+      card.className = 'skin' + (eq ? ' eq' : '') + (!has && d.coins < s.price ? ' poor' : '');
+      let sw;
+      if (s.color === 'rainbow') sw = 'background:conic-gradient(#f55,#fd5,#5f8,#5cf,#a7f,#f55);box-shadow:0 0 18px #fff';
+      else if (s.color === 'candy') sw = 'background:repeating-linear-gradient(45deg,#ff2b4a 0 5px,#fff 5px 10px);box-shadow:0 0 18px #ff2b4a';
+      else if (ghostTab) sw = `background:radial-gradient(circle,#fff 0 28%,${s.color} 42%,transparent 72%);box-shadow:0 0 20px ${s.color}`;
+      else sw = `background:${s.color};box-shadow:0 0 18px ${s.color}`;
+      const ltd = s.months && !has ? '<span class="ltd">LIMITED</span>' : '';
+      card.innerHTML = `${ltd}<i class="sw" style="${sw}"></i><b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : COIN + s.price.toLocaleString()}</small>`;
       card.onclick = () => {
         Sfx.click();
-        if (owned) { d.skin = s.id; }
-        else if (d.coins >= s.price) { d.coins -= s.price; d.skins.push(s.id); d.skin = s.id; Sfx.coin(); toast(`Unlocked <b>${s.name}</b>!`); }
-        else { toast(`Need ${(s.price - d.coins).toLocaleString()} more 🪙`); return; }
+        if (!has) {
+          if (d.coins < s.price) { toast(`Need ${(s.price - d.coins).toLocaleString()} more ${COIN}`); return; }
+          d.coins -= s.price; owned.push(s.id); Sfx.coin(); toast(`Unlocked <b>${s.name}</b>!`);
+        }
+        if (ghostTab) d.ghostSkin = s.id; else d.skin = s.id;
         Save.save(); renderShop();
       };
       grid.appendChild(card);
@@ -84,23 +122,113 @@
     const free = $('btn-free-coins');
     const left = 5 - (d.freeCoinsDay === PS.today() ? d.freeCoinsUsed || 0 : 0);
     free.classList.toggle('hidden', !Ads.hasAds || left <= 0);
-    free.textContent = `📺 +60 🪙 (${left} left today)`;
+    free.innerHTML = `WATCH AD · +60 ${COIN} <small>(${left} left today)</small>`;
+  }
+
+  // ---------------- leaderboard ----------------
+  function boardDayKey() {
+    return G.boardDay === 'today' ? dayKey() : dayKey(new Date(Date.now() - 86400000));
+  }
+  async function openBoard(dayTab) {
+    if (!LB.enabled) return;
+    G.state = 'board'; G.boardDay = dayTab || G.boardDay || 'today';
+    show('board');
+    document.querySelectorAll('#board-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.day === G.boardDay));
+    const day = boardDayKey();
+    $('board-title').textContent = `DAILY #${dailyNumber(day)}`;
+    const list = $('board-list'); list.innerHTML = '';
+    const status = $('board-status');
+    status.textContent = 'Loading…';
+    const render = (rows) => {
+      if (G.state !== 'board' || boardDayKey() !== day) return;
+      list.innerHTML = '';
+      rows.forEach((r, i) => {
+        const li = document.createElement('li');
+        if (r.is_me) li.className = 'me';
+        li.innerHTML = `<span class="rk">${i + 1}</span><span class="nm">${esc(r.name)}</span><span class="sc">${r.score.toLocaleString()}</span><button class="chip" aria-label="Watch">▶</button>`;
+        li.querySelector('button').onclick = () => {
+          Sfx.init(); Sfx.click();
+          try { startWatch(Object.assign(Replay.decode(r.replay), { name: r.name }), 'board'); } catch (e) { toast('Replay unavailable'); }
+        };
+        list.appendChild(li);
+      });
+    };
+    try {
+      const rows = await LB.top(day, Save.data.player, render);
+      if (G.state !== 'board' || boardDayKey() !== day) return;
+      render(rows);
+      const who = Save.data.name ? `Playing as <b>${esc(Save.data.name)}</b> · <button class="link" id="btn-rename">change</button>` : '';
+      status.innerHTML = (rows.length ? '' : (G.boardDay === 'today' ? 'No runs yet today. Be the first! ' : 'No runs that day. ')) + who;
+      const rn = $('btn-rename'); if (rn) rn.onclick = rename;
+    } catch (e) {
+      console.warn(e);
+      status.textContent = "Couldn't reach the leaderboard. Try again later.";
+    }
+  }
+  function rename() {
+    const n = (window.prompt('Leaderboard name (2–14 letters, numbers, space . _ -)', Save.data.name || '') || '').trim();
+    if (!n) return;
+    if (!NAME_RE.test(n)) { toast('Use 2–14 letters, numbers, space . _ -'); return; }
+    Save.data.name = n; Save.save();
+    if (Save.data.daily.best && Save.data.daily.replay) submitDaily().catch(() => {});
+    openBoard();
+  }
+  async function submitDaily() {
+    const d = Save.data;
+    if (!LB.enabled || !d.name || !d.daily.best || !d.daily.replay) return null;
+    const rep = Replay.decode(d.daily.replay);
+    const v = Replay.verify(rep);
+    return LB.submit({ player: d.player, name: d.name, day: rep.day, score: v.score, gems: v.gems, time: v.time, replay: d.daily.replay });
+  }
+  async function showDailyRank() {
+    const st = $('lb-status');
+    st.textContent = 'Submitting…';
+    try {
+      const rank = await submitDaily();
+      st.innerHTML = `You're <b>#${rank}</b> today · <button class="link" id="lb-view">view board</button>`;
+    } catch (e) {
+      console.warn(e);
+      st.innerHTML = 'Couldn\'t reach the leaderboard · <button class="link" id="lb-view">retry</button>';
+    }
+    const v = $('lb-view'); if (v) v.onclick = () => { Sfx.click(); openBoard('today'); };
+  }
+  function renderOverBoard(res) {
+    const box = $('over-lb');
+    const on = G.daily && LB.enabled && G.run.score > 0;
+    box.classList.toggle('hidden', !on);
+    if (!on) return;
+    const form = $('name-form'), st = $('lb-status');
+    if (!Save.data.name) {
+      form.classList.remove('hidden');
+      st.textContent = `Join today's leaderboard with your best (${Save.data.daily.best}).`;
+    } else {
+      form.classList.add('hidden');
+      if (res.dailyBest) showDailyRank();
+      else {
+        st.innerHTML = `Today's best: <b>${Save.data.daily.best}</b> · <button class="link" id="lb-view">view board</button>`;
+        $('lb-view').onclick = () => { Sfx.click(); openBoard('today'); };
+      }
+    }
   }
 
   // ---------------- run lifecycle ----------------
   function startRun(daily) {
     G.daily = !!daily;
-    const seed = daily ? dailySeed() : (Math.random() * 2 ** 32) >>> 0;
+    G.runDay = dayKey();
+    const seed = daily ? dailySeed(G.runDay) : (Math.random() * 2 ** 32) >>> 0;
     G.sim = new Sim(seed);
-    G.acc = 0; G.maxGhosts = 0; G.doubled = false;
+    G.rec = new Replay.Recorder();
+    G.watch = null;
+    G.acc = 0; G.doubled = false;
     G.keys.left = G.keys.right = false; G.pointers.clear();
-    Render.particles = []; Render.floaters = []; Render.rings = [];
-    $('hud-mode').textContent = daily ? `DAILY #${dailyNumber()}` : '';
+    setLook(Save.skin(), Save.ghost().color);
+    resetFx();
+    $('hud-mode').textContent = daily ? `DAILY #${dailyNumber(G.runDay)}` : '';
     toReady();
     if (G.bot) {
       beginPlay();
       const ff = +(location.search.match(/[?&]ff=(\d+)/) || [])[1] || 0; // debug fast-forward
-      for (let i = 0; i < ff * C.HZ && G.sim.alive; i++) { G.sim.update(G.sim.botTurn()); handleEvents(G.sim, true); }
+      for (let i = 0; i < ff * C.HZ && G.sim.alive; i++) { const t = G.sim.botTurn(); G.rec.push(t); G.sim.update(t); handleEvents(G.sim, true); }
       if (!G.sim.alive) {
         onDeath();
         const go = (location.search.match(/[?&]go=(\w+)/) || [])[1]; // debug: jump to end screens
@@ -141,17 +269,25 @@
     if (ok && G.sim.revive()) { handleEvents(G.sim, false); toReady(); }
     else finishRun();
   }
+  function encodeRun(name) {
+    const s = G.sim;
+    return Replay.encode({
+      daily: G.daily, seed: s.seed, dailyNumber: dailyNumber(G.runDay),
+      skin: G.skin.id, ghost: Save.data.ghostSkin, name: name || Save.data.name || '', score: s.score,
+    }, G.rec);
+  }
   function finishRun() {
     const s = G.sim;
+    G.replayCode = encodeRun();
     G.run = {
       score: s.score, gems: s.gems, grazes: s.grazes, time: Math.round(s.time), exactTime: s.time,
-      bestChain: s.bestChain, ghosts: G.maxGhosts, rewinds: s.rewinds,
+      bestChain: s.bestChain, ghosts: s.maxGhosts, rewinds: s.rewinds, replay: G.replayCode,
     };
     const res = Save.applyRun(G.run, G.daily);
     Save.data.deathsSinceAd++; Save.save();
     G.state = 'over'; G.overAt = performance.now();
     $('over-title').textContent = DEATH_LINES[Math.floor(Math.random() * DEATH_LINES.length)];
-    $('over-mode').textContent = G.daily ? `DAILY #${dailyNumber()}` : '';
+    $('over-mode').textContent = G.daily ? `DAILY #${dailyNumber(G.runDay)}` : '';
     $('over-score').textContent = '0';
     countUp($('over-score'), s.score, 700);
     $('over-newbest').classList.toggle('hidden', !(res.newBest || res.dailyBest));
@@ -159,26 +295,27 @@
     $('over-best').textContent = Save.data.best.toLocaleString();
     $('st-gems').textContent = s.gems; $('st-graze').textContent = s.grazes;
     $('st-time').textContent = s.time.toFixed(1) + 's'; $('st-chain').textContent = '×' + (s.bestChain + 1);
-    $('st-ghosts').textContent = G.maxGhosts;
+    $('st-ghosts').textContent = s.maxGhosts;
     $('over-coins').textContent = '+' + res.coins;
     G.runCoins = res.coins;
     $('btn-double').classList.toggle('hidden', res.coins <= 0);
     $('btn-double').disabled = false;
-    $('btn-double').textContent = `${Ads.hasAds ? '📺 ' : ''}DOUBLE COINS`;
+    $('btn-double').textContent = Ads.hasAds ? 'WATCH AD · DOUBLE' : 'DOUBLE COINS';
     const ml = $('over-missions'); ml.innerHTML = '';
     res.completed.forEach((m, i) => {
       const li = document.createElement('li');
-      li.innerHTML = `✅ ${m.text} <b>+${m.reward}🪙</b>`;
+      li.innerHTML = `✓ ${m.text} <b>+${m.reward}</b>${COIN}`;
       li.style.animationDelay = 0.5 + i * 0.25 + 's';
       ml.appendChild(li);
       setTimeout(() => Sfx.coin(), 500 + i * 250);
     });
+    renderOverBoard(res);
     if (res.newBest) { setTimeout(() => Sfx.best(), 300); Ads.happy(); }
     $('over').classList.add('locked');
     setTimeout(() => $('over').classList.remove('locked'), 550);
     show('over');
   }
-  async function playAgain() {
+  async function playAgain(daily) {
     if (G.adBusy) return;
     const d = Save.data, now = Date.now();
     if (Ads.hasAds && d.deathsSinceAd >= (cfg.interstitialEvery || 3) && now - d.lastAdAt > (cfg.interstitialMinGapSec || 90) * 1000) {
@@ -187,7 +324,7 @@
       G.adBusy = false;
       d.deathsSinceAd = 0; d.lastAdAt = Date.now(); Save.save();
     }
-    startRun(G.daily);
+    startRun(daily === undefined ? G.daily : daily);
   }
   async function doubleCoins() {
     if (G.adBusy || G.doubled) return;
@@ -204,25 +341,75 @@
   }
   function pause() {
     if (G.state !== 'play' && G.state !== 'ready') return;
-    G.pausedFrom = G.state; G.state = 'pause';
+    G.state = 'pause';
     Ads.gameplayStop();
     show('pause');
   }
   function resume() {
     if (G.state !== 'pause') return;
-    show(null); toReady();
+    toReady();
+  }
+
+  // ---------------- replays ----------------
+  function startWatch(rep, from) {
+    const skin = byId(SKINS, rep.skin), ghost = byId(GHOSTS, rep.ghost);
+    G.watch = { rep, player: new Replay.Player(rep), speed: 1, hold: 0.6, revivePause: false, endIn: -1, from };
+    G.sim = G.watch.player.sim;
+    G.state = 'watch'; G.acc = 0;
+    setLook(skin, ghost.color);
+    resetFx();
+    $('hud-mode').textContent = rep.daily ? `DAILY #${rep.dailyNumber}` : '';
+    $('wb-name').textContent = rep.name || 'Someone';
+    $('wb-mode').textContent = rep.daily ? `DAILY #${rep.dailyNumber}` : '';
+    $('btn-speed').textContent = '1×';
+    show(null);
+  }
+  function watchTick(dt) {
+    const w = G.watch, p = w.player, s = p.sim;
+    if (w.endIn >= 0) { w.endIn -= dt; if (w.endIn < 0) watchEnd(); return; }
+    if (w.hold > 0) { w.hold -= dt; return; }
+    if (!s.alive || p.done) {
+      if (p.done) { w.endIn = 1.0; return; }
+      if (!w.revivePause) { w.revivePause = true; w.hold = 1.0; Render.float(s.x, s.y - 40, 'REVIVE', '#5cffb0', 18, 1); return; }
+    }
+    G.acc += dt * w.speed;
+    while (G.acc >= C.DT) {
+      G.acc -= C.DT;
+      if (!p.step()) break;
+      handleEvents(s, w.speed > 1);
+      if (!s.alive) { G.acc = 0; break; }
+    }
+  }
+  function watchEnd() {
+    const w = G.watch, s = w.player.sim, rep = w.rep;
+    G.state = 'watchend';
+    const ok = !s.alive && s.score === rep.score;
+    $('we-mode').textContent = rep.daily ? `DAILY #${rep.dailyNumber}` : '';
+    $('we-title').textContent = `${(rep.name || 'SOMEONE').toUpperCase()} SCORED`;
+    $('we-score').textContent = s.score.toLocaleString();
+    $('we-sub').textContent = `${s.gems} gems · ${s.time.toFixed(1)}s · ${s.maxGhosts} past selves` + (ok ? ' · verified ✓' : '');
+    const todays = rep.daily && rep.day === dayKey();
+    $('btn-we-play').textContent = todays ? 'BEAT IT' : 'PLAY';
+    show('watchend');
+  }
+  function exitWatch() {
+    const from = G.watch && G.watch.from;
+    G.watch = null; G.sim = null;
+    if (from === 'board') openBoard(); else goMenu();
   }
 
   async function share() {
     const r = G.run; if (!r) return;
     const url = cfg.shareUrl || location.origin + location.pathname;
-    const head = G.daily ? `PAST SELF · Daily #${dailyNumber()}` : 'PAST SELF';
-    const text = `${head}\n🏆 ${r.score} pts · 💎 ${r.gems} · ⚡×${r.bestChain + 1} · ⏱ ${r.exactTime.toFixed(1)}s\nOutran ${r.ghosts} of my past selves ${'👻'.repeat(Math.min(r.ghosts, 12))}\nCan you outrun yours? ${url}`;
+    const head = G.daily ? `PAST SELF · Daily #${dailyNumber(G.runDay)}` : 'PAST SELF';
+    const link = `${url}#w=${encodeRun()}`;
+    const text = `${head}\n🏆 ${r.score} pts · 💎 ${r.gems} · ⚡×${r.bestChain + 1} · ⏱ ${r.exactTime.toFixed(1)}s\nOutran ${r.ghosts} of my past selves ${'👻'.repeat(Math.min(r.ghosts, 12))}\nWatch my run & try to beat it:`;
     if (navigator.share) {
-      try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+      try { await navigator.share({ text, url: link }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
     }
-    try { await navigator.clipboard.writeText(text); toast('Copied — paste it anywhere!'); }
-    catch (e) { window.prompt('Copy your result:', text); }
+    const full = `${text} ${link}`;
+    try { await navigator.clipboard.writeText(full); toast('Copied, with a link to watch your run!'); }
+    catch (e) { window.prompt('Copy your result:', full); }
   }
 
   function countUp(el, to, ms) {
@@ -238,7 +425,9 @@
   // ---------------- events -> juice ----------------
   function handleEvents(sim, silent) {
     const sfx = silent ? null : Sfx;
-    const skin = Save.skin();
+    const skinCol = Render.skinSolid(G.state === 'menu' || G.state === 'shop' ? SKINS[0] : G.skin);
+    const GH = G.state === 'menu' || G.state === 'shop' ? GHOST : G.ghostCol;
+    const watching = G.state === 'watch';
     for (const e of sim.drainEvents()) {
       switch (e.type) {
         case 'gem': {
@@ -249,15 +438,14 @@
           if (e.chain >= 2 && e.fast) Render.float(e.x, e.y - 52, `×${e.mult} CHAIN`, '#fff', 16, 0.8);
           if (!e.fast && sim.gems > 1) Render.float(e.x, e.y + 24, 'chain lost', '#9a92c8', 13, 0.7);
           Render.kick(5);
-          if (sfx) { sfx.gem(e.chain); vibrate(8); }
-          if (!silent && e.chain === 5) Ads.happy();
+          if (sfx) { sfx.gem(e.chain); if (!watching) vibrate(8); }
+          if (!silent && !watching && e.chain === 5) Ads.happy();
           break;
         }
         case 'ghost':
-          G.maxGhosts = Math.max(G.maxGhosts, e.count);
-          Render.ring(e.x, e.y, GHOST, 6, 90, 0.7, 4);
-          Render.burst(e.x, e.y, GHOST, 14, 160, 0.6, 4);
-          if (!silent) Render.float(e.x, e.y - 40, e.cause === 'expire' ? 'TOO SLOW!' : `PAST SELF #${e.count}`, GHOST, 15, 1.1);
+          Render.ring(e.x, e.y, GH, 6, 90, 0.7, 4);
+          Render.burst(e.x, e.y, GH, 14, 160, 0.6, 4);
+          if (!silent) Render.float(e.x, e.y - 40, e.cause === 'expire' ? 'TOO SLOW!' : `PAST SELF #${e.count}`, GH, 15, 1.1);
           if (sfx) e.cause === 'expire' ? sfx.expire() : sfx.ghost();
           break;
         case 'expire':
@@ -267,7 +455,7 @@
           Render.float(e.x, e.y - 26, `CLOSE! +${e.pts}`, '#ffffff', 16, 0.8);
           Render.burst(e.x, e.y, '#ffffff', 8, 180, 0.35, 3);
           Render.kick(3);
-          if (sfx) { sfx.graze(); vibrate(5); }
+          if (sfx) { sfx.graze(); if (!watching) vibrate(5); }
           break;
         case 'rewind':
           Render.burst(e.x, e.y, '#c77dff', 30, 300, 0.8, 5);
@@ -281,15 +469,15 @@
           if (sfx) sfx.phase();
           break;
         case 'bounce':
-          Render.burst(e.x, e.y, Render.skinColor(skin, 0), 5, 120, 0.3, 3);
+          Render.burst(e.x, e.y, skinCol, 5, 120, 0.3, 3);
           if (sfx) sfx.bounce();
           break;
         case 'death':
-          Render.burst(e.x, e.y, Render.skinColor(skin, 0), 50, 420, 1.1, 6);
-          Render.burst(e.x, e.y, GHOST, 30, 300, 0.9, 5);
+          Render.burst(e.x, e.y, skinCol, 50, 420, 1.1, 6);
+          Render.burst(e.x, e.y, GH, 30, 300, 0.9, 5);
           Render.ring(e.x, e.y, '#ffffff', 5, 140, 0.6, 5);
-          if (!silent) { Render.kick(22); Render.flashScreen(GHOST, 0.35); }
-          if (sfx) { sfx.death(); vibrate(70); }
+          if (!silent) { Render.kick(22); Render.flashScreen(GH, 0.35); }
+          if (sfx) { sfx.death(); if (!watching) vibrate(70); }
           break;
         case 'revive':
           e.removed.forEach((p) => { Render.burst(p.x, p.y, '#c77dff', 16, 220, 0.7, 4); });
@@ -311,10 +499,16 @@
     return (r ? 1 : 0) - (l ? 1 : 0);
   }
   function anyInput() { Sfx.init(); if (G.state === 'ready') beginPlay(); }
+  function cycleSpeed() {
+    if (!G.watch) return;
+    const w = G.watch; w.speed = w.speed === 1 ? 2 : w.speed === 2 ? 4 : 1;
+    $('btn-speed').textContent = w.speed + '×';
+  }
 
   function bindInput() {
     const KEYL = ['ArrowLeft', 'KeyA'], KEYR = ['ArrowRight', 'KeyD'];
     window.addEventListener('keydown', (e) => {
+      if (e.target && e.target.tagName === 'INPUT') return;
       if (KEYL.includes(e.code)) { G.keys.left = true; anyInput(); e.preventDefault(); }
       else if (KEYR.includes(e.code)) { G.keys.right = true; anyInput(); e.preventDefault(); }
       else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp' || e.code === 'KeyW') {
@@ -325,8 +519,12 @@
         else if (G.state === 'over' && performance.now() - G.overAt > 550) playAgain();
         else if (G.state === 'ready') beginPlay();
         else if (G.state === 'pause') resume();
+        else if (G.state === 'watch') cycleSpeed();
+        else if (G.state === 'watchend') $('btn-we-play').click();
       } else if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (G.state === 'pause') resume(); else pause();
+        if (G.state === 'pause') resume();
+        else if (G.state === 'watch' || G.state === 'watchend') exitWatch();
+        else pause();
       }
     });
     window.addEventListener('keyup', (e) => {
@@ -349,6 +547,7 @@
     window.addEventListener('blur', () => { G.keys.left = G.keys.right = false; G.pointers.clear(); pause(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
     window.addEventListener('resize', () => Render.resize());
+    window.addEventListener('hashchange', () => { const rep = hashReplay(); if (rep) startWatch(rep, 'link'); });
   }
 
   function bindButtons() {
@@ -357,17 +556,41 @@
     on('btn-daily', () => startRun(true));
     on('btn-shop', () => { G.state = 'shop'; renderShop(); show('shop'); });
     on('btn-shop-back', goMenu);
+    document.querySelectorAll('#shop-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); G.shopTab = b.dataset.tab; renderShop(); }));
+    on('btn-board', () => openBoard('today'));
+    on('btn-board-back', goMenu);
+    on('btn-board-play', () => startRun(true));
+    document.querySelectorAll('#board-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); openBoard(b.dataset.day); }));
     on('btn-mute', () => { Save.data.muted = !Save.data.muted; Sfx.setMuted(Save.data.muted); Save.save(); renderMenu(); });
     on('btn-tip', () => window.open(cfg.tipUrl, '_blank', 'noopener'));
     on('btn-again', () => { if (!$('over').classList.contains('locked')) playAgain(); });
     on('btn-over-menu', goMenu);
     on('btn-share', share);
+    on('btn-watch', () => startWatch(Replay.decode(encodeRun()), 'over'));
     on('btn-double', doubleCoins);
     on('btn-revive', revive);
     on('btn-skip', () => { if (G.state === 'continue') finishRun(); });
     on('btn-pause', pause);
     on('btn-resume', resume);
     on('btn-pause-menu', goMenu);
+    on('btn-speed', cycleSpeed);
+    on('btn-watch-exit', exitWatch);
+    on('btn-we-again', () => startWatch(G.watch.rep, G.watch.from));
+    on('btn-we-menu', exitWatch);
+    on('btn-we-play', () => {
+      const rep = G.watch && G.watch.rep;
+      if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+      playAgain(!!(rep && rep.daily && rep.day === dayKey()));
+    });
+    $('name-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const n = $('name-input').value.trim();
+      if (!NAME_RE.test(n)) { toast('Use 2–14 letters, numbers, space . _ -'); return; }
+      Save.data.name = n; Save.save();
+      $('name-input').blur();
+      $('name-form').classList.add('hidden');
+      showDailyRank();
+    });
     on('btn-free-coins', async () => {
       if (G.adBusy) return;
       G.adBusy = true; const ok = await Ads.rewarded(); G.adBusy = false;
@@ -376,7 +599,7 @@
       if (d.freeCoinsDay !== PS.today()) { d.freeCoinsDay = PS.today(); d.freeCoinsUsed = 0; }
       d.freeCoinsUsed++; d.coins += 60; Save.save(); Sfx.coin(); renderShop();
     });
-    $('revive-label').textContent = Ads.hasAds ? '📺 REVIVE' : 'REVIVE';
+    $('revive-label').textContent = Ads.hasAds ? 'WATCH AD · REVIVE' : 'REVIVE';
   }
 
   // ---------------- HUD ----------------
@@ -394,7 +617,6 @@
   function demoTick(dt) {
     if (!G.demo || (!G.demo.alive && (G.demoWait -= dt) <= 0)) {
       G.demo = new Sim((Math.random() * 2 ** 32) >>> 0);
-      // fast-forward a little so the menu shows ghosts immediately
       for (let i = 0; i < 1200 && G.demo.alive; i++) G.demo.update(G.demo.botTurn());
       if (!G.demo.alive) G.demo = new Sim(1);
       G.demo.drainEvents();
@@ -417,7 +639,9 @@
       G.acc += dt;
       const turn = turnInput();
       while (G.acc >= C.DT) {
-        G.sim.update(G.bot ? G.sim.botTurn() : turn);
+        const t = G.bot ? G.sim.botTurn() : turn;
+        G.rec.push(t);
+        G.sim.update(t);
         G.acc -= C.DT;
         handleEvents(G.sim, false);
         if (!G.sim.alive) { onDeath(); break; }
@@ -428,19 +652,26 @@
     } else if (st === 'continue') {
       if (!G.adBusy) {
         G.contTimer -= dt;
-        const f = Math.max(0, G.contTimer / 5);
-        $('cont-ring').style.setProperty('--p', f);
+        $('cont-ring').style.setProperty('--p', Math.max(0, G.contTimer / 5));
         $('cont-num').textContent = Math.ceil(Math.max(0, G.contTimer));
         if (G.contTimer <= 0) finishRun();
       }
-    } else if (st === 'menu' || st === 'shop') {
+    } else if (st === 'watch') {
+      watchTick(dt);
+    } else if (st === 'menu' || st === 'shop' || st === 'board') {
       demoTick(dt);
     }
     Render.tick(dt);
-    const showSim = st === 'menu' || st === 'shop' ? G.demo : G.sim;
-    Render.draw(showSim, st === 'menu' || st === 'shop' ? SKINS[0] : Save.skin(), {});
-    if (G.sim && st !== 'menu' && st !== 'shop') updateHud();
+    const attract = st === 'menu' || st === 'shop' || st === 'board';
+    Render.draw(attract ? G.demo : G.sim, attract ? SKINS[0] : G.skin, { ghost: attract ? GHOST : G.ghostCol });
+    if (G.sim && !attract) updateHud();
     requestAnimationFrame(frame);
+  }
+
+  function hashReplay() {
+    const m = location.hash.match(/^#w=([A-Za-z0-9_-]+)/);
+    if (!m) return null;
+    try { return Replay.decode(m[1]); } catch (e) { toast('That replay link is broken'); return null; }
   }
 
   // ---------------- boot ----------------
@@ -451,13 +682,13 @@
     bindInput();
     await Ads.init();
     bindButtons();
-    goMenu();
+    const rep = hashReplay();
+    if (rep) { renderMenu(); startWatch(rep, 'link'); } else goMenu();
     Ads.loadingDone();
-    if (G.bot) startRun(/[?&]daily=1/.test(location.search));
     const streak = Save.claimStreak();
-    if (streak) setTimeout(() => toast(`🔥 Day ${Save.data.streak.count} streak! <b>+${streak} 🪙</b>`, 3200), 600);
-    renderMenu();
+    if (streak) setTimeout(() => toast(`Day ${Save.data.streak.count} streak! <b>+${streak}</b>${COIN}`, 3200), 600);
     requestAnimationFrame(frame);
+    if (G.bot) startRun(/[?&]daily=1/.test(location.search));
     if ('serviceWorker' in navigator && location.protocol === 'https:' && Ads.provider === 'none') {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }

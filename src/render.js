@@ -27,6 +27,9 @@
       this.scale = Math.min((w - pad * 2) / C.W, (h - top - pad) / C.H);
       this.ox = (w - C.W * this.scale) / 2;
       this.oy = top + (h - top - pad - C.H * this.scale) / 2;
+      const root = document.documentElement.style;
+      root.setProperty('--ax', this.ox + 'px');
+      root.setProperty('--aw', C.W * this.scale + 'px');
       this.buildBg();
     },
 
@@ -89,18 +92,23 @@
 
     skinColor(skin, offset) {
       if (skin.color === 'rainbow') return `hsl(${(this.t * 120 + (offset || 0)) % 360},100%,65%)`;
+      if (skin.color === 'candy') return Math.floor((offset || 0) / 28) % 2 ? '#ffffff' : '#ff2b4a';
       return skin.color;
     },
+    /** A solid colour that represents a skin (glows, particles). */
+    skinSolid(skin) { return skin.color === 'rainbow' ? '#ffffff' : skin.color === 'candy' ? '#ff2b4a' : skin.color; },
 
     // ---------- frame ----------
     draw(sim, skin, opts) {
+      opts = opts || {};
+      this.ghostCol = opts.ghost || GHOST;
       const ctx = this.ctx, s = this.scale;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.drawImage(this.bg, 0, 0, this.w, this.h);
       const sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
       ctx.translate(this.ox + sx, this.oy + sy);
       ctx.scale(s, s);
-      if (sim) this.drawWorld(sim, skin, opts || {});
+      if (sim) this.drawWorld(sim, skin, opts);
       this.drawFx();
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       if (this.flash > 0.01) {
@@ -110,7 +118,7 @@
     },
 
     drawWorld(sim, skin, opts) {
-      const ctx = this.ctx, hx = sim.hx, hy = sim.hy, t = this.t;
+      const ctx = this.ctx, hx = sim.hx, hy = sim.hy, t = this.t, GHOST = this.ghostCol;
 
       // origin portal
       const lastGhost = sim.ghosts.length ? sim.ghosts[sim.ghosts.length - 1].spawn : -1e9;
@@ -151,7 +159,7 @@
         ctx.lineTo(hx[k], hy[k]);
         ctx.stroke();
         this.drawGlow(GHOST, hx[k], hy[k], 26 * alpha + 4);
-        ctx.fillStyle = hexA('#ffd0dc', alpha);
+        ctx.fillStyle = hexA('#ffffff', 0.85 * alpha);
         ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR, 0, Math.PI * 2); ctx.fill();
         if (g.near) { ctx.strokeStyle = hexA('#ffffff', 0.5); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR + 6, 0, Math.PI * 2); ctx.stroke(); }
       }
@@ -198,12 +206,13 @@
           ctx.globalAlpha = f * (phasing ? 0.35 : 0.7);
           ctx.lineWidth = C.PR * 1.7 * f;
           ctx.beginPath(); ctx.moveTo(hx[j - 1], hy[j - 1]); ctx.lineTo(hx[j], hy[j]); ctx.stroke();
-          if (skin.trail === 'spark' && j % 6 === 0 && Math.random() < 0.3) this.burst(hx[j], hy[j], '#b9a6ff', 1, 30, 0.4, 2);
+          if (skin.trail === 'spark' && j % 6 === 0 && Math.random() < 0.3) this.burst(hx[j], hy[j], this.skinSolid(skin), 1, 30, 0.4, 2);
+          if (skin.trail === 'snow' && j % 5 === 0 && Math.random() < 0.25) this.particles.push({ x: hx[j], y: hy[j], vx: (Math.random() - 0.5) * 20, vy: 25 + Math.random() * 25, life: 0.9, max: 0.9, color: '#ffffff', size: 2.5 });
         }
         ctx.globalAlpha = 1;
         if (sim.alive) {
           const col = this.skinColor(skin, 0);
-          const glowCol = col.startsWith('hsl') ? '#ffffff' : col;
+          const glowCol = this.skinSolid(skin);
           this.drawGlow(glowCol, sim.x, sim.y, 34);
           ctx.globalCompositeOperation = 'source-over';
           ctx.fillStyle = phasing ? (Math.floor(t * 16) % 2 ? '#ffffff' : col) : '#ffffff';

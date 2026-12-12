@@ -15,6 +15,11 @@ window.PS_CONFIG = {
   // Optional free tip jar (e.g. https://ko-fi.com/yourname). Leave '' to hide the button.
   tipUrl: '',
 
+  // Global daily leaderboard (Supabase free tier). Both values are public by design: the anon key
+  // can only call the two functions in supabase/schema.sql. Leave '' to hide the leaderboard.
+  supabaseUrl: '',
+  supabaseAnonKey: '',
+
   // Public URL used in share text. Leave '' to use the current page URL.
   shareUrl: 'https://mr-grj.github.io/past-self/',
 };
