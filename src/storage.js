@@ -86,6 +86,7 @@
       skins: ['comet'], skin: 'comet',
       ghostSkins: ['crimson'], ghostSkin: 'crimson',
       muted: false, tutorialDone: false,
+      stick: false, raceFx: true, haptics: true, shake: true,
       missions: [], missionLevel: {},
       daily: { day: '', best: 0, tries: 0, replay: '' },
       streak: { last: '', count: 0 },
@@ -121,7 +122,8 @@
     const d = defaults();
     if (!isObj(raw)) return d;
     for (const k of ['best', 'coins', 'games', 'totalGems', 'deathsSinceAd', 'lastAdAt', 'freeCoinsUsed']) d[k] = int(raw[k]);
-    for (const k of ['muted', 'tutorialDone']) d[k] = raw[k] === true;
+    for (const k of ['muted', 'tutorialDone', 'stick']) d[k] = raw[k] === true;
+    for (const k of ['raceFx', 'haptics', 'shake']) d[k] = raw[k] !== false;
     d.skins = ids(raw.skins, SKINS, 'comet');
     d.ghostSkins = ids(raw.ghostSkins, GHOSTS, 'crimson');
     d.skin = d.skins.includes(raw.skin) ? raw.skin : 'comet';

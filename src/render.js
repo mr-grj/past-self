@@ -117,8 +117,8 @@
     },
     ring(x, y, color, r0, r1, life, width) { this.rings.push({ x, y, color, r0, r1, life, max: life, width: width || 3 }); },
     float(x, y, text, color, size, life) { this.floaters.push({ x, y, text, color, size: size || 22, life: life || 0.9, max: life || 0.9 }); },
-    kick(amount) { this.shake = Math.max(this.shake, amount); },
-    flashScreen(col, a) { this.flashCol = col; this.flash = Math.max(this.flash, a); },
+    kick(amount) { if (!this.calm) this.shake = Math.max(this.shake, amount); },
+    flashScreen(col, a) { if (!this.calm) { this.flashCol = col; this.flash = Math.max(this.flash, a); } },
 
     tick(dt) {
       this.t += dt;

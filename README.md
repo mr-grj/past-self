@@ -10,7 +10,7 @@ and it fills up anyway.
 
 ## How to play
 
-- **Steer:** hold the left or right half of the screen (or ← → / A D). Let go to fly straight.
+- **Steer:** hold the left or right half of the screen (or ← → / A D). Let go to fly straight. Prefer a joystick? Turn it on in settings (gear, top right), then drag anywhere toward where you want to go.
 - **◆ Gems:** grab them in the first half of their timer to chain up to ×10. Wait too long and the
   gem turns into a ghost anyway. Procrastination has consequences.
 - **Near misses:** brush past a ghost for bonus points. Brushing *into* one ends the run.

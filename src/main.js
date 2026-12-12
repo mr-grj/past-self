@@ -7,7 +7,8 @@
   const COIN = '<i class="coin"></i>';
   const NAME_RE = /^[A-Za-z0-9 _.-]{2,14}$/;
   const NAME_HINT = 'Use 2 to 14 letters, numbers, space . _ -';
-  const vibrate = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+  const canVibrate = typeof navigator.vibrate === 'function';
+  const vibrate = (ms) => { if (!canVibrate || !Save.data.haptics) return; try { navigator.vibrate(ms); } catch (e) {} };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const byId = (list, id) => list.find((x) => x.id === id) || list[0];
   const DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
@@ -28,7 +29,7 @@
   const G = {
     state: 'boot',
     sim: null, demo: null, demoWait: 0, daily: false, runDay: '', slow: 0, acc: 0, last: 0,
-    keys: { left: false, right: false }, pointers: new Map(),
+    keys: { left: false, right: false }, pointers: new Map(), stick: null, setFrom: 'menu',
     run: null, rec: null, replayCode: '', doubled: false, adBusy: false, contTimer: 0, overAt: 0,
     haunt: null, race: null, nem: null, killers: [], lastKill: null, nemSpawn: -1, scoreLog: null, paceKey: null, eraFlash: false,
     drawOpts: { ghost: GHOST, best: null, friend: null },
@@ -38,7 +39,8 @@
     bot: flag('bot') === '1',
   };
 
-  const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend'];
+  const attractState = () => ['menu', 'shop', 'board', 'settings'].includes(G.state);
+  const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend', 'settings'];
   function show(id) {
     if (id) $('hint').classList.add('hidden');
     SCREENS.forEach((s) => $(s).classList.toggle('hidden', s !== id));
@@ -310,7 +312,7 @@
   const Side = {
     rows: null, mine: null, err: false, busy: false, timer: 0, key: '', liveRank: 0, flashUntil: 0, lastDraw: 0,
     get wide() { return LB.enabled && window.innerWidth >= 980 && window.innerHeight >= 560; },
-    get visible() { return this.wide && !['shop', 'board', 'boot'].includes(G.state); },
+    get visible() { return this.wide && !['shop', 'board', 'settings', 'boot'].includes(G.state); },
     get live() { return G.daily && G.sim && ['ready', 'play', 'dying', 'continue', 'pause'].includes(G.state); },
     layout() {
       const wide = this.wide;
@@ -488,9 +490,9 @@
     G.watch = null;
     G.acc = 0; G.doubled = false;
     G.nem = Save.nemesis(); G.killers = []; G.lastKill = null; G.nemSpawn = -1;
-    G.race = G.daily ? raceTrack(seed) : null;
+    G.race = G.daily && Save.data.raceFx ? raceTrack(seed) : null;
     G.paceKey = null;
-    G.keys.left = G.keys.right = false; G.pointers.clear();
+    releaseInput();
     setLook(Save.skin(), Save.ghost().color);
     resetFx();
     $('hud-mode').textContent = haunt ? 'HAUNT' : G.daily ? `DAILY #${dailyNumber(G.runDay)}` : '';
@@ -533,6 +535,7 @@
     Ads.gameplayStart();
   }
   function onDeath() {
+    stickUp();
     G.state = 'dying'; G.slow = 1.0;
     Ads.gameplayStop();
   }
@@ -725,6 +728,7 @@
   function pause() {
     if (G.state !== 'play' && G.state !== 'ready') return;
     G.state = 'pause';
+    releaseInput();
     Ads.gameplayStop();
     show('pause');
   }
@@ -870,8 +874,8 @@
 
   function handleEvents(sim, silent) {
     const sfx = silent ? null : Sfx;
-    const skinCol = Render.skinSolid(G.state === 'menu' || G.state === 'shop' ? SKINS[0] : G.skin);
-    const GH = G.state === 'menu' || G.state === 'shop' ? GHOST : G.ghostCol;
+    const skinCol = Render.skinSolid(attractState() ? SKINS[0] : G.skin);
+    const GH = attractState() ? GHOST : G.ghostCol;
     const watching = G.state === 'watch';
     const own = sim === G.sim && !G.watch && !!G.rec;
     const ev = sim.events;
@@ -956,8 +960,94 @@
     }
   }
 
+  const SETTINGS = [
+    { key: 'stick', name: 'Joystick', sub: 'Drag anywhere to steer, instead of holding a side' },
+    { key: 'raceFx', name: 'Race your best', sub: 'Show today\'s best run as a ring in daily runs' },
+    { key: 'haptics', name: 'Vibration', sub: 'Buzz on gems, near misses and crashes', when: () => canVibrate },
+    { key: 'shake', name: 'Screen shake', sub: 'Shake and flash on crashes and big moments' },
+  ];
+  function applySettings() {
+    const d = Save.data;
+    document.body.classList.toggle('stick', d.stick);
+    Render.calm = !d.shake;
+    $('hint-how').textContent = d.stick ? 'Touch and drag anywhere to steer (or ← →)' : 'Hold left / right side (or ← →) to start';
+  }
+  function renderSettings() {
+    const list = $('set-list'); list.innerHTML = '';
+    for (const o of SETTINGS) {
+      if (o.when && !o.when()) continue;
+      const row = document.createElement('button');
+      row.className = 'set-row'; row.dataset.key = o.key;
+      row.setAttribute('role', 'switch');
+      row.setAttribute('aria-checked', String(!!Save.data[o.key]));
+      row.innerHTML = `<span class="set-txt"><b>${o.name}</b><small>${o.sub}</small></span><i class="switch" aria-hidden="true"></i>`;
+      row.onclick = () => toggleSetting(o.key);
+      list.appendChild(row);
+    }
+  }
+  function toggleSetting(key) {
+    const d = Save.data;
+    Sfx.init(); Sfx.click();
+    d[key] = !d[key]; Save.save();
+    if (key === 'haptics') vibrate(15);
+    if (key === 'raceFx' && G.setFrom === 'pause' && G.sim) {
+      G.race = d.raceFx && G.daily ? raceTrack(G.sim.seed) : null;
+      G.paceKey = null;
+      if (G.race) updatePace();
+    }
+    applySettings();
+    renderSettings();
+  }
+  function openSettings() {
+    G.setFrom = G.state === 'pause' ? 'pause' : 'menu';
+    if (G.setFrom === 'menu') G.state = 'settings';
+    renderSettings();
+    show('settings');
+    const first = $('set-list').firstElementChild;
+    if (first && !matchMedia('(hover: none)').matches) first.focus({ preventScroll: true });
+  }
+  function closeSettings() {
+    if (G.setFrom === 'pause' && G.state === 'pause') show('pause'); else goMenu();
+  }
+  const settingsOpen = () => !$('settings').classList.contains('hidden');
+
+  const STICK_R = 40, STICK_DEAD = 9;
+  function drawStick(kx, ky) {
+    const s = G.stick, el = $('stick');
+    el.style.transform = `translate3d(${s.bx}px,${s.by}px,0)`;
+    el.firstElementChild.style.transform = `translate3d(${kx - s.bx}px,${ky - s.by}px,0)`;
+  }
+  function stickDown(e) {
+    G.stick = { id: e.pointerId, bx: e.clientX, by: e.clientY, dir: -1 };
+    drawStick(e.clientX, e.clientY);
+    $('stick').classList.add('on');
+  }
+  function stickMove(e) {
+    const s = G.stick;
+    if (!s || s.id !== e.pointerId) return;
+    let dx = e.clientX - s.bx, dy = e.clientY - s.by;
+    const d = Math.hypot(dx, dy);
+    if (d > STICK_R) {
+      dx *= STICK_R / d; dy *= STICK_R / d;
+      s.bx = e.clientX - dx; s.by = e.clientY - dy;
+    }
+    s.dir = d < STICK_DEAD ? -1 : (Math.round((Math.atan2(dy, dx) / (2 * Math.PI)) * C.N_DIR) + C.N_DIR) % C.N_DIR;
+    drawStick(s.bx + dx, s.by + dy);
+  }
+  function stickUp(e) {
+    if (!G.stick || (e && G.stick.id !== e.pointerId)) return;
+    G.stick = null;
+    $('stick').classList.remove('on');
+  }
+  function releaseInput() { G.keys.left = G.keys.right = false; G.pointers.clear(); stickUp(); }
+
   function turnInput() {
     let l = G.keys.left, r = G.keys.right;
+    if (!l && !r && G.stick) {
+      if (G.stick.dir < 0) return 0;
+      const n = C.N_DIR, diff = (((G.stick.dir - G.sim.h) % n) + n + n / 2) % n - n / 2;
+      return diff > 0 ? 1 : diff < 0 ? -1 : 0;
+    }
     for (const side of G.pointers.values()) { if (side < 0) l = true; else r = true; }
     return (r ? 1 : 0) - (l ? 1 : 0);
   }
@@ -972,6 +1062,7 @@
     const KEYL = ['ArrowLeft', 'KeyA'], KEYR = ['ArrowRight', 'KeyD'];
     window.addEventListener('keydown', (e) => {
       if (e.target && e.target.tagName === 'INPUT') return;
+      if (settingsOpen()) { if (e.code === 'Escape') { e.preventDefault(); Sfx.click(); closeSettings(); } return; }
       if (KEYL.includes(e.code)) { G.keys.left = true; anyInput(); e.preventDefault(); }
       else if (KEYR.includes(e.code)) { G.keys.right = true; anyInput(); e.preventDefault(); }
       else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp' || e.code === 'KeyW') {
@@ -1000,14 +1091,18 @@
       if (G.state !== 'ready' && G.state !== 'play') return;
       e.preventDefault();
       try { cv.setPointerCapture(e.pointerId); } catch (err) {}
-      G.pointers.set(e.pointerId, side(e));
+      if (!Save.data.stick) G.pointers.set(e.pointerId, side(e));
+      else if (!G.stick) stickDown(e);
       anyInput();
     });
-    cv.addEventListener('pointermove', (e) => { if (G.pointers.has(e.pointerId)) G.pointers.set(e.pointerId, side(e)); });
-    const up = (e) => G.pointers.delete(e.pointerId);
+    cv.addEventListener('pointermove', (e) => {
+      if (G.pointers.has(e.pointerId)) G.pointers.set(e.pointerId, side(e));
+      else if (G.stick) stickMove(e);
+    });
+    const up = (e) => { G.pointers.delete(e.pointerId); stickUp(e); };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('lostpointercapture', up);
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
-    window.addEventListener('blur', () => { G.keys.left = G.keys.right = false; G.pointers.clear(); pause(); });
+    window.addEventListener('blur', () => { releaseInput(); pause(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else Side.refresh(); });
     window.addEventListener('resize', () => Side.layout());
     window.addEventListener('hashchange', () => { const link = hashLink(); if (link) openLink(link); });
@@ -1038,6 +1133,9 @@
     document.querySelectorAll('#board-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); openBoard(b.dataset.day); }));
     on('btn-mute', () => { Save.data.muted = !Save.data.muted; Sfx.setMuted(Save.data.muted); Save.save(); renderMenu(); });
     on('btn-tip', () => window.open(cfg.tipUrl, '_blank', 'noopener'));
+    on('btn-settings', openSettings);
+    on('btn-pause-settings', openSettings);
+    on('btn-settings-back', closeSettings);
     on('btn-again', () => { if (!$('over').classList.contains('locked')) playAgain(); });
     on('btn-over-menu', goMenu);
     on('btn-share', share);
@@ -1125,9 +1223,8 @@
     const st = G.state;
     if (st === 'play') {
       G.acc += dt;
-      const turn = turnInput();
       while (G.acc >= C.DT) {
-        stepRun(G.bot ? G.sim.botTurn() : turn, false);
+        stepRun(G.bot ? G.sim.botTurn() : turnInput(), false);
         G.acc -= C.DT;
         if (!G.sim.alive) { onDeath(); break; }
       }
@@ -1144,11 +1241,11 @@
       }
     } else if (st === 'watch') {
       watchTick(dt);
-    } else if (st === 'menu' || st === 'shop' || st === 'board') {
+    } else if (attractState()) {
       demoTick(dt);
     }
     Render.tick(dt);
-    const attract = st === 'menu' || st === 'shop' || st === 'board';
+    const attract = attractState();
     const o = G.drawOpts;
     o.ghost = attract ? GHOST : G.ghostCol;
     o.best = !attract && G.race && !G.watch ? G.race : null;
@@ -1196,6 +1293,7 @@
     Save.load();
     Sfx.setMuted(Save.data.muted);
     Render.init($('game'));
+    applySettings();
     applyEra();
     bindInput();
     await Ads.init();
