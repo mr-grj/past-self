@@ -1,7 +1,7 @@
 create table if not exists public.daily_scores (
   day        date        not null,
   player     uuid        not null,
-  name       text        not null check (name ~ '^[A-Za-z0-9 _.-]{2,14}$'),
+  name       text        not null check (name ~ '^[A-Za-z0-9 _.-]{2,20}$'),
   score      int         not null check (score >= 0),
   gems       int         not null default 0,
   time_s     real        not null default 0,
@@ -12,6 +12,9 @@ create table if not exists public.daily_scores (
 alter table public.daily_scores add column if not exists rid text generated always as (md5(replay)) stored;
 create index if not exists daily_scores_rank on public.daily_scores (day, score desc, created_at);
 create index if not exists daily_scores_rid on public.daily_scores (day, rid);
+create index if not exists daily_scores_player on public.daily_scores (day, player);
+alter table public.daily_scores drop constraint if exists daily_scores_name_check;
+alter table public.daily_scores add constraint daily_scores_name_check check (name ~ '^[A-Za-z0-9 _.-]{2,20}$');
 
 alter table public.daily_scores enable row level security;
 revoke all on public.daily_scores from public, anon, authenticated;
@@ -28,6 +31,58 @@ create table if not exists private.submit_quota (
   players int  not null default 0,
   primary key (day, ip_hash)
 );
+
+create table if not exists private.rate (
+  bucket  timestamptz not null,
+  ip_hash text        not null,
+  fn      text        not null,
+  hits    int         not null default 0,
+  primary key (bucket, ip_hash, fn)
+);
+
+create or replace function private.client_ip_hash() returns text
+language plpgsql stable set search_path = '' as $$
+declare
+  hdr json := nullif(current_setting('request.headers', true), '')::json;
+  ip text;
+begin
+  ip := coalesce(hdr->>'cf-connecting-ip', hdr->>'x-real-ip', nullif(trim(split_part(hdr->>'x-forwarded-for', ',', 1)), ''));
+  if ip is null then return null; end if;
+  return encode(sha256(convert_to(ip || '|' || (select salt from private.app_salt), 'UTF8')), 'hex');
+end $$;
+
+create or replace function private.hit(p_fn text, p_cost int, p_limit int) returns void
+language plpgsql volatile set search_path = '' as $$
+declare
+  h text := private.client_ip_hash();
+  used int;
+begin
+  if h is null or p_cost <= 0 then return; end if;
+  insert into private.rate as r (bucket, ip_hash, fn, hits)
+  values (date_trunc('minute', now()), h, p_fn, p_cost)
+  on conflict (bucket, ip_hash, fn) do update set hits = r.hits + p_cost
+  returning hits into used;
+  if used > p_limit then raise exception 'rate limited'; end if;
+  if random() < 0.02 then delete from private.rate where bucket < now() - interval '10 minutes'; end if;
+end $$;
+
+create or replace function private.name_ok(p_name text) returns boolean
+language sql immutable set search_path = '' as $$
+  select coalesce(p_name ~ '^[A-Za-z0-9 _.-]{2,20}$', false)
+     and not exists (
+       select 1
+       from unnest(array['fuck', 'fuk', 'shit', 'cunt', 'nigg', 'niga', 'fagg', 'faggot', 'retard', 'whore', 'slut', 'bitch',
+                         'rape', 'rapist', 'nazi', 'hitler', 'porn', 'penis', 'vagina', 'pussy', 'kike', 'tranny', 'dyke',
+                         'wank', 'twat', 'bastard', 'asshole', 'jizz', 'molest', 'pedo', 'kkk', 'killyourself']) w
+       where translate(lower(p_name), '013457 _.-', 'oieast') like '%' || w || '%'
+     );
+$$;
+
+create or replace function private.prune() returns void
+language sql volatile set search_path = '' as $$
+  delete from public.daily_scores
+  where ctid in (select ctid from public.daily_scores where day < (now() at time zone 'utc')::date - 7 limit 2000);
+$$;
 
 create or replace function private.name_key(p_name text) returns text
 language sql immutable set search_path = '' as $$
@@ -155,13 +210,13 @@ declare
   today date := (now() at time zone 'utc')::date;
   t real;
   my_score int;
-  hdr json;
   ip text;
   used int;
 begin
   if p_player is null or p_day is null or p_score is null or p_gems is null then raise exception 'bad request'; end if;
+  perform private.hit('submit', 1, 30);
   if p_day not between today - 1 and today then raise exception 'day closed'; end if;
-  if p_name is null or p_name !~ '^[A-Za-z0-9 _.-]{2,14}$' then raise exception 'bad name'; end if;
+  if not private.name_ok(p_name) then raise exception 'bad name'; end if;
   t := private.check_replay(p_day, p_score, p_gems, p_replay);
 
   if exists (select 1 from private.names where key = private.name_key(p_name) and player <> p_player) then raise exception 'name taken'; end if;
@@ -172,11 +227,10 @@ begin
   end if;
 
   if not exists (select 1 from public.daily_scores where day = p_day and player = p_player) then
-    hdr := nullif(current_setting('request.headers', true), '')::json;
-    ip := coalesce(hdr->>'cf-connecting-ip', hdr->>'x-real-ip', nullif(trim(split_part(hdr->>'x-forwarded-for', ',', 1)), ''));
+    ip := private.client_ip_hash();
     if ip is not null then
       insert into private.submit_quota as q (day, ip_hash, players)
-      values (p_day, encode(sha256(convert_to(ip || '|' || (select salt from private.app_salt), 'UTF8')), 'hex'), 1)
+      values (p_day, ip, 1)
       on conflict (day, ip_hash) do update set players = q.players + 1
       returning players into used;
       if used > 30 then raise exception 'too many players from this network today'; end if;
@@ -192,6 +246,7 @@ begin
     where excluded.score > s.score;
 
   update public.daily_scores set name = p_name where day = p_day and player = p_player and name <> p_name;
+  if random() < 0.01 then perform private.prune(); end if;
   select score into my_score from public.daily_scores where day = p_day and player = p_player;
   return (select count(*) + 1 from public.daily_scores where day = p_day and score > my_score);
 end $$;
@@ -203,6 +258,15 @@ returns table (rank bigint, name text, score int, gems int, time_s real, replay 
 language sql stable security definer set search_path = '' as $$
   select (select count(*) + 1 from public.daily_scores o where o.day = p_day and o.score > d.score) as rank,
          d.name, d.score, d.gems, d.time_s, d.replay
+  from public.daily_scores d
+  where d.day = p_day and d.player = p_player;
+$$;
+
+create or replace function public.my_rank(p_day date, p_player uuid)
+returns table (rank bigint, name text, score int, rid text)
+language sql stable security definer set search_path = '' as $$
+  select (select count(*) + 1 from public.daily_scores o where o.day = p_day and o.score > d.score) as rank,
+         d.name, d.score, d.rid
   from public.daily_scores d
   where d.day = p_day and d.player = p_player;
 $$;
@@ -220,27 +284,32 @@ $$;
 create or replace function public.name_free(p_name text, p_player uuid)
 returns boolean
 language sql stable security definer set search_path = '' as $$
-  select coalesce(p_name ~ '^[A-Za-z0-9 _.-]{2,14}$', false)
+  select private.name_ok(p_name)
      and not exists (select 1 from private.names n where n.key = private.name_key(p_name) and n.player is distinct from p_player);
 $$;
 
 create or replace function public.daily_replays(p_day date, p_rids text[])
 returns table (rid text, replay text)
-language sql stable security definer set search_path = '' as $$
-  select d.rid, d.replay
-  from public.daily_scores d
-  where d.day = p_day and d.rid = any(p_rids[1:100]);
-$$;
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.hit('replays', least(coalesce(cardinality(p_rids), 0), 60), 600);
+  return query
+    select d.rid, d.replay
+    from public.daily_scores d
+    where d.day = p_day and d.rid = any(p_rids[1:60]);
+end $$;
 
 grant usage on schema public to anon;
 
 revoke all on function public.submit_daily(uuid, text, date, int, int, real, text) from public, anon, authenticated;
 revoke all on function public.my_daily(date, uuid) from public, anon, authenticated;
+revoke all on function public.my_rank(date, uuid) from public, anon, authenticated;
 revoke all on function public.top_daily_lite(date, int, uuid) from public, anon, authenticated;
 revoke all on function public.daily_replays(date, text[]) from public, anon, authenticated;
 revoke all on function public.name_free(text, uuid) from public, anon, authenticated;
 grant execute on function public.submit_daily(uuid, text, date, int, int, real, text) to anon, authenticated;
 grant execute on function public.my_daily(date, uuid) to anon, authenticated;
+grant execute on function public.my_rank(date, uuid) to anon, authenticated;
 grant execute on function public.top_daily_lite(date, int, uuid) to anon, authenticated;
 grant execute on function public.daily_replays(date, text[]) to anon, authenticated;
 grant execute on function public.name_free(text, uuid) to anon, authenticated;

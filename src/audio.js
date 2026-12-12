@@ -1,10 +1,10 @@
 (function () {
   'use strict';
   const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33, 36];
-  let ctx = null, master = null, noiseBuf = null, muted = false, ducked = false, key = 0;
+  let ctx = null, master = null, noiseBuf = null, muted = false, ducked = false, forced = false, key = 0;
 
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) { if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
@@ -16,7 +16,7 @@
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
-  function applyGain() { if (master) master.gain.value = muted || ducked ? 0 : 0.55; }
+  function applyGain() { if (master) master.gain.value = muted || ducked || forced ? 0 : 0.55; }
 
   function tone(freq, dur, type, vol, when, slideTo) {
     if (!ctx) return;
@@ -48,6 +48,8 @@
     init,
     setMuted(m) { muted = m; applyGain(); },
     duck(on) { ducked = on; applyGain(); },
+    setForced(on) { forced = !!on; applyGain(); },
+    get silent() { return muted || forced; },
     setKey(k) { key = Math.max(-12, Math.min(12, k | 0)); },
     gem(chain) {
       const n = 72 + SCALE[Math.min(chain, SCALE.length - 1)];

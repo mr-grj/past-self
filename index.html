@@ -119,12 +119,13 @@
       <div id="cont-ring"><span id="cont-num">5</span></div>
       <div class="cont-score"><b id="cont-score">0</b><small id="cont-best"></small></div>
       <button id="btn-revive" class="btn big green"><span id="revive-label">REVIVE</span><small>clears nearby ghosts</small></button>
-      <button id="btn-skip" class="link">no thanks</button>
+      <button id="btn-skip" class="link"><span>no thanks</span><small class="skip-sub">end this run</small></button>
     </div>
   </section>
 
   <section id="over" class="screen hidden">
     <div class="panel center over">
+      <div class="over-a">
       <div id="over-mode" class="mode"></div>
       <h2 id="over-title">YOUR PAST CAUGHT UP</h2>
       <p id="over-sub" class="over-sub hidden"></p>
@@ -138,6 +139,8 @@
         <div><b id="st-time">0s</b><small>time</small></div>
         <div class="st-coins"><b id="st-coins">+0</b><small>coins</small></div>
       </div>
+      </div>
+      <div class="over-b">
       <div id="over-form" class="form hidden">
         <svg id="form-svg" class="spark" viewBox="0 0 132 34" width="132" height="34" aria-hidden="true"></svg>
         <span class="form-txt"><small id="form-label"></small><b id="form-line"></b></span>
@@ -153,7 +156,7 @@
             <span class="ul-bar"><i id="ul-have"></i><i id="ul-gain"></i></span>
           </span>
         </button>
-        <button id="btn-double" class="chip gold hidden" title="Watch an ad to double this run's coins">▶ ×2</button>
+        <button id="btn-double" class="chip gold hidden" title="Watch a short video to double this run's coins" aria-label="Watch a video to double coins"><svg class="vid" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2.5" fill="currentColor"/><path d="M17 10.5l5-3v9l-5-3z" fill="currentColor"/></svg>×2</button>
       </div>
       <div id="over-lb" class="over-lb hidden">
         <form id="name-form" class="name-form hidden">
@@ -167,6 +170,7 @@
         <button id="btn-share" class="chip">Share</button>
         <button id="btn-watch" class="chip">Replay</button>
         <button id="btn-over-menu" class="chip">Menu</button>
+      </div>
       </div>
     </div>
   </section>
@@ -222,6 +226,7 @@
       <div id="shop-season" class="season hidden"></div>
       <div id="shop-grid" class="scroll"></div>
       <button id="btn-free-coins" class="chip gold wide hidden">+60</button>
+      <p id="free-note" class="ad-note hidden">Free coin videos are off while an ad blocker is on.</p>
     </div>
   </section>
 
@@ -242,6 +247,7 @@
         <span></span>
       </div>
       <div id="set-list" class="set-list"></div>
+      <p id="set-privacy" class="set-note"></p>
     </div>
   </section>
 
@@ -252,7 +258,7 @@
   <script src="src/replay.js"></script>
   <script src="src/storage.js"></script>
   <script src="src/audio.js"></script>
-  <script src="src/ads.js"></script>
+  <script src="src/platform.js"></script>
   <script src="src/leaderboard.js"></script>
   <script src="src/render.js"></script>
   <script src="src/main.js"></script>

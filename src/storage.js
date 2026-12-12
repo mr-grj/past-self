@@ -1,6 +1,7 @@
 (function (root) {
   'use strict';
   const KEY = 'pastself.v1';
+  const NAME_RE = /^[A-Za-z0-9 _.-]{2,20}$/;
 
   const SKINS = [
     { id: 'comet',   name: 'Comet',     color: '#5cf2ff', price: 0 },
@@ -88,7 +89,7 @@
       muted: false, tutorialDone: false,
       stick: false, raceFx: true, haptics: true, shake: true,
       missions: [], missionLevel: {},
-      daily: { day: '', best: 0, tries: 0, replay: '' },
+      daily: { day: '', best: 0, tries: 0, replay: '', sent: '' },
       streak: { last: '', count: 0 },
       deathsSinceAd: 0, lastAdAt: 0,
       name: '', player: '',
@@ -128,7 +129,7 @@
     d.ghostSkins = ids(raw.ghostSkins, GHOSTS, 'crimson');
     d.skin = d.skins.includes(raw.skin) ? raw.skin : 'comet';
     d.ghostSkin = d.ghostSkins.includes(raw.ghostSkin) ? raw.ghostSkin : 'crimson';
-    d.name = /^[A-Za-z0-9 _.-]{2,14}$/.test(raw.name) ? raw.name : '';
+    d.name = NAME_RE.test(raw.name) ? raw.name : '';
     d.player = text(raw.player, 36);
     d.freeCoinsDay = text(raw.freeCoinsDay, 10);
     if (Array.isArray(raw.missions)) {
@@ -136,7 +137,7 @@
         .map((m) => ({ t: m.t, target: int(m.target, 1e7) || 1, progress: int(m.progress, 1e7), reward: int(m.reward, 1e5) }));
     }
     if (isObj(raw.missionLevel)) for (const k of Object.keys(raw.missionLevel)) if (MISSIONS[+k]) d.missionLevel[+k] = int(raw.missionLevel[k], 1e4);
-    if (isObj(raw.daily)) d.daily = { day: text(raw.daily.day, 10), best: int(raw.daily.best), tries: int(raw.daily.tries), replay: text(raw.daily.replay, 60000) };
+    if (isObj(raw.daily)) d.daily = { day: text(raw.daily.day, 10), best: int(raw.daily.best), tries: int(raw.daily.tries), replay: text(raw.daily.replay, 60000), sent: text(raw.daily.sent, 40) };
     if (isObj(raw.streak)) d.streak = { last: text(raw.streak.last, 10), count: int(raw.streak.count, 1e5) };
     d.deaths = cleanDeaths(raw.deaths);
     if (isObj(raw.form)) d.form = { normal: cleanForm(raw.form.normal), daily: cleanForm(raw.form.daily) };
@@ -151,19 +152,26 @@
     return d;
   }
 
+  const localStore = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  };
+  const freshDaily = (day) => ({ day, best: 0, tries: 0, replay: '', sent: '' });
+
   const Save = {
     data: defaults(),
+    store: localStore,
     load() {
       let raw = null;
-      try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+      try { raw = JSON.parse(this.store.get(KEY) || 'null'); } catch (e) {}
       this.data = sanitize(raw);
-      if (this.data.daily.day !== today()) this.data.daily = { day: today(), best: 0, tries: 0, replay: '' };
+      if (this.data.daily.day !== today()) this.data.daily = freshDaily(today());
       if (!UUID_RE.test(this.data.player)) this.data.player = uuid();
       this.fillMissions();
       this.save();
       return this.data;
     },
-    save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) {} },
+    save() { try { this.store.set(KEY, JSON.stringify(this.data)); } catch (e) {} },
 
     skin() { return SKINS.find((s) => s.id === this.data.skin) || SKINS[0]; },
     ghost() { return GHOSTS.find((s) => s.id === this.data.ghostSkin) || GHOSTS[0]; },
@@ -221,7 +229,7 @@
       const d = this.data;
       const haunt = !!(opts && opts.haunt);
       if (haunt) isDaily = false;
-      if (isDaily && day && d.daily.day !== day) d.daily = { day, best: 0, tries: 0, replay: '' };
+      if (isDaily && day && d.daily.day !== day) d.daily = freshDaily(day);
       d.games++; d.totalGems += run.gems;
       const newBest = !haunt && run.score > d.best;
       if (newBest) d.best = run.score;
@@ -296,7 +304,7 @@
     return out;
   }
 
-  const api = { Save, SKINS, GHOSTS, MISSIONS, ERAS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt };
+  const api = { Save, KEY, NAME_RE, SKINS, GHOSTS, MISSIONS, ERAS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

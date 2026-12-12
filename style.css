@@ -25,7 +25,8 @@ canvas { position: fixed; inset: 0; display: block; }
 button { font-family: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 
 .bar {
-  position: fixed; top: 0; left: var(--ax); width: var(--aw); height: 56px;
+  --bw: max(var(--aw), min(380px, calc(100vw - 20px)));
+  position: fixed; top: 0; left: max(10px, calc(var(--ax) + var(--aw) / 2 - var(--bw) / 2)); width: var(--bw); height: 56px;
   display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 5;
   padding-top: env(safe-area-inset-top);
 }
@@ -204,6 +205,21 @@ b.y { color: var(--yellow); } b.r { color: var(--ghost); }
 .actions .chip { font-size: 13px; padding: 0 14px; }
 #over.locked button { pointer-events: none; }
 
+#continue.ad #btn-revive { color: #2a1d00; background: linear-gradient(180deg, #ffe98a, #ffc93c); box-shadow: 0 5px 0 #a87d12, 0 0 26px rgba(255,210,63,0.3); }
+#continue.ad #btn-revive .vid { width: 22px; height: 22px; margin-right: 6px; }
+#continue.ad #btn-revive, #continue.ad #btn-skip { height: 78px; padding-top: 0; padding-bottom: 0; }
+#revive-label { display: inline-flex; align-items: center; }
+#btn-skip .skip-sub { display: none; }
+#continue.ad #btn-skip { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; text-transform: uppercase; }
+#continue.ad #btn-skip .skip-sub { display: block; font-size: 12px; letter-spacing: 0.3px; opacity: 0.7; font-weight: 700; text-transform: none; }
+#continue.ad #btn-skip { width: 100%; max-width: 320px; padding: 16px; font-size: 24px; font-weight: 900; letter-spacing: 1px; border-radius: 16px; color: var(--ink); text-decoration: none; background: var(--chip); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 5px 0 rgba(0,0,0,0.35); }
+.vid { flex: none; }
+#btn-double, #btn-free-coins { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.ad-note { margin: 8px 0 0; color: var(--dim); font-size: 12px; font-weight: 700; text-align: center; }
+.set-note { margin: 12px 2px 0; color: var(--dim); font-size: 12px; font-weight: 600; line-height: 1.45; }
+.set-note b { color: var(--ink); font-weight: 800; }
+.ad-veil { position: fixed; inset: 0; z-index: 60; display: none; background: rgba(5,4,11,0.4); cursor: progress; touch-action: none; }
+.ad-veil.on { display: block; }
 #cont-ring { --p: 1; width: 110px; height: 110px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--green) calc(var(--p) * 360deg), rgba(255,255,255,0.08) 0); position: relative; }
 #cont-ring::before { content: ''; position: absolute; inset: 8px; border-radius: 50%; background: #0e0b1e; }
 #cont-num { position: relative; font-size: 44px; font-weight: 900; }
@@ -306,11 +322,6 @@ button.sr:not(:disabled) { cursor: pointer; }
 .toast { max-width: calc(100% - 32px); text-align: center; background: #1b1638; border: 1px solid rgba(255,255,255,0.12); padding: 10px 16px; border-radius: 12px; font-weight: 700; animation: rise 0.3s; transition: opacity 0.4s, transform 0.4s; display: flex; align-items: center; gap: 6px; }
 .toast.out { opacity: 0; transform: translateY(10px); }
 
-.mock-ad { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92); display: grid; place-items: center; }
-.mock-ad div { display: flex; flex-direction: column; gap: 12px; align-items: center; color: #fff; }
-.mock-ad span { font-size: 48px; font-weight: 900; }
-.mock-ad button { color: #aaa; text-decoration: underline; }
-
 @media (max-height: 640px) {
   .missions { display: none; }
   .logo { font-size: 48px; }
@@ -363,4 +374,12 @@ button.chip.violet:hover { background: rgba(180,140,255,0.26); }
 
 @media (max-height: 640px) {
   .era-sub { display: none; }
+}
+.over-a, .over-b { display: contents; }
+@media (max-height: 480px) and (min-aspect-ratio: 3/2) {
+  .panel.over { max-width: 720px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; align-items: center; padding: 12px 16px; }
+  .over-a, .over-b { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+  .over .score { font-size: 46px; }
+  .over .form { display: none; }
+  .over .btn.big { padding: 12px; font-size: 21px; }
 }

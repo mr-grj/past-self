@@ -1,9 +1,18 @@
 window.PS_CONFIG = {
-  adProvider: 'auto',
+  platform: 'web',
+  ads: false,
+
+  rewardedDouble: true,
+  rewardedShopCoins: true,
+  rewardedRevive: false,
+  doubleMinCoins: 10,
 
   interstitialEvery: 3,
-  interstitialMinGapSec: 90,
+  interstitialMinGapSec: 180,
+  interstitialFirstAfterSec: 180,
+  interstitialOnResume: false,
 
+  lbPollSec: 60,
   tipUrl: '',
 
   supabaseUrl: 'https://jbengufwbvlqefhoikbk.supabase.co',

@@ -38,5 +38,6 @@ your browser before it's shown. You can't fake your past. You can only outrun it
 
 ## Run locally
 
-`npm start` (or `docker compose up`) serves it on port 8080, and `npm test` runs the simulation and feature tests,
-including a determinism fingerprint that every engine has to match bit for bit.
+`npm start` (or `docker compose up`) serves it on port 8080, and `npm test` runs the simulation, feature and platform tests,
+including a determinism fingerprint that every engine has to match bit for bit. `npm run build` packs the ad-free web build
+and the game portal builds into `dist/`; [PUBLISHING.md](PUBLISHING.md) has the rest. [Privacy](https://mr-grj.github.io/past-self/privacy.html).
