@@ -1,25 +1,35 @@
 # PAST SELF
 
-> Every gem you grab summons your past self, replaying your exact moves. Don't touch it.
+> Every gem you grab summons your past self. Don't touch it.
 
-**Play:** https://mr-grj.github.io/past-self/
+**[▶ Play in your browser](https://mr-grj.github.io/past-self/)** · no install, no account, one thumb.
 
-A one-thumb arcade game where **your own history is the enemy**. Each gem you collect opens a rift at
-the origin, and a ghost of you steps out and replays your whole run, move for move. The better you
-play, the more of your past selves fill the arena.
+An arcade game where the enemy is you. Every gem opens a rift, and a ghost of you steps out to replay
+your entire run, move for move. Play well and the arena fills up with your greatest hits. Play badly
+and it fills up anyway.
 
-- **Controls:** hold the left or right half of the screen (or ← / →, A / D) to steer. Release to go straight.
-- **Gems ◆:** grab them in the first half of their timer to keep a chain going (×2 … ×10 multiplier). If the timer runs out, the gem turns into a ghost anyway.
-- **Near misses:** brush past a ghost without touching it for bonus points.
-- **⟲ Rewind gem (purple):** erases the past self nearest to you.
-- **◌ Phase gem (green):** 3.5s of passing through ghosts.
-- **Daily run:** the same seed for everyone each day, with a global leaderboard.
-- **Replays:** every run can be watched back or shared as a link (`…/#w=<replay>`).
-- **Skins:** trail colours and ghost colours, plus limited seasonal drops.
+## How to play
 
-## Replays & determinism
+- **Steer:** hold the left or right half of the screen (or ← → / A D). Let go to fly straight.
+- **◆ Gems:** grab them in the first half of their timer to chain up to ×10. Wait too long and the
+  gem turns into a ghost anyway. Procrastination has consequences.
+- **Near misses:** brush past a ghost for bonus points. Brushing *into* one ends the run.
+- **⟲ Rewind (purple):** erases the past self nearest to you. If only life worked like that.
+- **◌ Phase (green):** 3.5 s of flying through ghosts, and each one still counts as a near miss.
 
-The simulation is fully deterministic across browsers. It uses only IEEE-exact arithmetic: an
-integer heading with a trig table built from a Taylor series, and no `Math.sin`, `cos` or `hypot`.
-So a run is just its seed plus its per-step inputs, run-length encoded into a URL-safe string
-(roughly 0.5–2 KB per minute). Anyone can re-simulate a replay and check its score.
+## Features
+
+- **Daily challenge:** one level for everyone, every day, with a global leaderboard.
+- **Replays:** watch any run back or share it as a link (`…/#w=<replay>`).
+- **Skins:** trail and ghost colours, plus limited seasonal drops.
+
+## Fair by design
+
+The simulation is fully deterministic: integer headings, a Taylor-series trig table, no `Math.sin`.
+A run is just a seed plus its inputs, run-length encoded into a URL (about 0.5–2 KB per minute), and
+it replays bit-identically in Chrome, Firefox and Safari. Every leaderboard score is re-simulated in
+your browser before it's shown. You can't fake your past. You can only outrun it.
+
+## Run locally
+
+`npm start` (or `docker compose up`) serves it on port 8080, and `npm test` runs the simulation tests.
