@@ -35,7 +35,7 @@
     { kind: 'run',   stat: 'grazes',    base: 3,   step: 3,   text: (n) => `Near-miss your past self ${n}× in one run` },
     { kind: 'run',   stat: 'time',      base: 30,  step: 20,  text: (n) => `Survive ${n}s in one run` },
     { kind: 'run',   stat: 'score',     base: 250, step: 250, text: (n) => `Score ${n} in one run` },
-    { kind: 'run',   stat: 'bestChain', base: 3,   step: 2,   text: (n) => `Reach a ×${n + 1} multiplier` },
+    { kind: 'run',   stat: 'bestChain', base: 3,   step: 2,   text: (n) => (n < 10 ? `Reach a ×${n + 1} multiplier` : `Chain ${n} quick gems in a row`) },
     { kind: 'run',   stat: 'ghosts',    base: 8,   step: 5,   text: (n) => `Be haunted by ${n} past selves at once` },
     { kind: 'total', stat: 'gems',      base: 40,  step: 40,  text: (n) => `Grab ${n} gems total` },
     { kind: 'total', stat: 'games',     base: 5,   step: 5,   text: (n) => `Play ${n} runs` },
@@ -43,8 +43,14 @@
   ];
 
   const today = () => new Date().toISOString().slice(0, 10);
-  const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
-    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const uuid = () => {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  };
 
   function inSeason(item, date) { return !item.months || item.months.includes((date || new Date()).getMonth()); }
   function seasonDaysLeft(item, date) {
@@ -78,7 +84,7 @@
         if (raw) this.data = Object.assign(defaults(), JSON.parse(raw));
       } catch (e) {  }
       if (this.data.daily.day !== today()) this.data.daily = { day: today(), best: 0, tries: 0, replay: '' };
-      if (!this.data.player) this.data.player = uuid();
+      if (!UUID_RE.test(this.data.player)) this.data.player = uuid();
       this.fillMissions();
       this.save();
       return this.data;
@@ -116,8 +122,9 @@
     },
     missionText(m) { return MISSIONS[m.t].text(m.target); },
 
-    applyRun(run, isDaily) {
+    applyRun(run, isDaily, day) {
       const d = this.data;
+      if (isDaily && day && d.daily.day !== day) d.daily = { day, best: 0, tries: 0, replay: '' };
       d.games++; d.totalGems += run.gems;
       const newBest = run.score > d.best;
       if (newBest) d.best = run.score;

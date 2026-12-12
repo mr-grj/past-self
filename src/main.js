@@ -176,7 +176,7 @@
     const rowEl = (r) => {
       const el = document.createElement('button');
       el.className = 'lb-row' + (r.is_me ? ' me' : '') + (r.rank <= 3 ? ` r${r.rank}` : '');
-      el.innerHTML = `<span class="rk">${r.rank}</span><span class="nm">${esc(r.name)}</span><span class="sc">${r.score.toLocaleString()}</span><span class="pl" aria-hidden="true">▶</span>`;
+      el.innerHTML = `<span class="rk">${Number(r.rank) || ''}</span><span class="nm">${esc(r.name)}</span><span class="sc">${r.score.toLocaleString()}</span><span class="pl" aria-hidden="true">▶</span>`;
       el.title = `Watch ${r.name}'s run`;
       el.onclick = () => watchRow(r, 'board');
       return el;
@@ -344,8 +344,7 @@
     $('name-form').classList.toggle('hidden', named);
     $('lb-status').classList.toggle('hidden', !named);
     if (!named) return;
-    if (res.dailyBest) showDailyRank();
-    else lbLine(`Today's best <b>${Save.data.daily.best.toLocaleString()}</b>`);
+    showDailyRank();
   }
 
   function startRun(daily) {
@@ -389,7 +388,7 @@
   }
   function afterDeath() {
     const s = G.sim;
-    if (!s.revived && s.gems >= 3) {
+    if (!s.revived && s.gems >= C.REVIVE_GEMS) {
       G.state = 'continue'; G.contTimer = 5;
       $('cont-score').textContent = s.score.toLocaleString();
       $('cont-best').textContent = s.score > Save.data.best ? 'New best run' : `${(Save.data.best - s.score + 1).toLocaleString()} points from your best`;
@@ -416,10 +415,10 @@
     const s = G.sim;
     G.replayCode = encodeRun();
     G.run = {
-      score: s.score, gems: s.gems, grazes: s.grazes, time: Math.round(s.time), exactTime: s.time,
+      score: s.score, gems: s.gems, grazes: s.grazes, time: s.time,
       bestChain: s.bestChain, ghosts: s.maxGhosts, rewinds: s.rewinds, replay: G.replayCode,
     };
-    const res = Save.applyRun(G.run, G.daily);
+    const res = Save.applyRun(G.run, G.daily, G.runDay);
     Save.data.deathsSinceAd++; Save.save();
     G.state = 'over'; G.overAt = performance.now();
     $('over-title').textContent = DEATH_LINES[Math.floor(Math.random() * DEATH_LINES.length)];
@@ -430,7 +429,7 @@
     best.className = 'best-line' + (res.newBest || res.dailyBest ? ' newbest' : '');
     best.textContent = res.newBest ? 'NEW BEST' : res.dailyBest ? 'DAILY BEST' : `Best ${Save.data.best.toLocaleString()}`;
     $('st-gems').textContent = s.gems;
-    $('st-chain').textContent = '×' + (s.bestChain + 1);
+    $('st-chain').textContent = '×' + Math.min(s.bestChain + 1, C.MAX_MULT);
     $('st-ghosts').textContent = s.maxGhosts;
     $('st-time').textContent = s.time.toFixed(1) + 's';
     G.runCoins = res.coins;
@@ -508,6 +507,7 @@
   }
 
   function startWatch(rep, from) {
+    rep.name = NAME_RE.test(rep.name || '') ? rep.name : '';
     const skin = byId(SKINS, rep.skin), ghost = byId(GHOSTS, rep.ghost);
     G.watch = { rep, player: new Replay.Player(rep), speed: 1, hold: 0.6, revivePause: false, endIn: -1, from };
     G.sim = G.watch.player.sim;
@@ -559,7 +559,7 @@
     const url = cfg.shareUrl || location.origin + location.pathname;
     const head = G.daily ? `PAST SELF · Daily #${dailyNumber(G.runDay)}` : 'PAST SELF';
     const link = `${url}#w=${encodeRun()}`;
-    const text = `${head}\n🏆 ${r.score} pts · 💎 ${r.gems} · ⚡×${r.bestChain + 1} · ⏱ ${r.exactTime.toFixed(1)}s\nOutran ${r.ghosts} of my past selves ${'👻'.repeat(Math.min(r.ghosts, 12))}\nWatch my run & try to beat it:`;
+    const text = `${head}\n🏆 ${r.score} pts · 💎 ${r.gems} · ⚡×${Math.min(r.bestChain + 1, C.MAX_MULT)} · ⏱ ${r.time.toFixed(1)}s\nOutran ${r.ghosts} of my past selves ${'👻'.repeat(Math.min(r.ghosts, 12))}\nWatch my run & try to beat it:`;
     if (navigator.share) {
       try { await navigator.share({ text, url: link }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
     }

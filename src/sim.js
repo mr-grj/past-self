@@ -21,6 +21,8 @@
     GRAZE_D: 38,
     PHASE_TIME: 3.5,
     REVIVE_CLEAR: 230,
+    REVIVE_GEMS: 3,
+    MAX_MULT: 10,
   };
 
   const PI = 3.141592653589793;
@@ -83,7 +85,7 @@
     }
 
     get time() { return this.step / C.HZ; }
-    get mult() { return 1 + Math.min(this.chain, 9); }
+    get mult() { return Math.min(1 + this.chain, C.MAX_MULT); }
     get speed() { return C.SPEED * (1 + Math.min(this.gems, C.SPEED_CAP_GEMS) * C.SPEED_GAIN); }
     get phasing() { return this.step < this.phaseUntil; }
     get angle() { return (2 * Math.PI * this.h) / N_DIR; }
@@ -222,7 +224,7 @@
     }
 
     revive() {
-      if (this.alive || this.revived) return false;
+      if (this.alive || this.revived || this.gems < C.REVIVE_GEMS) return false;
       const removed = [], r2 = C.REVIVE_CLEAR * C.REVIVE_CLEAR;
       this.ghosts = this.ghosts.filter((g) => {
         const k = this.gIdx(g);

@@ -2,6 +2,8 @@
   'use strict';
   const PS = typeof module !== 'undefined' && module.exports ? require('./sim.js') : root.PS;
   const VERSION = 1;
+  const MAX_STEPS = 120 * 60 * 30;
+  const MAX_CODE = 60000;
 
   function b64urlEncode(bytes) {
     let s;
@@ -56,6 +58,7 @@
   }
 
   function decode(str) {
+    if (typeof str !== 'string' || str.length > MAX_CODE || !/^[A-Za-z0-9_-]+$/.test(str)) throw new Error('bad replay');
     const r = new Reader(b64urlDecode(str));
     if (r.u8() !== VERSION) throw new Error('unknown replay version');
     const flags = r.u8();
@@ -68,7 +71,7 @@
       const v = r.varint(), turn = (v % 4) - 1, len = Math.floor(v / 4);
       if (turn < -1 || turn > 1 || len < 1) throw new Error('bad run');
       total += len;
-      if (total > 120 * 60 * 30) throw new Error('replay too long');
+      if (total > MAX_STEPS) throw new Error('replay too long');
       inputs.push([turn, len]);
     }
     rep.runs = inputs; rep.steps = total;
@@ -94,15 +97,32 @@
     }
   }
 
-  function verify(rep) {
-    if (rep.daily && rep.seed !== PS.dailySeed(rep.day)) return { ok: false, reason: 'seed' };
-    const p = new Player(rep);
-    while (p.step()) { p.sim.events.length = 0; }
+  function advance(rep, p, budget) {
+    for (; budget > 0; budget--) {
+      if (!p.step()) return true;
+      p.sim.events.length = 0;
+      if (p.sim.score > rep.score) return true;
+    }
+    return false;
+  }
+  function result(rep, p) {
     const s = p.sim;
     return { ok: !s.alive && s.score === rep.score, score: s.score, gems: s.gems, time: s.time, sim: s };
   }
+  function verify(rep) {
+    if (rep.daily && rep.seed !== PS.dailySeed(rep.day)) return { ok: false, reason: 'seed' };
+    const p = new Player(rep);
+    advance(rep, p, Infinity);
+    return result(rep, p);
+  }
+  async function verifyAsync(rep, pause) {
+    if (rep.daily && rep.seed !== PS.dailySeed(rep.day)) return { ok: false, reason: 'seed' };
+    const p = new Player(rep);
+    while (!advance(rep, p, 2000)) await pause();
+    return result(rep, p);
+  }
 
-  const api = { Recorder, encode, decode, verify, Player, dayFromNumber };
+  const api = { Recorder, encode, decode, verify, verifyAsync, Player, dayFromNumber };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, { Replay: api });
 })(typeof window !== 'undefined' ? window : globalThis);

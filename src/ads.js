@@ -11,9 +11,11 @@
 
   function detect() {
     if (cfg.adProvider && cfg.adProvider !== 'auto') return cfg.adProvider;
-    const h = location.hostname + ' ' + document.referrer;
-    if (/crazygames/i.test(h)) return 'crazygames';
-    if (/poki/i.test(h)) return 'poki';
+    let ref = '';
+    try { ref = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) {}
+    const on = (re) => re.test(location.hostname) || re.test(ref);
+    if (on(/(^|\.)crazygames\.[a-z.]+$/i)) return 'crazygames';
+    if (on(/(^|\.)(poki\.[a-z.]+|poki-gdn\.com)$/i)) return 'poki';
     if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && /[?&]ads=mock/.test(location.search)) return 'mock';
     return 'none';
   }

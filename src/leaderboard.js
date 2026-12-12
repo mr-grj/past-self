@@ -65,8 +65,7 @@
     if (fn === 'my_daily') return mine ? [row(mine)] : [];
     if (fn === 'daily_replays') return rows.filter((r) => b.p_rids.includes(hash(r.replay))).map((r) => ({ rid: hash(r.replay), replay: r.replay }));
     const lim = Math.min(b.p_limit || 50, 100);
-    if (fn === 'top_daily_lite') return rows.slice(0, lim).map((r) => { const o = row(r); delete o.replay; delete o.gems; delete o.time_s; return o; });
-    return rows.slice(0, lim).map(row);
+    return rows.slice(0, lim).map((r) => { const o = row(r); delete o.replay; delete o.gems; delete o.time_s; return o; });
   }
 
   async function rpc(fn, body) {
@@ -78,73 +77,69 @@
       body: JSON.stringify(body),
     });
     if (!res.ok) {
-      const err = new Error(`${fn}: ${res.status} ${await res.text().catch(() => '')}`);
-      err.missing = res.status === 404;
-      throw err;
+      throw new Error(`${fn}: ${res.status} ${await res.text().catch(() => '')}`);
     }
     return res.json();
   }
 
   const checked = new Map();
-  function verifyOne(day, score, replay) {
-    try {
-      const rep = window.PS.Replay.decode(replay);
-      return rep.daily && rep.day === day && rep.score === score && window.PS.Replay.verify(rep).ok;
-    } catch (e) { return false; }
+  const hidden = new Map();
+  const adjustRank = (day, rank, score) => Math.max(1, (Number(rank) || 0) - (hidden.get(day) || []).filter((s) => s > score).length);
+  async function verifyOne(day, score, replay) {
+    if (typeof replay !== 'string' || typeof score !== 'number') return false;
+    let rep;
+    try { rep = window.PS.Replay.decode(replay); } catch (e) { return false; }
+    if (!rep.daily || rep.day !== day || rep.score !== score) return false;
+    return (await window.PS.Replay.verifyAsync(rep, idle)).ok;
   }
   async function ensureVerified(day, rows) {
-    const unknown = rows.filter((r) => !checked.has(r.rid));
+    const unknown = rows.filter((r) => typeof r.rid === 'string' && !checked.has(r.rid));
     for (let i = 0; i < unknown.length; i += 50) {
       const chunk = unknown.slice(i, i + 50);
       const got = await rpc('daily_replays', { p_day: day, p_rids: chunk.map((r) => r.rid) });
-      const byRid = new Map(got.map((g) => [g.rid, g.replay]));
+      const byRid = new Map((Array.isArray(got) ? got : []).map((g) => [g.rid, g.replay]));
       for (const r of chunk) {
         const replay = byRid.get(r.rid);
-        checked.set(r.rid, { ok: !!replay && verifyOne(day, r.score, replay), replay });
+        checked.set(r.rid, { ok: await verifyOne(day, r.score, replay), replay });
         await idle();
       }
     }
   }
-  let lite = true;
 
   const LB = {
     get enabled() { return !!mockN || !!(base && key); },
     get mock() { return !!mockN; },
 
-    submit({ player, name, day, score, gems, time, replay }) {
-      return rpc('submit_daily', {
+    async submit({ player, name, day, score, gems, time, replay }) {
+      const rank = await rpc('submit_daily', {
         p_player: player, p_name: name, p_day: day, p_score: score,
         p_gems: gems, p_time: Math.round(time * 10) / 10, p_replay: replay,
       });
+      return adjustRank(day, rank, score);
     },
 
     async mine(day, player) {
-      try { const r = await rpc('my_daily', { p_day: day, p_player: player }); return (r && r[0]) || null; }
+      try {
+        const r = await rpc('my_daily', { p_day: day, p_player: player });
+        const row = Array.isArray(r) && r[0];
+        if (!row) return null;
+        const score = Number(row.score) || 0;
+        return Object.assign({}, row, { score, rank: adjustRank(day, row.rank, score) });
+      }
       catch (e) { return null; }
     },
 
     async board(day, player, limit) {
       limit = limit || 50;
-      if (lite) {
-        try {
-          const rows = await rpc('top_daily_lite', { p_day: day, p_limit: Math.min(limit + 10, 100), p_player: player });
-          await ensureVerified(day, rows);
-          return rows.filter((r) => checked.get(r.rid).ok).slice(0, limit)
-            .map((r) => Object.assign({}, r, { replay: checked.get(r.rid).replay }));
-        } catch (e) {
-          if (!e.missing) throw e;
-          lite = false;
-        }
-      }
-      const rows = await rpc('top_daily', { p_day: day, p_limit: Math.min(limit + 10, 100), p_player: player });
-      const out = [];
-      for (const r of rows) {
-        const rid = 'full:' + r.rank + ':' + r.score + ':' + r.name;
-        if (!checked.has(rid)) { checked.set(rid, { ok: verifyOne(day, r.score, r.replay), replay: r.replay }); await idle(); }
-        if (checked.get(rid).ok) out.push(r);
-        if (out.length >= limit) break;
-      }
-      return out;
+      const got = await rpc('top_daily_lite', { p_day: day, p_limit: Math.min(limit + 10, 100), p_player: player });
+      const rows = Array.isArray(got) ? got : [];
+      await ensureVerified(day, rows);
+      const good = rows.filter((r) => checked.has(r.rid) && checked.get(r.rid).ok);
+      hidden.set(day, rows.filter((r) => !good.includes(r)).map((r) => Number(r.score) || 0));
+      return good.slice(0, limit).map((r) => Object.assign({}, r, {
+        rank: 1 + good.filter((o) => o.score > r.score).length,
+        replay: checked.get(r.rid).replay,
+      }));
     },
   };
 
