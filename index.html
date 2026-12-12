@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>Past Self</title>
+  <meta name="description" content="Every gem you grab summons your past self — replaying your exact moves. Don't touch it.">
+  <meta name="theme-color" content="#07060f">
+  <meta property="og:title" content="PAST SELF — can you outrun yourself?">
+  <meta property="og:description" content="Every gem you grab summons your past self. Don't touch it.">
+  <meta property="og:image" content="https://mr-grj.github.io/past-self/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-512.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-l">
+      <div id="hud-score">0</div>
+      <div id="hud-mult">×1</div>
+    </div>
+    <div class="hud-c">
+      <div id="hud-mode"></div>
+      <div class="ghosts"><span class="gdot"></span><span id="hud-ghosts">0</span></div>
+    </div>
+    <div class="hud-r">
+      <div id="hud-time">0.0</div>
+      <button id="btn-pause" aria-label="Pause">❚❚</button>
+    </div>
+  </div>
+
+  <div id="hint" class="hidden">
+    <div class="hint-sides"><span>◀ HOLD</span><span>HOLD ▶</span></div>
+    <div class="hint-text">
+      <p class="t1">Grab <b class="y">◆ gems</b> fast to chain a multiplier</p>
+      <p class="t2">Each gem summons your <b class="r">past self</b>.<br>It replays your exact moves. <b>Don't touch it.</b></p>
+      <p class="t3">Hold left / right side (or ← →) to start</p>
+    </div>
+  </div>
+
+  <!-- MENU -->
+  <section id="menu" class="screen hidden">
+    <div class="topbar">
+      <span class="pill">🪙 <b id="coins">0</b></span>
+      <button id="btn-mute" class="icon" aria-label="Mute">🔊</button>
+    </div>
+    <div class="menu-body">
+      <h1 class="logo">PAST<span>SELF</span></h1>
+      <p class="tag">Every gem you grab summons your past self.<br><b>Don't touch it.</b></p>
+      <button id="btn-play" class="btn big">PLAY</button>
+      <button id="btn-daily" class="btn daily"><b id="daily-label">DAILY</b><small id="daily-best"></small></button>
+      <div class="row">
+        <button id="btn-shop" class="btn small">🎨 SKINS</button>
+        <button id="btn-tip" class="btn small hidden">♥ TIP</button>
+      </div>
+      <div class="missions">
+        <h3>MISSIONS</h3>
+        <ul id="missions-list"></ul>
+      </div>
+      <div class="best">BEST <b id="menu-best">0</b></div>
+    </div>
+  </section>
+
+  <!-- CONTINUE -->
+  <section id="continue" class="screen hidden">
+    <div class="panel center">
+      <h2>CONTINUE?</h2>
+      <div id="cont-ring"><span id="cont-num">5</span></div>
+      <div class="cont-score"><b id="cont-score">0</b><small id="cont-best"></small></div>
+      <button id="btn-revive" class="btn big green"><span id="revive-label">REVIVE</span><small>clears nearby ghosts</small></button>
+      <button id="btn-skip" class="link">no thanks</button>
+    </div>
+  </section>
+
+  <!-- GAME OVER -->
+  <section id="over" class="screen hidden">
+    <div class="panel center">
+      <div id="over-mode" class="mode"></div>
+      <h2 id="over-title">YOUR PAST CAUGHT UP</h2>
+      <div id="over-newbest" class="newbest hidden">NEW BEST!</div>
+      <div id="over-score" class="score">0</div>
+      <div class="sub">best <b id="over-best">0</b></div>
+      <div class="stats">
+        <div><b id="st-gems">0</b><small>gems</small></div>
+        <div><b id="st-chain">×1</b><small>best chain</small></div>
+        <div><b id="st-graze">0</b><small>near misses</small></div>
+        <div><b id="st-ghosts">0</b><small>past selves</small></div>
+        <div><b id="st-time">0s</b><small>survived</small></div>
+      </div>
+      <div class="coins-row">🪙 <b id="over-coins">+0</b>
+        <button id="btn-double" class="btn tiny gold">DOUBLE COINS</button>
+      </div>
+      <ul id="over-missions"></ul>
+      <button id="btn-again" class="btn big">PLAY AGAIN</button>
+      <div class="row">
+        <button id="btn-share" class="btn small">↗ SHARE</button>
+        <button id="btn-over-menu" class="btn small ghost">MENU</button>
+      </div>
+      <p class="keyhint">space to retry</p>
+    </div>
+  </section>
+
+  <!-- SHOP -->
+  <section id="shop" class="screen hidden">
+    <div class="panel">
+      <div class="shop-head">
+        <button id="btn-shop-back" class="icon" aria-label="Back">←</button>
+        <h2>SKINS</h2>
+        <span class="pill">🪙 <b id="shop-coins">0</b></span>
+      </div>
+      <div id="shop-grid"></div>
+      <button id="btn-free-coins" class="btn small gold hidden">📺 +60 🪙</button>
+      <p class="sub">Earn coins by playing, finishing missions and daily streaks.</p>
+    </div>
+  </section>
+
+  <!-- PAUSE -->
+  <section id="pause" class="screen hidden">
+    <div class="panel center">
+      <h2>PAUSED</h2>
+      <button id="btn-resume" class="btn big">RESUME</button>
+      <button id="btn-pause-menu" class="btn small ghost">QUIT TO MENU</button>
+    </div>
+  </section>
+
+  <div id="toasts"></div>
+
+  <script src="src/config.js"></script>
+  <script src="src/sim.js"></script>
+  <script src="src/storage.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/ads.js"></script>
+  <script src="src/render.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>

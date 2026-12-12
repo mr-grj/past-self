@@ -1,0 +1,72 @@
+/* PAST SELF — fully synthesized sound (no assets, no licensing). */
+(function () {
+  'use strict';
+  // Pentatonic ladder — each chained gem climbs one step. This is the dopamine.
+  const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33, 36];
+  let ctx = null, master = null, noiseBuf = null, muted = false, ducked = false;
+
+  function init() {
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ctx = new AC();
+    master = ctx.createGain();
+    const comp = ctx.createDynamicsCompressor();
+    master.connect(comp); comp.connect(ctx.destination);
+    applyGain();
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.6, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  function applyGain() { if (master) master.gain.value = muted || ducked ? 0 : 0.55; }
+
+  function tone(freq, dur, type, vol, when, slideTo) {
+    if (!ctx) return;
+    const t = ctx.currentTime + (when || 0);
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol || 0.3, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function noise(dur, vol, f0, f1, q) {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q || 1.2;
+    bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp); bp.connect(g); g.connect(master);
+    src.start(t); src.stop(t + dur);
+  }
+  const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+  const Sfx = {
+    init,
+    setMuted(m) { muted = m; applyGain(); },
+    duck(on) { ducked = on; applyGain(); },
+    gem(chain) {
+      const n = 72 + SCALE[Math.min(chain, SCALE.length - 1)];
+      tone(midi(n), 0.22, 'triangle', 0.32);
+      tone(midi(n + 12), 0.14, 'sine', 0.12, 0.03);
+      if (chain >= 4) tone(midi(n + 19), 0.2, 'sine', 0.08, 0.06);
+    },
+    graze() { noise(0.22, 0.35, 3000, 600, 2); tone(1200, 0.08, 'sine', 0.06, 0, 1800); },
+    ghost() { tone(110, 0.45, 'sine', 0.4, 0, 55); noise(0.3, 0.08, 400, 120, 1); },
+    expire() { tone(330, 0.3, 'square', 0.08, 0, 160); this.ghost(); },
+    rewind() { tone(300, 0.35, 'sawtooth', 0.09, 0, 1400); tone(900, 0.25, 'sine', 0.12, 0.1, 2200); },
+    phase() { for (let i = 0; i < 4; i++) tone(midi(84 + i * 4), 0.25, 'sine', 0.1, i * 0.05); },
+    bounce() { tone(180, 0.06, 'sine', 0.12, 0, 120); },
+    death() { noise(0.6, 0.6, 1500, 80, 0.7); tone(220, 0.7, 'sawtooth', 0.22, 0, 40); },
+    revive() { for (let i = 0; i < 6; i++) tone(midi(60 + SCALE[i * 2]), 0.3, 'triangle', 0.14, i * 0.06); },
+    click() { tone(880, 0.05, 'sine', 0.1); },
+    coin() { tone(midi(88), 0.08, 'square', 0.06); tone(midi(95), 0.14, 'square', 0.06, 0.07); },
+    best() { [0, 4, 7, 12, 16].forEach((s, i) => tone(midi(72 + s), 0.35, 'triangle', 0.16, i * 0.08)); },
+  };
+  window.PS = Object.assign(window.PS || {}, { Sfx });
+})();

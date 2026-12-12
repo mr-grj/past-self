@@ -1,0 +1,14 @@
+{
+  "name": "Past Self",
+  "short_name": "Past Self",
+  "description": "Every gem you grab summons your past self. Don't touch it.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#07060f",
+  "theme_color": "#07060f",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
