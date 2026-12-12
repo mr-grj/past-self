@@ -6,6 +6,7 @@
   const $ = (id) => document.getElementById(id);
   const COIN = '<i class="coin"></i>';
   const NAME_RE = /^[A-Za-z0-9 _.-]{2,14}$/;
+  const NAME_HINT = 'Use 2 to 14 letters, numbers, space . _ -';
   const vibrate = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const byId = (list, id) => list.find((x) => x.id === id) || list[0];
@@ -207,7 +208,9 @@
     const pinned = $('board-me'); pinned.innerHTML = ''; pinned.classList.add('hidden');
     const status = $('board-status');
     status.innerHTML = ghostLoader('Summoning players');
-    status.classList.add('loading');
+    status.classList.add('loading', 'fill');
+    status.classList.remove('hidden');
+    $('rename-form').classList.add('hidden');
     const rowEl = (r) => {
       const el = document.createElement('button');
       el.className = 'lb-row' + (r.is_me ? ' me' : '') + (r.rank <= 3 ? ` r${r.rank}` : '');
@@ -221,6 +224,7 @@
       const mine = rows.some((r) => r.is_me) ? null : await LB.mine(day, Save.data.player);
       if (stale()) return;
       status.classList.remove('loading');
+      status.classList.toggle('fill', !rows.length);
       rows.forEach((r, i) => {
         const li = document.createElement('li');
         li.style.animationDelay = Math.min(i, 12) * 22 + 'ms';
@@ -231,7 +235,7 @@
       if (!rows.length) status.innerHTML = `<span>${G.boardDay === 'today' ? 'No runs yet. Be the first!' : 'No runs that day.'}</span>`;
       else if (!played && G.boardDay === 'today') status.innerHTML = '<span>Play today\'s challenge to get ranked</span>';
       else status.innerHTML = Save.data.name ? `<button class="link" id="btn-rename">Rename ${esc(Save.data.name)}</button>` : '';
-      const rn = $('btn-rename'); if (rn) rn.onclick = rename;
+      const rn = $('btn-rename'); if (rn) rn.onclick = openRename;
     } catch (e) {
       console.warn(e);
       if (stale()) return;
@@ -239,13 +243,46 @@
       status.textContent = 'Leaderboard offline. Try again later.';
     }
   }
-  function rename() {
-    const n = (window.prompt('Leaderboard name (2–14 letters, numbers, space . _ -)', Save.data.name || '') || '').trim();
-    if (!n) return;
-    if (!NAME_RE.test(n)) { toast('Use 2–14 letters, numbers, space . _ -'); return; }
+  function openRename() {
+    Sfx.click();
+    $('board-status').classList.add('hidden');
+    $('rename-form').classList.remove('hidden');
+    const input = $('rename-input');
+    input.value = Save.data.name || '';
+    input.focus(); input.select();
+  }
+  function closeRename() {
+    $('rename-form').classList.add('hidden');
+    $('board-status').classList.remove('hidden');
+  }
+  const takenMsg = (n) => `<b>${esc(n)}</b> is taken. Try another name`;
+  async function claimName(n, form) {
+    if (!NAME_RE.test(n)) { toast(NAME_HINT); return false; }
+    form.classList.add('busy');
+    const free = await LB.nameFree(n, Save.data.player);
+    form.classList.remove('busy');
+    if (!free) { toast(takenMsg(n)); return false; }
     Save.data.name = n; Save.save();
-    if (Save.data.daily.best && Save.data.daily.replay) submitDaily().then(() => Side.refresh()).catch(() => {});
-    openBoard();
+    return true;
+  }
+  async function rename(e) {
+    e.preventDefault();
+    const form = $('rename-form');
+    if (form.classList.contains('busy')) return;
+    const n = $('rename-input').value.trim(), prev = Save.data.name;
+    if (n === prev) { closeRename(); return; }
+    if (!await claimName(n, form)) return;
+    $('rename-input').blur();
+    if (Save.data.daily.best && Save.data.daily.replay) {
+      form.classList.add('busy');
+      try { await submitDaily(); Side.refresh(); }
+      catch (err) {
+        if (LB.taken(err)) { Save.data.name = prev; Save.save(); toast(takenMsg(n)); }
+        else console.warn(err);
+      }
+      form.classList.remove('busy');
+    }
+    if (G.state === 'board') openBoard();
   }
   async function submitDaily() {
     const d = Save.data;
@@ -258,7 +295,15 @@
   async function showDailyRank() {
     $('lb-status').innerHTML = ghostLoader('Submitting your run', true);
     try { lbLine(`<b>#${await submitDaily()}</b> today`); Side.refresh(); }
-    catch (e) { console.warn(e); lbLine('Leaderboard offline'); }
+    catch (e) {
+      if (!LB.taken(e)) { console.warn(e); lbLine('Leaderboard offline'); return; }
+      const n = Save.data.name;
+      Save.data.name = ''; Save.save();
+      $('name-input').value = n;
+      $('lb-status').classList.add('hidden');
+      $('name-form').classList.remove('hidden');
+      toast(takenMsg(n), 4000);
+    }
   }
 
   const SIDE_W = 300;
@@ -1014,16 +1059,18 @@
       if (location.hash) history.replaceState(null, '', location.pathname + location.search);
       playAgain(!!(rep && rep.daily && rep.day === dayKey()));
     });
-    $('name-form').addEventListener('submit', (e) => {
+    $('name-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const n = $('name-input').value.trim();
-      if (!NAME_RE.test(n)) { toast('Use 2–14 letters, numbers, space . _ -'); return; }
-      Save.data.name = n; Save.save();
+      const form = $('name-form');
+      if (form.classList.contains('busy')) return;
+      if (!await claimName($('name-input').value.trim(), form)) return;
       $('name-input').blur();
       $('name-form').classList.add('hidden');
       $('lb-status').classList.remove('hidden');
       showDailyRank();
     });
+    $('rename-form').addEventListener('submit', rename);
+    $('rename-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeRename(); } });
     on('btn-free-coins', async () => {
       if (G.adBusy) return;
       G.adBusy = true; const ok = await Ads.rewarded(); G.adBusy = false;

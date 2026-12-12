@@ -16,6 +16,7 @@
     'Arlo', 'm1nt', 'Echo', 'Kestrel', 'byte.me', 'Iris', 'sol', 'Vanta'];
   const mockDays = new Map();
   let mockSeq = 0;
+  const nameKey = (n) => String(n).toLowerCase().replace(/[ .-]/g, '_');
   const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33) ^ s.charCodeAt(i); return (h >>> 0).toString(16); };
   function mockRun(day, i) {
     const { Sim, mulberry32, dailySeed, dailyNumber, Replay } = window.PS;
@@ -47,11 +48,16 @@
   }
   async function mockRpc(fn, b) {
     await sleep(mockLat);
+    if (fn === 'name_free') {
+      mockRows(window.PS.dayKey());
+      return ![...mockDays.values()].some((rs) => rs.some((r) => r.player !== 'me' && nameKey(r.name) === nameKey(b.p_name)));
+    }
     const rows = mockRows(b.p_day);
     if (fn === 'top_daily_lite' && rows.length < mockN * 1.5) {
       const r = mockRun(b.p_day, mockSeq++);
       if (r.score > 0) { rows.push(r); rows.sort((x, y) => y.score - x.score); }
     }
+    if (fn === 'submit_daily' && !(await mockRpc('name_free', b))) throw new Error('submit_daily: 400 {"message":"name taken"}');
     if (fn === 'submit_daily') {
       const mine = rows.find((r) => r.player === 'me');
       if (!mine) rows.push({ player: 'me', name: b.p_name, score: b.p_score, gems: b.p_gems, time_s: b.p_time, replay: b.p_replay });
@@ -116,6 +122,13 @@
         p_gems: gems, p_time: Math.round(time * 10) / 10, p_replay: replay,
       });
       return adjustRank(day, rank, score);
+    },
+
+    taken(e) { return /name taken/.test((e && e.message) || ''); },
+
+    async nameFree(name, player) {
+      try { return (await rpc('name_free', { p_name: name, p_player: player })) !== false; }
+      catch (e) { return true; }
     },
 
     async mine(day, player) {

@@ -29,6 +29,32 @@ create table if not exists private.submit_quota (
   primary key (day, ip_hash)
 );
 
+create or replace function private.name_key(p_name text) returns text
+language sql immutable set search_path = '' as $$
+  select translate(lower(p_name), ' .-', '___');
+$$;
+
+create table if not exists private.names (
+  key        text        primary key,
+  player     uuid        not null unique,
+  claimed_at timestamptz not null default now()
+);
+
+insert into private.names (key, player, claimed_at)
+select distinct on (c.key) c.key, c.player, f.first_at
+from (
+  select distinct on (player) player, private.name_key(name) as key
+  from public.daily_scores
+  order by player, day desc, created_at desc
+) c
+cross join lateral (
+  select min(d.created_at) as first_at
+  from public.daily_scores d
+  where d.player = c.player and private.name_key(d.name) = c.key
+) f
+order by c.key, f.first_at
+on conflict do nothing;
+
 create or replace function private.imul32(a bigint, b bigint) returns bigint
 language sql immutable set search_path = '' as $$
   select ((a * (b & 65535)) + (((a * (b >> 16)) & 65535) << 16)) & 4294967295;
@@ -138,6 +164,13 @@ begin
   if p_name is null or p_name !~ '^[A-Za-z0-9 _.-]{2,14}$' then raise exception 'bad name'; end if;
   t := private.check_replay(p_day, p_score, p_gems, p_replay);
 
+  if exists (select 1 from private.names where key = private.name_key(p_name) and player <> p_player) then raise exception 'name taken'; end if;
+  if not exists (select 1 from private.names where key = private.name_key(p_name)) then
+    delete from private.names where player = p_player;
+    insert into private.names (key, player) values (private.name_key(p_name), p_player) on conflict do nothing;
+    if not found then raise exception 'name taken'; end if;
+  end if;
+
   if not exists (select 1 from public.daily_scores where day = p_day and player = p_player) then
     hdr := nullif(current_setting('request.headers', true), '')::json;
     ip := coalesce(hdr->>'cf-connecting-ip', hdr->>'x-real-ip', nullif(trim(split_part(hdr->>'x-forwarded-for', ',', 1)), ''));
@@ -184,6 +217,13 @@ language sql stable security definer set search_path = '' as $$
   limit least(greatest(p_limit, 1), 100);
 $$;
 
+create or replace function public.name_free(p_name text, p_player uuid)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(p_name ~ '^[A-Za-z0-9 _.-]{2,14}$', false)
+     and not exists (select 1 from private.names n where n.key = private.name_key(p_name) and n.player is distinct from p_player);
+$$;
+
 create or replace function public.daily_replays(p_day date, p_rids text[])
 returns table (rid text, replay text)
 language sql stable security definer set search_path = '' as $$
@@ -198,7 +238,9 @@ revoke all on function public.submit_daily(uuid, text, date, int, int, real, tex
 revoke all on function public.my_daily(date, uuid) from public, anon, authenticated;
 revoke all on function public.top_daily_lite(date, int, uuid) from public, anon, authenticated;
 revoke all on function public.daily_replays(date, text[]) from public, anon, authenticated;
+revoke all on function public.name_free(text, uuid) from public, anon, authenticated;
 grant execute on function public.submit_daily(uuid, text, date, int, int, real, text) to anon, authenticated;
 grant execute on function public.my_daily(date, uuid) to anon, authenticated;
 grant execute on function public.top_daily_lite(date, int, uuid) to anon, authenticated;
 grant execute on function public.daily_replays(date, text[]) to anon, authenticated;
+grant execute on function public.name_free(text, uuid) to anon, authenticated;

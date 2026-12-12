@@ -150,7 +150,7 @@
       </div>
       <div id="over-lb" class="over-lb hidden">
         <form id="name-form" class="name-form hidden">
-          <input id="name-input" maxlength="14" placeholder="Name for the leaderboard" autocomplete="off" spellcheck="false">
+          <input id="name-input" maxlength="14" placeholder="Name for the leaderboard" autocomplete="off" spellcheck="false" aria-label="Leaderboard name">
           <button class="chip" type="submit">Join</button>
         </form>
         <button id="lb-status" class="lb-line"></button>
@@ -180,7 +180,7 @@
   </section>
 
   <section id="board" class="screen hidden">
-    <div class="panel">
+    <div class="panel fixed">
       <div class="panel-head">
         <button id="btn-board-back" class="chip" aria-label="Back">←</button>
         <h2 id="board-title">DAILY</h2>
@@ -190,15 +190,19 @@
         <button data-day="today" class="on">TODAY</button>
         <button data-day="yesterday">YESTERDAY</button>
       </div>
-      <ol id="board-list"></ol>
+      <ol id="board-list" class="scroll"></ol>
       <div id="board-me" class="board-me hidden"></div>
       <p id="board-status" class="board-status"></p>
+      <form id="rename-form" class="name-form rename hidden">
+        <input id="rename-input" maxlength="14" placeholder="New leaderboard name" autocomplete="off" spellcheck="false" aria-label="New leaderboard name">
+        <button class="chip" type="submit">Save</button>
+      </form>
       <button id="btn-board-play" class="btn big daily">PLAY DAILY CHALLENGE</button>
     </div>
   </section>
 
   <section id="shop" class="screen hidden">
-    <div class="panel">
+    <div class="panel fixed">
       <div class="panel-head">
         <button id="btn-shop-back" class="chip" aria-label="Back">←</button>
         <h2>SKINS</h2>
@@ -209,7 +213,7 @@
         <button data-tab="ghost">YOUR PAST</button>
       </div>
       <div id="shop-season" class="season hidden"></div>
-      <div id="shop-grid"></div>
+      <div id="shop-grid" class="scroll"></div>
       <button id="btn-free-coins" class="chip gold wide hidden">+60</button>
     </div>
   </section>
