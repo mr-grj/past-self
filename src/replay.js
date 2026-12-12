@@ -1,10 +1,3 @@
-/* PAST SELF — replays. A run is just its seed + per-step inputs; the deterministic sim does the rest.
- *
- * Binary layout (then base64url):
- *   u8 version | u8 flags(bit0 daily) | u32le seed | varint dailyNumber | str skin | str ghost | str name
- *   | varint claimedScore | varint run* where run = (length * 4) + (turn + 1)
- * A death followed by more inputs means the player used their one revive at that point.
- */
 (function (root) {
   'use strict';
   const PS = typeof module !== 'undefined' && module.exports ? require('./sim.js') : root.PS;
@@ -41,7 +34,6 @@
     str() { const n = this.u8(); let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(this.u8()); try { return decodeURIComponent(escape(s)); } catch (e) { return ''; } }
   }
 
-  /** Records inputs during live play. */
   class Recorder {
     constructor() { this.runs = []; this.steps = 0; }
     push(turn) {
@@ -86,14 +78,12 @@
 
   function dayFromNumber(n) { return new Date(Date.UTC(2026, 11, 1) + (n - 1) * 86400000).toISOString().slice(0, 10); }
 
-  /** Iterates a replay's per-step inputs, applying the implicit revive. */
   class Player {
     constructor(rep) {
       this.rep = rep; this.sim = new PS.Sim(rep.seed);
       this.ri = 0; this.left = rep.runs.length ? rep.runs[0][1] : 0;
     }
     get done() { return this.ri >= this.rep.runs.length; }
-    /** Advance one step. Returns false when finished. */
     step() {
       if (this.done) return false;
       const sim = this.sim;
@@ -104,7 +94,6 @@
     }
   }
 
-  /** Re-simulates a replay. Returns { ok, score, gems, time } — ok when it reproduces the claim. */
   function verify(rep) {
     if (rep.daily && rep.seed !== PS.dailySeed(rep.day)) return { ok: false, reason: 'seed' };
     const p = new Player(rep);

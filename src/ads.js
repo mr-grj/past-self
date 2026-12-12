@@ -1,16 +1,3 @@
-/* PAST SELF — monetization adapter. One API, many free portals.
- *
- *   Ads.init()            -> Promise (always resolves)
- *   Ads.loadingDone()
- *   Ads.gameplayStart() / Ads.gameplayStop()
- *   Ads.interstitial()    -> Promise (resolves when done / skipped)
- *   Ads.rewarded()        -> Promise<boolean> (true = grant reward)
- *   Ads.happy()           -> celebratory moment (portals use it for analytics)
- *
- * Verify SDK calls against the portal docs before submitting:
- *   CrazyGames: https://docs.crazygames.com/sdk/html5-v3/
- *   Poki:       https://sdk.poki.com/html5
- */
 (function () {
   'use strict';
   const cfg = window.PS_CONFIG || {};
@@ -27,7 +14,7 @@
     const h = location.hostname + ' ' + document.referrer;
     if (/crazygames/i.test(h)) return 'crazygames';
     if (/poki/i.test(h)) return 'poki';
-    if (/[?&]ads=mock/.test(location.search)) return 'mock';
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && /[?&]ads=mock/.test(location.search)) return 'mock';
     return 'none';
   }
   function loadScript(src) {
@@ -39,7 +26,6 @@
   }
   const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
 
-  // ---- mock overlay for local testing ----
   function mockAd(label, secs) {
     return new Promise((resolve) => {
       onPause();
@@ -116,7 +102,6 @@
     },
 
     rewarded() {
-      // No ad network: still grant the reward so the game is never worse without ads.
       if (!ready || provider === 'none') return Promise.resolve(true);
       try {
         if (provider === 'mock') return mockAd('REWARDED', 3);

@@ -1,4 +1,3 @@
-/* PAST SELF — canvas renderer + juice (particles, shake, flashes, floaters). */
 (function () {
   'use strict';
   const { C } = window.PS;
@@ -23,13 +22,16 @@
       this.dpr = dpr; this.w = w; this.h = h;
       this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr);
       this.canvas.style.width = w + 'px'; this.canvas.style.height = h + 'px';
-      const top = 56, pad = 10;
-      this.scale = Math.min((w - pad * 2) / C.W, (h - top - pad) / C.H);
-      this.ox = (w - C.W * this.scale) / 2;
+      const top = 56, pad = 10, side = this.sideW || 0;
+      this.scale = Math.min((w - pad * 2 - side) / C.W, (h - top - pad) / C.H);
+      this.ox = (w - C.W * this.scale - side) / 2;
       this.oy = top + (h - top - pad - C.H * this.scale) / 2;
       const root = document.documentElement.style;
       root.setProperty('--ax', this.ox + 'px');
       root.setProperty('--aw', C.W * this.scale + 'px');
+      root.setProperty('--ay', this.oy + 'px');
+      root.setProperty('--ah', C.H * this.scale + 'px');
+      root.setProperty('--sx', this.ox + C.W * this.scale + 32 + 'px');
       this.buildBg();
     },
 
@@ -65,7 +67,6 @@
       this.ctx.drawImage(this.glowSprite(color), x - r, y - r, r * 2, r * 2);
     },
 
-    // ---------- juice ----------
     burst(x, y, color, n, speed, life, size) {
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.7);
@@ -79,13 +80,20 @@
 
     tick(dt) {
       this.t += dt;
-      for (const p of this.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.94; p.vy *= 0.94; p.life -= dt; }
-      this.particles = this.particles.filter((p) => p.life > 0);
-      if (this.particles.length > 600) this.particles.splice(0, this.particles.length - 600);
-      for (const f of this.floaters) { f.y -= 40 * dt; f.life -= dt; }
-      this.floaters = this.floaters.filter((f) => f.life > 0);
-      for (const r of this.rings) r.life -= dt;
-      this.rings = this.rings.filter((r) => r.life > 0);
+      const drag = Math.pow(0.94, dt * 60);
+      const ps = this.particles;
+      let n = 0;
+      for (let i = 0; i < ps.length; i++) {
+        const p = ps[i];
+        p.life -= dt;
+        if (p.life <= 0) continue;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= drag; p.vy *= drag;
+        ps[n++] = p;
+      }
+      ps.length = n;
+      if (n > 600) ps.splice(0, n - 600);
+      compact(this.floaters, (f) => { f.y -= 40 * dt; f.life -= dt; return f.life > 0; });
+      compact(this.rings, (r) => { r.life -= dt; return r.life > 0; });
       this.shake *= Math.pow(0.0015, dt);
       this.flash *= Math.pow(0.002, dt);
     },
@@ -95,10 +103,8 @@
       if (skin.color === 'candy') return Math.floor((offset || 0) / 28) % 2 ? '#ffffff' : '#ff2b4a';
       return skin.color;
     },
-    /** A solid colour that represents a skin (glows, particles). */
     skinSolid(skin) { return skin.color === 'rainbow' ? '#ffffff' : skin.color === 'candy' ? '#ff2b4a' : skin.color; },
 
-    // ---------- frame ----------
     draw(sim, skin, opts) {
       opts = opts || {};
       this.ghostCol = opts.ghost || GHOST;
@@ -120,7 +126,6 @@
     drawWorld(sim, skin, opts) {
       const ctx = this.ctx, hx = sim.hx, hy = sim.hy, t = this.t, GHOST = this.ghostCol;
 
-      // origin portal
       const lastGhost = sim.ghosts.length ? sim.ghosts[sim.ghosts.length - 1].spawn : -1e9;
       const pulse = Math.max(0, 1 - (sim.step - lastGhost) / 60);
       ctx.save();
@@ -131,7 +136,6 @@
       ctx.setLineDash([]);
       ctx.restore();
 
-      // ghost future previews (where your past self is about to go)
       ctx.lineWidth = 2; ctx.lineCap = 'round';
       for (const g of sim.ghosts) {
         const k = sim.step - g.spawn;
@@ -144,7 +148,6 @@
       }
       ctx.setLineDash([]);
 
-      // ghosts
       ctx.globalCompositeOperation = 'lighter';
       for (const g of sim.ghosts) {
         const k = sim.step - g.spawn;
@@ -165,7 +168,6 @@
       }
       ctx.globalCompositeOperation = 'source-over';
 
-      // gem
       const gem = sim.gem;
       if (gem && sim.alive) {
         const col = GEM_COL[gem.type];
@@ -183,18 +185,15 @@
           ctx.fillStyle = '#0b0818'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(gem.type === 'rewind' ? '⟲' : '◌', gem.x, gem.y + bob + 1);
         }
-        // fuse ring — when it runs out, the gem becomes a ghost anyway
         ctx.strokeStyle = urgent ? (Math.floor(t * 10) % 2 ? GHOST : '#fff') : hexA(col, 0.8);
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(gem.x, gem.y + bob, C.GEM_R + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke();
-        // "fast" window marker (first half = chain keeps going)
         if (frac > 0.5) {
           ctx.strokeStyle = hexA('#ffffff', 0.25); ctx.lineWidth = 1;
           ctx.beginPath(); ctx.arc(gem.x, gem.y + bob, C.GEM_R + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (frac - 0.5) * 2); ctx.stroke();
         }
       }
 
-      // player trail
       if (!opts.hidePlayer) {
         const phasing = sim.phasing;
         const n = 60, start = Math.max(0, sim.step - n);
@@ -251,6 +250,11 @@
     },
   };
 
+  function compact(arr, keep) {
+    let n = 0;
+    for (let i = 0; i < arr.length; i++) if (keep(arr[i])) arr[n++] = arr[i];
+    arr.length = n;
+  }
   function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
   function roundRect(g, x, y, w, h, r) {
     g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);

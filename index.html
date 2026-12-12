@@ -20,7 +20,6 @@
 <body>
   <canvas id="game"></canvas>
 
-  <!-- HUD (aligned to the arena) -->
   <div id="hud" class="bar hidden">
     <div class="hud-l">
       <div id="hud-score">0</div>
@@ -38,7 +37,6 @@
     </div>
   </div>
 
-  <!-- top bar for menu screens (aligned to the arena) -->
   <div id="topbar" class="bar hidden">
     <span class="chip coins"><i class="coin"></i><b id="coins">0</b></span>
     <span class="topbar-best">BEST <b id="menu-best">0</b></span>
@@ -47,6 +45,15 @@
       <svg class="snd-off" viewBox="0 0 24 24" width="18" height="18"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
   </div>
+
+  <aside id="side" class="side hidden" aria-label="Daily challenge leaderboard">
+    <div class="side-head">
+      <span class="side-title">DAILY <span id="side-num"></span></span>
+      <span class="live-pill"><i></i>LIVE</span>
+    </div>
+    <div id="side-body" class="side-body"></div>
+    <div id="side-foot" class="side-foot"></div>
+  </aside>
 
   <div id="hint" class="hidden">
     <div class="hint-sides"><span>◀ HOLD</span><span>HOLD ▶</span></div>
@@ -57,7 +64,6 @@
     </div>
   </div>
 
-  <!-- replay banner -->
   <div id="watchbar" class="hidden">
     <div class="wb-info"><span class="rec">● REPLAY</span> <b id="wb-name"></b> <small id="wb-mode"></small></div>
     <div class="wb-btns">
@@ -66,7 +72,6 @@
     </div>
   </div>
 
-  <!-- MENU -->
   <section id="menu" class="screen hidden">
     <div class="menu-body">
       <h1 class="logo">PAST<span>SELF</span></h1>
@@ -91,7 +96,6 @@
     </div>
   </section>
 
-  <!-- CONTINUE -->
   <section id="continue" class="screen hidden">
     <div class="panel center">
       <h2>CONTINUE?</h2>
@@ -102,7 +106,6 @@
     </div>
   </section>
 
-  <!-- GAME OVER -->
   <section id="over" class="screen hidden">
     <div class="panel center over">
       <div id="over-mode" class="mode"></div>
@@ -145,7 +148,6 @@
     </div>
   </section>
 
-  <!-- REPLAY END -->
   <section id="watchend" class="screen hidden">
     <div class="panel center">
       <div id="we-mode" class="mode"></div>
@@ -160,7 +162,6 @@
     </div>
   </section>
 
-  <!-- LEADERBOARD -->
   <section id="board" class="screen hidden">
     <div class="panel">
       <div class="panel-head">
@@ -173,12 +174,12 @@
         <button data-day="yesterday">YESTERDAY</button>
       </div>
       <ol id="board-list"></ol>
+      <div id="board-me" class="board-me hidden"></div>
       <p id="board-status" class="board-status"></p>
       <button id="btn-board-play" class="btn big daily">PLAY DAILY CHALLENGE</button>
     </div>
   </section>
 
-  <!-- SHOP -->
   <section id="shop" class="screen hidden">
     <div class="panel">
       <div class="panel-head">
@@ -196,7 +197,6 @@
     </div>
   </section>
 
-  <!-- PAUSE -->
   <section id="pause" class="screen hidden">
     <div class="panel center">
       <h2>PAUSED</h2>

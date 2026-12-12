@@ -1,5 +1,4 @@
 #!/bin/sh
-# Packages the game for HTML5 portals (CrazyGames, Poki, itch.io). Output: dist/past-self.zip
 set -e
 cd "$(dirname "$0")"
 rm -rf dist && mkdir -p dist

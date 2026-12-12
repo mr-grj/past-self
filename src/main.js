@@ -1,4 +1,3 @@
-/* PAST SELF — game flow, input, UI. */
 (function () {
   'use strict';
   const PS = window.PS;
@@ -10,6 +9,8 @@
   const vibrate = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const byId = (list, id) => list.find((x) => x.id === id) || list[0];
+  const DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  const flag = (name) => (DEV ? (location.search.match(new RegExp('[?&]' + name + '=(\\w+)')) || [])[1] : undefined);
 
   const DEATH_LINES = [
     'YOUR PAST CAUGHT UP', 'HAUNTED BY YOURSELF', 'PAST YOU 1 · YOU 0', 'YOU WERE IN YOUR OWN WAY',
@@ -17,17 +18,16 @@
   ];
 
   const G = {
-    state: 'boot', // menu | shop | board | ready | play | dying | continue | over | pause | watch | watchend
+    state: 'boot',
     sim: null, demo: null, demoWait: 0, daily: false, runDay: '', slow: 0, acc: 0, last: 0,
     keys: { left: false, right: false }, pointers: new Map(),
     run: null, rec: null, replayCode: '', doubled: false, adBusy: false, contTimer: 0, overAt: 0,
     watch: null, shopTab: 'trail', boardDay: 'today',
     ghostCol: GHOST, skin: SKINS[0],
     hud: {},
-    bot: /[?&]bot=1/.test(location.search), // debug: autopilot plays real runs
+    bot: flag('bot') === '1',
   };
 
-  // ---------------- screens ----------------
   const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend'];
   function show(id) {
     if (id) $('hint').classList.add('hidden');
@@ -37,6 +37,7 @@
     $('topbar').classList.toggle('hidden', id !== 'menu');
     $('watchbar').classList.toggle('hidden', G.state !== 'watch');
     $('btn-pause').classList.toggle('hidden', G.state === 'watch' || G.state === 'watchend');
+    Side.sync();
   }
   function toast(html, ms) {
     const el = document.createElement('div');
@@ -52,7 +53,6 @@
   }
   function resetFx() { Render.particles = []; Render.floaters = []; Render.rings = []; Render.shake = 0; Render.flash = 0; }
 
-  // ---------------- menu ----------------
   function renderMenu() {
     const d = Save.data;
     $('coins').textContent = d.coins.toLocaleString();
@@ -70,7 +70,6 @@
       ul.appendChild(li);
     }
   }
-  /** "Same level for all · ranked · 14h left" — one line, countdown keeps the daily feeling live. */
   function updateDailyMeta() {
     const now = new Date();
     const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
@@ -87,14 +86,12 @@
     renderMenu(); show('menu');
   }
 
-  // ---------------- shop ----------------
   function swatchStyle(s, ghost) {
     if (s.color === 'rainbow') return 'background:conic-gradient(#f55,#fd5,#5f8,#5cf,#a7f,#f55);box-shadow:0 0 14px rgba(255,255,255,.5)';
     if (s.color === 'candy') return 'background:repeating-linear-gradient(45deg,#ff2b4a 0 5px,#fff 5px 10px);box-shadow:0 0 14px #ff2b4a';
     if (ghost) return `background:radial-gradient(circle,#fff 0 28%,${s.color} 42%,transparent 72%);box-shadow:0 0 16px ${s.color}`;
     return `background:${s.color};box-shadow:0 0 14px ${s.color}`;
   }
-  /** Cheapest skin or ghost colour you don't own yet (and can buy now). */
   function nextUnlock() {
     const d = Save.data, now = new Date();
     return SKINS.map((s) => Object.assign({ tab: 'trail', owned: d.skins.includes(s.id) }, s))
@@ -123,7 +120,7 @@
     const grid = $('shop-grid'); grid.innerHTML = '';
     for (const s of list) {
       const has = owned.includes(s.id), eq = current === s.id;
-      if (s.months && !has && !PS.inSeason(s, now)) continue; // out of season and not owned
+      if (s.months && !has && !PS.inSeason(s, now)) continue;
       const card = document.createElement('button');
       card.className = 'skin' + (eq ? ' eq' : '') + (!has && d.coins < s.price ? ' poor' : '');
       const sw = swatchStyle(s, ghostTab);
@@ -146,9 +143,22 @@
     free.innerHTML = `▶ +60 ${COIN} <small>${left}/5 today</small>`;
   }
 
-  // ---------------- leaderboard ----------------
+  let loaderSeq = 0;
+  function ghostLoader(label, small) {
+    const id = 'glp' + (++loaderSeq);
+    const dot = (cls, r, begin, op) => `<circle class="${cls}" r="${r}" opacity="${op}"><animateMotion dur="1.9s" begin="${begin}s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
+    return `<div class="gload${small ? ' sm' : ''}" role="status" aria-live="polite">` +
+      `<svg viewBox="0 0 64 32" aria-hidden="true"><path id="${id}" d="M32 16C38 5 56 5 56 16S38 27 32 16 8 5 8 16 26 27 32 16" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="1.5"/>` +
+      dot('gl-g', 1.8, -0.18, 0.25) + dot('gl-g', 2.2, -0.24, 0.5) + dot('gl-g gl-head', 2.8, -0.3, 1) + dot('gl-p', 3, -0.8, 1) +
+      `</svg>${label ? `<span>${label}</span>` : ''}</div>`;
+  }
+
   function boardDayKey() {
     return G.boardDay === 'today' ? dayKey() : dayKey(new Date(Date.now() - 86400000));
+  }
+  function watchRow(r, from) {
+    Sfx.init(); Sfx.click();
+    try { startWatch(Object.assign(Replay.decode(r.replay), { name: r.name }), from); } catch (e) { toast('Replay unavailable'); }
   }
   async function openBoard(dayTab) {
     if (!LB.enabled) return;
@@ -156,33 +166,41 @@
     show('board');
     document.querySelectorAll('#board-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.day === G.boardDay));
     const day = boardDayKey();
+    const stale = () => G.state !== 'board' || boardDayKey() !== day;
     $('board-title').textContent = `DAILY CHALLENGE #${dailyNumber(day)}`;
     const list = $('board-list'); list.innerHTML = '';
+    const pinned = $('board-me'); pinned.innerHTML = ''; pinned.classList.add('hidden');
     const status = $('board-status');
-    status.textContent = 'Loading…';
-    const render = (rows) => {
-      if (G.state !== 'board' || boardDayKey() !== day) return;
-      list.innerHTML = '';
-      rows.forEach((r, i) => {
-        const li = document.createElement('li');
-        if (r.is_me) li.className = 'me';
-        li.innerHTML = `<span class="rk">${i + 1}</span><span class="nm">${esc(r.name)}</span><span class="sc">${r.score.toLocaleString()}</span><button class="chip" aria-label="Watch">▶</button>`;
-        li.querySelector('button').onclick = () => {
-          Sfx.init(); Sfx.click();
-          try { startWatch(Object.assign(Replay.decode(r.replay), { name: r.name }), 'board'); } catch (e) { toast('Replay unavailable'); }
-        };
-        list.appendChild(li);
-      });
+    status.innerHTML = ghostLoader('Summoning players');
+    status.classList.add('loading');
+    const rowEl = (r) => {
+      const el = document.createElement('button');
+      el.className = 'lb-row' + (r.is_me ? ' me' : '') + (r.rank <= 3 ? ` r${r.rank}` : '');
+      el.innerHTML = `<span class="rk">${r.rank}</span><span class="nm">${esc(r.name)}</span><span class="sc">${r.score.toLocaleString()}</span><span class="pl" aria-hidden="true">▶</span>`;
+      el.title = `Watch ${r.name}'s run`;
+      el.onclick = () => watchRow(r, 'board');
+      return el;
     };
     try {
-      const rows = await LB.top(day, Save.data.player, render);
-      if (G.state !== 'board' || boardDayKey() !== day) return;
-      render(rows);
-      const who = Save.data.name ? `<span>${esc(Save.data.name)}</span><button class="link" id="btn-rename">Rename</button>` : '';
-      status.innerHTML = rows.length ? who : `<span>${G.boardDay === 'today' ? 'No runs yet. Be the first!' : 'No runs that day.'}</span>`;
+      const rows = await LB.board(day, Save.data.player, 50);
+      const mine = rows.some((r) => r.is_me) ? null : await LB.mine(day, Save.data.player);
+      if (stale()) return;
+      status.classList.remove('loading');
+      rows.forEach((r, i) => {
+        const li = document.createElement('li');
+        li.style.animationDelay = Math.min(i, 12) * 22 + 'ms';
+        li.appendChild(rowEl(r)); list.appendChild(li);
+      });
+      if (mine) { pinned.appendChild(rowEl(Object.assign(mine, { is_me: true }))); pinned.classList.remove('hidden'); }
+      const played = rows.some((r) => r.is_me) || !!mine;
+      if (!rows.length) status.innerHTML = `<span>${G.boardDay === 'today' ? 'No runs yet. Be the first!' : 'No runs that day.'}</span>`;
+      else if (!played && G.boardDay === 'today') status.innerHTML = '<span>Play today\'s challenge to get ranked</span>';
+      else status.innerHTML = Save.data.name ? `<button class="link" id="btn-rename">Rename ${esc(Save.data.name)}</button>` : '';
       const rn = $('btn-rename'); if (rn) rn.onclick = rename;
     } catch (e) {
       console.warn(e);
+      if (stale()) return;
+      status.classList.remove('loading');
       status.textContent = 'Leaderboard offline. Try again later.';
     }
   }
@@ -191,7 +209,7 @@
     if (!n) return;
     if (!NAME_RE.test(n)) { toast('Use 2–14 letters, numbers, space . _ -'); return; }
     Save.data.name = n; Save.save();
-    if (Save.data.daily.best && Save.data.daily.replay) submitDaily().catch(() => {});
+    if (Save.data.daily.best && Save.data.daily.replay) submitDaily().then(() => Side.refresh()).catch(() => {});
     openBoard();
   }
   async function submitDaily() {
@@ -203,10 +221,121 @@
   }
   function lbLine(html) { $('lb-status').innerHTML = `<span>${html}</span><span class="arr">Board ›</span>`; }
   async function showDailyRank() {
-    lbLine('Submitting…');
-    try { lbLine(`<b>#${await submitDaily()}</b> today`); }
+    $('lb-status').innerHTML = ghostLoader('Submitting your run', true);
+    try { lbLine(`<b>#${await submitDaily()}</b> today`); Side.refresh(); }
     catch (e) { console.warn(e); lbLine('Leaderboard offline'); }
   }
+
+  const SIDE_W = 300;
+  const Side = {
+    rows: null, mine: null, err: false, busy: false, timer: 0, key: '', liveRank: 0, flashUntil: 0, lastDraw: 0,
+    get wide() { return LB.enabled && window.innerWidth >= 980 && window.innerHeight >= 560; },
+    get visible() { return this.wide && !['shop', 'board', 'boot'].includes(G.state); },
+    get live() { return G.daily && G.sim && ['ready', 'play', 'dying', 'continue', 'pause'].includes(G.state); },
+    layout() {
+      const wide = this.wide;
+      document.body.classList.toggle('wide', wide);
+      Render.sideW = wide ? SIDE_W : 0;
+      Render.resize();
+      this.sync();
+    },
+    sync() { $('side').classList.toggle('hidden', !this.visible); if (this.visible) this.render(true); },
+    start() {
+      this.layout();
+      this.refresh();
+      const poll = (+flag('poll') || 30) * 1000;
+      clearInterval(this.timer);
+      this.timer = setInterval(() => this.refresh(), poll);
+    },
+    async refresh() {
+      if (!this.wide || document.hidden) return;
+      if (this.busy) { this.again = true; return; }
+      this.busy = true;
+      const day = dayKey();
+      try {
+        const rows = await LB.board(day, Save.data.player, 50);
+        this.mine = rows.some((r) => r.is_me) ? null : await LB.mine(day, Save.data.player);
+        this.rows = rows; this.day = day; this.err = false;
+      } catch (e) { console.warn(e); this.err = true; }
+      this.busy = false;
+      this.render(true);
+      if (this.again) { this.again = false; this.refresh(); }
+    },
+    entries() {
+      const others = (this.rows || []).filter((r) => !r.is_me);
+      let me = null;
+      if (this.live) me = { name: Save.data.name || 'You', score: G.sim.score, is_me: true, live: true };
+      else me = (this.rows || []).find((r) => r.is_me) || (this.mine && Object.assign({ is_me: true }, this.mine)) || null;
+      const all = others.slice();
+      if (me) {
+        let i = all.findIndex((r) => r.score < me.score);
+        if (i < 0) i = all.length;
+        all.splice(i, 0, me);
+      }
+      const idx = me ? all.indexOf(me) : -1;
+      const pinnedMine = me && !me.live && this.mine && me.rank && others.length >= 50;
+      const beyond = me && me.live && idx === all.length - 1 && others.length >= 50;
+      let rankAt = 0;
+      for (let i = 0; i < all.length; i++) {
+        if (i === 0 || all[i].score !== all[i - 1].score) rankAt = i + 1;
+        all[i].dispRank = all[i] === me && pinnedMine ? me.rank : rankAt;
+      }
+      if (beyond) me.dispRank = others.length + '+';
+      const keep = new Set();
+      const top = idx >= 0 && idx < 7 ? 8 : (idx < 0 ? 10 : 3);
+      for (let i = 0; i < Math.min(top, all.length); i++) keep.add(i);
+      if (idx >= 0) for (let i = Math.max(0, idx - 2); i <= Math.min(all.length - 1, idx + 1); i++) keep.add(i);
+      const out = [];
+      let prev = -1;
+      [...keep].sort((a, b) => a - b).forEach((i) => {
+        const jump = all[i] === me && pinnedMine;
+        if (prev >= 0 && (i > prev + 1 || jump)) out.push({ gap: true });
+        out.push(all[i]); prev = i;
+      });
+      if (idx < 0 && !this.live && all.length > top) out.push({ gap: true });
+      return { out, me, idx, all, beyond };
+    },
+    render(force) {
+      if (!this.visible) return;
+      const now = performance.now();
+      if (!force && now - this.lastDraw < 200) return;
+      this.lastDraw = now;
+      const body = $('side-body'), foot = $('side-foot');
+      $('side-num').textContent = '#' + dailyNumber();
+      $('side').classList.toggle('is-live', !!this.live);
+      if (!this.rows) {
+        if (this.key !== 'load') { this.key = 'load'; body.innerHTML = this.err ? '<p class="side-empty">Leaderboard offline</p>' : ghostLoader('Summoning players'); foot.innerHTML = ''; }
+        return;
+      }
+      const { out, me, idx, all, beyond } = this.entries();
+      if (this.live && me) {
+        const r = typeof me.dispRank === 'number' ? me.dispRank : 999;
+        if (this.liveRank && r < this.liveRank && G.state === 'play') { this.flashUntil = now + 700; Sfx.pass(); }
+        this.liveRank = r;
+      } else this.liveRank = 0;
+      const flash = now < this.flashUntil;
+      const key = JSON.stringify(out.map((r) => r.gap ? '-' : [r.dispRank, r.name, r.score, !!r.is_me])) + flash + !!this.live;
+      if (key !== this.key || force) {
+        this.key = key;
+        if (!all.length) body.innerHTML = '<p class="side-empty">No runs yet today.<br>Be the first!</p>';
+        else body.innerHTML = out.map((r, i) => r.gap ? '<div class="sr gap">···</div>' :
+          `<button class="sr${r.is_me ? ' me' : ''}${r.live ? ' live' : ''}${r.is_me && flash ? ' flash' : ''}${r.dispRank <= 3 ? ' r' + r.dispRank : ''}" data-i="${i}" ${r.replay ? '' : 'disabled'}>` +
+          `<span class="rk">${r.dispRank}</span><span class="nm">${esc(r.is_me && r.live ? (Save.data.name || 'You') : r.name)}</span><span class="sc">${r.score.toLocaleString()}</span></button>`).join('');
+        body.querySelectorAll('button.sr').forEach((b) => {
+          const r = out[+b.dataset.i];
+          if (r && r.replay && !this.live) b.onclick = () => watchRow(r, 'menu');
+        });
+      }
+      let f;
+      if (this.live && me) {
+        const above = all[idx - 1];
+        f = beyond ? `<span class="target"><b>+${(above.score - me.score + 1).toLocaleString()}</b> to reach the top ${all.length - 1}</span>`
+          : above ? `<span class="target"><b>+${(above.score - me.score + 1).toLocaleString()}</b> to pass ${esc(above.name)}</span>` : '<span class="target top">You\'re #1 today</span>';
+      } else f = '<button class="side-more" id="side-more">Full leaderboard ›</button>';
+      if (foot.dataset.f !== f) { foot.dataset.f = f; foot.innerHTML = f; const m = $('side-more'); if (m) m.onclick = () => { Sfx.init(); Sfx.click(); openBoard('today'); }; }
+    },
+  };
+
   function renderOverBoard(res) {
     const on = G.daily && LB.enabled && G.run.score > 0;
     $('over-lb').classList.toggle('hidden', !on);
@@ -219,7 +348,6 @@
     else lbLine(`Today's best <b>${Save.data.daily.best.toLocaleString()}</b>`);
   }
 
-  // ---------------- run lifecycle ----------------
   function startRun(daily) {
     G.daily = !!daily;
     G.runDay = dayKey();
@@ -235,11 +363,11 @@
     toReady();
     if (G.bot) {
       beginPlay();
-      const ff = +(location.search.match(/[?&]ff=(\d+)/) || [])[1] || 0; // debug fast-forward
+      const ff = +flag('ff') || 0;
       for (let i = 0; i < ff * C.HZ && G.sim.alive; i++) { const t = G.sim.botTurn(); G.rec.push(t); G.sim.update(t); handleEvents(G.sim, true); }
       if (!G.sim.alive) {
         onDeath();
-        const go = (location.search.match(/[?&]go=(\w+)/) || [])[1]; // debug: jump to end screens
+        const go = flag('go');
         if (go === 'continue') afterDeath(); else if (go === 'over') finishRun();
       }
     }
@@ -318,8 +446,6 @@
     setTimeout(() => $('over').classList.remove('locked'), 550);
     show('over');
   }
-  /** Progress toward the next skin: gives coins (and the ×2 ad) a visible purpose.
-   *  Bar = coins you had (solid) + coins this run added (bright segment). */
   function renderUnlock(animate) {
     const item = nextUnlock(), coins = Save.data.coins;
     const row = $('over-unlock'), have = $('ul-have'), gain = $('ul-gain');
@@ -381,7 +507,6 @@
     toReady();
   }
 
-  // ---------------- replays ----------------
   function startWatch(rep, from) {
     const skin = byId(SKINS, rep.skin), ghost = byId(GHOSTS, rep.ghost);
     G.watch = { rep, player: new Replay.Player(rep), speed: 1, hold: 0.6, revivePause: false, endIn: -1, from };
@@ -453,7 +578,6 @@
     requestAnimationFrame(step);
   }
 
-  // ---------------- events -> juice ----------------
   function handleEvents(sim, silent) {
     const sfx = silent ? null : Sfx;
     const skinCol = Render.skinSolid(G.state === 'menu' || G.state === 'shop' ? SKINS[0] : G.skin);
@@ -523,7 +647,6 @@
     }
   }
 
-  // ---------------- input ----------------
   function turnInput() {
     let l = G.keys.left, r = G.keys.right;
     for (const side of G.pointers.values()) { if (side < 0) l = true; else r = true; }
@@ -563,7 +686,7 @@
       if (KEYR.includes(e.code)) G.keys.right = false;
     });
     const cv = Render.canvas;
-    const side = (e) => (e.clientX < window.innerWidth / 2 ? -1 : 1);
+    const side = (e) => (e.clientX < Render.ox + (C.W * Render.scale) / 2 ? -1 : 1);
     cv.addEventListener('pointerdown', (e) => {
       if (G.state !== 'ready' && G.state !== 'play') return;
       e.preventDefault();
@@ -576,8 +699,8 @@
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('lostpointercapture', up);
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('blur', () => { G.keys.left = G.keys.right = false; G.pointers.clear(); pause(); });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-    window.addEventListener('resize', () => Render.resize());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else Side.refresh(); });
+    window.addEventListener('resize', () => Side.layout());
     window.addEventListener('hashchange', () => { const rep = hashReplay(); if (rep) startWatch(rep, 'link'); });
   }
 
@@ -589,7 +712,6 @@
     on('over-unlock', () => {
       const item = nextUnlock(), d = Save.data;
       if (!item || d.coins < item.price) { openShop($('over-unlock').dataset.tab); return; }
-      // one-tap unlock + equip right from the result screen
       d.coins -= item.price;
       if (item.tab === 'ghost') { d.ghostSkins.push(item.id); d.ghostSkin = item.id; }
       else { d.skins.push(item.id); d.skin = item.id; }
@@ -647,21 +769,24 @@
     $('revive-label').textContent = Ads.hasAds ? 'WATCH AD · REVIVE' : 'REVIVE';
   }
 
-  // ---------------- HUD ----------------
   function setText(key, el, v) { if (G.hud[key] !== v) { G.hud[key] = v; el.textContent = v; return true; } return false; }
+  let hudEl = null;
   function updateHud() {
     const s = G.sim; if (!s) return;
-    if (setText('score', $('hud-score'), s.score.toLocaleString())) bump($('hud-score'));
-    if (setText('mult', $('hud-mult'), '×' + s.mult)) { $('hud-mult').classList.toggle('off', s.mult < 2); if (s.mult >= 2) bump($('hud-mult')); }
-    $('hud-mult').classList.toggle('hot', s.mult >= 4);
-    if (setText('ghosts', $('hud-ghosts'), String(s.ghosts.length))) {
-      $('hud-ghosts-label').textContent = s.ghosts.length === 1 ? 'ghost' : 'ghosts';
-      if (s.ghosts.length) bump($('hud-ghosts'));
+    const h = hudEl || (hudEl = { score: $('hud-score'), mult: $('hud-mult'), ghosts: $('hud-ghosts'), label: $('hud-ghosts-label'), time: $('hud-time') });
+    if (setText('score', h.score, s.score.toLocaleString())) bump(h.score);
+    if (setText('mult', h.mult, '×' + s.mult)) {
+      h.mult.classList.toggle('off', s.mult < 2);
+      h.mult.classList.toggle('hot', s.mult >= 4);
+      if (s.mult >= 2) bump(h.mult);
     }
-    setText('time', $('hud-time'), s.time.toFixed(1) + 's');
+    if (setText('ghosts', h.ghosts, String(s.ghosts.length))) {
+      h.label.textContent = s.ghosts.length === 1 ? 'ghost' : 'ghosts';
+      if (s.ghosts.length) bump(h.ghosts);
+    }
+    setText('time', h.time, s.time.toFixed(1) + 's');
   }
 
-  // ---------------- main loop ----------------
   function demoTick(dt) {
     if (!G.demo || (!G.demo.alive && (G.demoWait -= dt) <= 0)) {
       G.demo = new Sim((Math.random() * 2 ** 32) >>> 0);
@@ -700,8 +825,9 @@
     } else if (st === 'continue') {
       if (!G.adBusy) {
         G.contTimer -= dt;
-        $('cont-ring').style.setProperty('--p', Math.max(0, G.contTimer / 5));
-        $('cont-num').textContent = Math.ceil(Math.max(0, G.contTimer));
+        const left = Math.max(0, G.contTimer);
+        $('cont-ring').style.setProperty('--p', left / 5);
+        setText('cont', $('cont-num'), String(Math.ceil(left)));
         if (G.contTimer <= 0) finishRun();
       }
     } else if (st === 'watch') {
@@ -713,6 +839,7 @@
     const attract = st === 'menu' || st === 'shop' || st === 'board';
     Render.draw(attract ? G.demo : G.sim, attract ? SKINS[0] : G.skin, { ghost: attract ? GHOST : G.ghostCol });
     if (G.sim && !attract) updateHud();
+    if (Side.live) Side.render(false);
     requestAnimationFrame(frame);
   }
 
@@ -722,7 +849,6 @@
     try { return Replay.decode(m[1]); } catch (e) { toast('That replay link is broken'); return null; }
   }
 
-  // ---------------- boot ----------------
   async function boot() {
     Save.load();
     Sfx.setMuted(Save.data.muted);
@@ -732,11 +858,12 @@
     bindButtons();
     const rep = hashReplay();
     if (rep) { renderMenu(); startWatch(rep, 'link'); } else goMenu();
+    Side.start();
     Ads.loadingDone();
     const streak = Save.claimStreak();
     if (streak && Save.data.streak.count > 1) setTimeout(() => toast(`Day ${Save.data.streak.count} streak! <b>+${streak}</b>${COIN}`, 3200), 600);
     requestAnimationFrame(frame);
-    if (G.bot) startRun(/[?&]daily=1/.test(location.search));
+    if (G.bot) startRun(flag('daily') === '1');
     if ('serviceWorker' in navigator && location.protocol === 'https:' && Ads.provider === 'none') {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }

@@ -1,10 +1,7 @@
-/* PAST SELF — save data, skins (trails + ghosts + seasonal), missions, daily streak. */
 (function () {
   'use strict';
   const KEY = 'pastself.v1';
 
-  // Trails. `months` (0 = Jan) makes a skin seasonal: buyable only then, yours forever once bought.
-  // Order is append-only (ids are stored in saves and replays).
   const SKINS = [
     { id: 'comet',   name: 'Comet',     color: '#5cf2ff', price: 0 },
     { id: 'lime',    name: 'Acid',      color: '#b6ff3b', price: 150 },
@@ -15,7 +12,6 @@
     { id: 'ember',   name: 'Ember',     color: '#ff9a3c', price: 1800, trail: 'spark' },
     { id: 'rainbow', name: 'Prism',     color: 'rainbow', price: 3000 },
     { id: 'void',    name: 'Void',      color: '#7a5cff', price: 5000, trail: 'spark' },
-    // seasonal
     { id: 'frost',   name: 'Frostbite', color: '#bfefff', price: 400, trail: 'snow',  months: [11, 0] },
     { id: 'candy',   name: 'Candy Cane', color: 'candy',  price: 600, months: [11] },
     { id: 'heart',   name: 'Heartbeat', color: '#ff4f8b', price: 500, trail: 'spark', months: [1] },
@@ -24,7 +20,6 @@
     { id: 'pumpkin', name: 'Pumpkin',   color: '#ff8c1a', price: 500, trail: 'spark', months: [9] },
   ];
 
-  // What your past selves look like. Kept warm/pale so they never read as gems (yellow/purple/green).
   const GHOSTS = [
     { id: 'crimson', name: 'Crimson',  color: '#ff3d6e', price: 0 },
     { id: 'inferno', name: 'Inferno',  color: '#ff6a1a', price: 400 },
@@ -51,7 +46,6 @@
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
 
-  /** Seasonal helpers. */
   function inSeason(item, date) { return !item.months || item.months.includes((date || new Date()).getMonth()); }
   function seasonDaysLeft(item, date) {
     const now = date || new Date();
@@ -82,7 +76,7 @@
       try {
         const raw = localStorage.getItem(KEY);
         if (raw) this.data = Object.assign(defaults(), JSON.parse(raw));
-      } catch (e) { /* private mode etc. */ }
+      } catch (e) {  }
       if (this.data.daily.day !== today()) this.data.daily = { day: today(), best: 0, tries: 0, replay: '' };
       if (!this.data.player) this.data.player = uuid();
       this.fillMissions();
@@ -122,7 +116,6 @@
     },
     missionText(m) { return MISSIONS[m.t].text(m.target); },
 
-    /** Apply a finished run. Returns { completed: [{text,reward}], coins, newBest, dailyBest }. */
     applyRun(run, isDaily) {
       const d = this.data;
       d.games++; d.totalGems += run.gems;

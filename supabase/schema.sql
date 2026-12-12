@@ -1,10 +1,3 @@
--- PAST SELF — daily leaderboard schema (Supabase free tier).
--- Run once in the Supabase dashboard: SQL Editor → New query → paste → Run.
---
--- Security model: the table is NOT readable or writable by the public (RLS on, no policies).
--- The game only talks to two SECURITY DEFINER functions, which validate input and never expose
--- player ids. Clients additionally re-simulate every replay before displaying it.
-
 create table if not exists public.daily_scores (
   day        date        not null,
   player     uuid        not null,
@@ -21,7 +14,6 @@ create index if not exists daily_scores_rank on public.daily_scores (day, score 
 alter table public.daily_scores enable row level security;
 revoke all on public.daily_scores from anon, authenticated;
 
--- Submit a daily run. Keeps only each player's best per day. Returns the player's rank.
 create or replace function public.submit_daily(
   p_player uuid, p_name text, p_day date, p_score int, p_gems int, p_time real, p_replay text
 ) returns int
@@ -47,11 +39,10 @@ begin
   return (select count(*) + 1 from daily_scores where day = p_day and score > my_score);
 end $$;
 
--- Top N for a day. `is_me` marks the caller's row without revealing anyone's player id.
 create or replace function public.top_daily(p_day date, p_limit int default 50, p_player uuid default null)
 returns table (rank bigint, name text, score int, gems int, time_s real, replay text, is_me boolean)
 language sql stable security definer set search_path = public as $$
-  select row_number() over (order by score desc, created_at) as rank,
+  select rank() over (order by score desc) as rank,
          name, score, gems, time_s, replay, (player = p_player) as is_me
   from daily_scores
   where day = p_day
@@ -59,10 +50,42 @@ language sql stable security definer set search_path = public as $$
   limit least(greatest(p_limit, 1), 100);
 $$;
 
--- Needed when "Grant API access to new tables automatically" was left off at project creation.
+create or replace function public.my_daily(p_day date, p_player uuid)
+returns table (rank bigint, name text, score int, gems int, time_s real, replay text)
+language sql stable security definer set search_path = public as $$
+  select (select count(*) + 1 from daily_scores o where o.day = p_day and o.score > d.score) as rank,
+         d.name, d.score, d.gems, d.time_s, d.replay
+  from daily_scores d
+  where d.day = p_day and d.player = p_player;
+$$;
+
+create or replace function public.top_daily_lite(p_day date, p_limit int default 50, p_player uuid default null)
+returns table (rank bigint, name text, score int, rid text, is_me boolean)
+language sql stable security definer set search_path = public as $$
+  select rank() over (order by score desc) as rank, name, score, md5(replay) as rid, (player = p_player) as is_me
+  from daily_scores
+  where day = p_day
+  order by score desc, created_at
+  limit least(greatest(p_limit, 1), 100);
+$$;
+
+create or replace function public.daily_replays(p_day date, p_rids text[])
+returns table (rid text, replay text)
+language sql stable security definer set search_path = public as $$
+  select md5(replay), replay
+  from daily_scores
+  where day = p_day and md5(replay) = any(p_rids[1:100]);
+$$;
+
 grant usage on schema public to anon;
 
 revoke all on function public.submit_daily(uuid, text, date, int, int, real, text) from public;
 revoke all on function public.top_daily(date, int, uuid) from public;
 grant execute on function public.submit_daily(uuid, text, date, int, int, real, text) to anon;
 grant execute on function public.top_daily(date, int, uuid) to anon;
+revoke all on function public.my_daily(date, uuid) from public;
+grant execute on function public.my_daily(date, uuid) to anon;
+revoke all on function public.top_daily_lite(date, int, uuid) from public;
+revoke all on function public.daily_replays(date, text[]) from public;
+grant execute on function public.top_daily_lite(date, int, uuid) to anon;
+grant execute on function public.daily_replays(date, text[]) to anon;

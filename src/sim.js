@@ -1,39 +1,30 @@
-/* PAST SELF — deterministic core simulation (no DOM). Runs in browser and Node.
- *
- * Determinism contract: the same seed + the same per-step inputs produce the exact same run on
- * every JS engine. So the sim only uses IEEE-exact operations (+ - * / sqrt, integer math).
- * No Math.sin/cos/hypot/atan2, whose last bits differ between browsers. Heading is an integer
- * index into a trig table built from a fixed Taylor series. Replays and leaderboard verification
- * depend on this.
- */
 (function (root) {
   'use strict';
 
-  const N_DIR = 172; // headings per full turn: 2π/172 rad per step × 120 Hz ≈ 4.38 rad/s
+  const N_DIR = 172;
 
   const C = {
-    W: 600, H: 900,          // arena (logical px)
-    HZ: 120, DT: 1 / 120,    // fixed timestep
-    SPEED: 235,              // px/s at start
-    SPEED_GAIN: 0.008,       // +0.8% speed per gem (capped)
+    W: 600, H: 900,
+    HZ: 120, DT: 1 / 120,
+    SPEED: 235,
+    SPEED_GAIN: 0.008,
     SPEED_CAP_GEMS: 50,
     N_DIR,
-    PR: 9,                   // player radius
-    GR: 6,                   // ghost radius
-    TAIL: 32,                // lethal ghost tail length (steps)
+    PR: 9,
+    GR: 6,
+    TAIL: 32,
     TAIL_STRIDE: 4,
-    GRACE: 90,               // steps a fresh ghost is harmless
+    GRACE: 90,
     GEM_R: 15,
-    FUSE_START: 7.5,         // seconds before a gem collapses into a ghost
+    FUSE_START: 7.5,
     FUSE_MIN: 4.2,
-    GRAZE_D: 38,             // near-miss distance
-    PHASE_TIME: 3.5,         // seconds of phasing
-    REVIVE_CLEAR: 230,       // revive clears ghosts within this radius
+    GRAZE_D: 38,
+    PHASE_TIME: 3.5,
+    REVIVE_CLEAR: 230,
   };
 
-  // ---- engine-independent trig table ----
   const PI = 3.141592653589793;
-  function taylorSin(x) { // x in [-π, π]; only + - * / → bit-identical everywhere
+  function taylorSin(x) {
     let term = x, sum = x;
     for (let n = 1; n < 30; n++) { term = (-term * x * x) / ((2 * n) * (2 * n + 1)); sum += term; }
     return sum;
@@ -44,7 +35,7 @@
     let b = a + PI / 2; if (b > PI) b -= 2 * PI;
     SIN[k] = taylorSin(a); COS[k] = taylorSin(b);
   }
-  const H_UP = (3 * N_DIR) / 4; // pointing up (−y)
+  const H_UP = (3 * N_DIR) / 4;
 
   function mulberry32(a) {
     return function () {
@@ -55,7 +46,6 @@
     };
   }
 
-  /** 'YYYY-MM-DD' in UTC — the daily run's identity. */
   function dayKey(date) { return (date || new Date()).toISOString().slice(0, 10); }
   function dailySeed(day) {
     const [y, m, d] = (typeof day === 'string' ? day : dayKey(day)).split('-').map(Number);
@@ -66,7 +56,7 @@
   }
   function dailyNumber(day) {
     const [y, m, d] = (typeof day === 'string' ? day : dayKey(day)).split('-').map(Number);
-    return Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(2026, 11, 1)) / 86400000) + 1; // #1 = 2026-12-01
+    return Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(2026, 11, 1)) / 86400000) + 1;
   }
 
   const d2 = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; };
@@ -77,7 +67,7 @@
       this.rng = mulberry32(this.seed);
       this.step = 0;
       this.x = C.W / 2; this.y = C.H / 2 + 120; this.h = H_UP;
-      this.ox = this.x; this.oy = this.y; // origin: where ghosts are born
+      this.ox = this.x; this.oy = this.y;
       this.cap = 1 << 14;
       this.hx = new Float32Array(this.cap);
       this.hy = new Float32Array(this.cap);
@@ -96,7 +86,7 @@
     get mult() { return 1 + Math.min(this.chain, 9); }
     get speed() { return C.SPEED * (1 + Math.min(this.gems, C.SPEED_CAP_GEMS) * C.SPEED_GAIN); }
     get phasing() { return this.step < this.phaseUntil; }
-    get angle() { return (2 * Math.PI * this.h) / N_DIR; } // render-only
+    get angle() { return (2 * Math.PI * this.h) / N_DIR; }
     fuseSteps() { return Math.round(Math.max(C.FUSE_MIN, C.FUSE_START - this.gems * 0.08) * C.HZ); }
 
     emit(type, data) { this.events.push(Object.assign({ type, step: this.step }, data)); }
@@ -109,7 +99,6 @@
       this.hx = nx; this.hy = ny; this.cap = n;
     }
 
-    /** Ghost head index into history. */
     gIdx(g) { return this.step - g.spawn; }
 
     spawnGem() {
@@ -118,7 +107,7 @@
         const r = this.rng();
         if (r < 0.13) type = 'rewind';
         else if (r < 0.21) type = 'phase';
-      } else this.rng(); // keep RNG stream aligned
+      } else this.rng();
       let best = null, bestScore = -Infinity;
       for (let i = 0; i < 24; i++) {
         const gx = 45 + this.rng() * (C.W - 90);
@@ -142,7 +131,6 @@
       this.emit('ghost', { x: this.ox, y: this.oy, cause, count: this.ghosts.length });
     }
 
-    /** turn: -1 left, 0 straight, +1 right */
     update(turn) {
       if (!this.alive) return;
       this.h = (this.h + turn + N_DIR) % N_DIR;
@@ -161,7 +149,6 @@
       if (this.step >= this.cap) this.grow();
       this.hx[this.step] = this.x; this.hy[this.step] = this.y;
 
-      // ghosts
       const hit2 = (C.PR + C.GR) * (C.PR + C.GR);
       const graze2 = C.GRAZE_D * C.GRAZE_D;
       const phasing = this.phasing;
@@ -189,7 +176,6 @@
         }
       }
 
-      // gem
       const gem = this.gem;
       if (gem) {
         const age = this.step - gem.born;
@@ -250,7 +236,6 @@
       return true;
     }
 
-    /** Simple look-ahead autopilot (attract mode + tests). Not part of the deterministic contract. */
     botTurn() {
       const look = 66, stride = 6, v = this.speed * C.DT;
       let bestTurn = 0, best = -Infinity;

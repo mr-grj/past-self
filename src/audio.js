@@ -1,7 +1,5 @@
-/* PAST SELF — fully synthesized sound (no assets, no licensing). */
 (function () {
   'use strict';
-  // Pentatonic ladder — each chained gem climbs one step. This is the dopamine.
   const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33, 36];
   let ctx = null, master = null, noiseBuf = null, muted = false, ducked = false;
 
@@ -64,6 +62,7 @@
     bounce() { tone(180, 0.06, 'sine', 0.12, 0, 120); },
     death() { noise(0.6, 0.6, 1500, 80, 0.7); tone(220, 0.7, 'sawtooth', 0.22, 0, 40); },
     revive() { for (let i = 0; i < 6; i++) tone(midi(60 + SCALE[i * 2]), 0.3, 'triangle', 0.14, i * 0.06); },
+    pass() { tone(midi(79), 0.09, 'triangle', 0.12); tone(midi(86), 0.16, 'triangle', 0.12, 0.07); },
     click() { tone(880, 0.05, 'sine', 0.1); },
     coin() { tone(midi(88), 0.08, 'square', 0.06); tone(midi(95), 0.14, 'square', 0.06, 0.07); },
     best() { [0, 4, 7, 12, 16].forEach((s, i) => tone(midi(72 + s), 0.35, 'triangle', 0.16, i * 0.08)); },
