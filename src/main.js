@@ -57,8 +57,9 @@
     const d = Save.data;
     $('coins').textContent = d.coins.toLocaleString();
     $('menu-best').textContent = d.best.toLocaleString();
-    $('daily-label').textContent = `DAILY #${dailyNumber()}`;
-    $('daily-best').textContent = d.daily.best ? `today's best ${d.daily.best}` : 'same run for everyone today';
+    $('daily-num').textContent = `#${dailyNumber()}`;
+    $('daily-sub').textContent = LB.enabled ? 'Same level for everyone · ranked worldwide' : 'Same level for everyone today';
+    updateDailyMeta();
     $('btn-mute').classList.toggle('muted', d.muted);
     $('btn-tip').classList.toggle('hidden', !cfg.tipUrl);
     $('btn-board').classList.toggle('hidden', !LB.enabled);
@@ -70,6 +71,17 @@
       ul.appendChild(li);
     }
   }
+  /** "New level in 6h 12m · your best 200" — the countdown is what makes the daily feel live. */
+  function updateDailyMeta() {
+    const now = new Date();
+    const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+    const mins = Math.max(1, Math.ceil((next - now) / 60000));
+    const left = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+    const best = Save.data.daily.day === PS.today() && Save.data.daily.best ? ` · your best ${Save.data.daily.best.toLocaleString()}` : '';
+    $('daily-meta').textContent = `New level in ${left}${best}`;
+  }
+  setInterval(() => { if (G.state === 'menu') updateDailyMeta(); }, 20000);
+
   function goMenu() {
     G.state = 'menu'; G.sim = null; G.watch = null;
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -135,7 +147,7 @@
     show('board');
     document.querySelectorAll('#board-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.day === G.boardDay));
     const day = boardDayKey();
-    $('board-title').textContent = `DAILY #${dailyNumber(day)}`;
+    $('board-title').textContent = `DAILY CHALLENGE #${dailyNumber(day)}`;
     const list = $('board-list'); list.innerHTML = '';
     const status = $('board-status');
     status.textContent = 'Loading…';

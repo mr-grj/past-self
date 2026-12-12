@@ -71,8 +71,15 @@
     <div class="menu-body">
       <h1 class="logo">PAST<span>SELF</span></h1>
       <p class="tag">Every gem you grab summons your past self.<br><b>Don't touch it.</b></p>
-      <button id="btn-play" class="btn big">PLAY</button>
-      <button id="btn-daily" class="btn daily"><b id="daily-label">DAILY</b><small id="daily-best"></small></button>
+      <button id="btn-play" class="btn big mode">
+        <span class="mode-title">PLAY</span>
+        <small>New random level every run</small>
+      </button>
+      <button id="btn-daily" class="btn big daily mode">
+        <span class="mode-title">DAILY CHALLENGE <span id="daily-num" class="num"></span></span>
+        <small id="daily-sub">Same level for everyone today</small>
+        <span id="daily-meta" class="mode-meta"></span>
+      </button>
       <div class="row">
         <button id="btn-shop" class="btn small">SKINS</button>
         <button id="btn-board" class="btn small hidden">LEADERBOARD</button>
@@ -162,7 +169,7 @@
       </div>
       <ol id="board-list"></ol>
       <p id="board-status" class="sub center-text"></p>
-      <button id="btn-board-play" class="btn big">PLAY TODAY'S RUN</button>
+      <button id="btn-board-play" class="btn big daily">PLAY DAILY CHALLENGE</button>
     </div>
   </section>
 
