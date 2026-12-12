@@ -59,6 +59,9 @@ language sql stable security definer set search_path = public as $$
   limit least(greatest(p_limit, 1), 100);
 $$;
 
+-- Needed when "Grant API access to new tables automatically" was left off at project creation.
+grant usage on schema public to anon;
+
 revoke all on function public.submit_daily(uuid, text, date, int, int, real, text) from public;
 revoke all on function public.top_daily(date, int, uuid) from public;
 grant execute on function public.submit_daily(uuid, text, date, int, int, real, text) to anon;

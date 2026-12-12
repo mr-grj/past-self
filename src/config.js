@@ -17,8 +17,8 @@ window.PS_CONFIG = {
 
   // Global daily leaderboard (Supabase free tier). Both values are public by design: the anon key
   // can only call the two functions in supabase/schema.sql. Leave '' to hide the leaderboard.
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://jbengufwbvlqefhoikbk.supabase.co',
+  supabaseAnonKey: 'sb_publishable_Mk7qKzXiKsiqPFbe4GBCJw_ih_FT37c',
 
   // Public URL used in share text. Leave '' to use the current page URL.
   shareUrl: 'https://mr-grj.github.io/past-self/',

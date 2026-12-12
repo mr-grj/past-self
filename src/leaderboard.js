@@ -11,7 +11,8 @@
   async function rpc(fn, body) {
     const res = await fetch(`${base}/rest/v1/rpc/${fn}`, {
       method: 'POST',
-      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      headers: Object.assign({ apikey: key, 'Content-Type': 'application/json' },
+        key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}), // legacy anon JWT vs new sb_publishable_ key
       body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(`${fn}: ${res.status} ${await res.text().catch(() => '')}`);

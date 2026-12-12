@@ -1,5 +1,5 @@
 // Offline cache for the standalone (self-hosted) build. Bump VERSION on every deploy.
-const VERSION = 'pastself-v2';
+const VERSION = 'pastself-v3';
 const FILES = ['./', 'index.html', 'style.css', 'icon.svg', 'manifest.webmanifest',
   'src/config.js', 'src/sim.js', 'src/replay.js', 'src/storage.js', 'src/leaderboard.js', 'src/audio.js', 'src/ads.js', 'src/render.js', 'src/main.js'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
