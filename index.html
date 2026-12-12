@@ -24,11 +24,11 @@
   <div id="hud" class="bar hidden">
     <div class="hud-l">
       <div id="hud-score">0</div>
-      <div id="hud-mult">×1</div>
+      <div id="hud-mult" class="off">×1</div>
     </div>
     <div class="hud-c">
       <div id="hud-mode"></div>
-      <div class="ghosts"><span class="gdot"></span><span id="hud-ghosts">0</span></div>
+      <div class="ghosts"><span class="gdot"></span><b id="hud-ghosts">0</b><small id="hud-ghosts-label">ghosts</small></div>
     </div>
     <div class="hud-r">
       <div id="hud-time">0.0</div>
@@ -41,7 +41,7 @@
   <!-- top bar for menu screens (aligned to the arena) -->
   <div id="topbar" class="bar hidden">
     <span class="chip coins"><i class="coin"></i><b id="coins">0</b></span>
-    <span id="topbar-title"></span>
+    <span class="topbar-best">BEST <b id="menu-best">0</b></span>
     <button id="btn-mute" class="chip" aria-label="Sound">
       <svg class="snd-on" viewBox="0 0 24 24" width="18" height="18"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
       <svg class="snd-off" viewBox="0 0 24 24" width="18" height="18"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -52,7 +52,7 @@
     <div class="hint-sides"><span>◀ HOLD</span><span>HOLD ▶</span></div>
     <div class="hint-text">
       <p class="t1">Grab <b class="y">◆ gems</b> fast to chain a multiplier</p>
-      <p class="t2">Each gem summons your <b class="r">past self</b>.<br>It replays your exact moves. <b>Don't touch it.</b></p>
+      <p class="t2">Each gem summons a <b class="r">ghost</b> of your past self.<br>It replays your exact moves. <b>Don't touch it.</b></p>
       <p class="t3">Hold left / right side (or ← →) to start</p>
     </div>
   </div>
@@ -70,7 +70,7 @@
   <section id="menu" class="screen hidden">
     <div class="menu-body">
       <h1 class="logo">PAST<span>SELF</span></h1>
-      <p class="tag">Every gem you grab summons your past self.<br><b>Don't touch it.</b></p>
+      <p class="tag">Every gem summons your past self. <b>Don't touch it.</b></p>
       <button id="btn-play" class="btn big mode">
         <span class="mode-title">PLAY</span>
         <small>New random level every run</small>
@@ -78,7 +78,6 @@
       <button id="btn-daily" class="btn big daily mode">
         <span class="mode-title">DAILY CHALLENGE <span id="daily-num" class="num"></span></span>
         <small id="daily-sub">Same level for everyone today</small>
-        <span id="daily-meta" class="mode-meta"></span>
       </button>
       <div class="row">
         <button id="btn-shop" class="btn small">SKINS</button>
@@ -89,7 +88,6 @@
         <h3>MISSIONS</h3>
         <ul id="missions-list"></ul>
       </div>
-      <div class="best">BEST <b id="menu-best">0</b></div>
     </div>
   </section>
 
@@ -106,37 +104,44 @@
 
   <!-- GAME OVER -->
   <section id="over" class="screen hidden">
-    <div class="panel center">
+    <div class="panel center over">
       <div id="over-mode" class="mode"></div>
       <h2 id="over-title">YOUR PAST CAUGHT UP</h2>
-      <div id="over-newbest" class="newbest hidden">NEW BEST!</div>
       <div id="over-score" class="score">0</div>
-      <div class="sub">best <b id="over-best">0</b></div>
+      <div id="over-best" class="best-line"></div>
       <div class="stats">
         <div><b id="st-gems">0</b><small>gems</small></div>
-        <div><b id="st-chain">×1</b><small>best chain</small></div>
-        <div><b id="st-graze">0</b><small>near misses</small></div>
-        <div><b id="st-ghosts">0</b><small>past selves</small></div>
-        <div><b id="st-time">0s</b><small>survived</small></div>
+        <div><b id="st-chain">×1</b><small>chain</small></div>
+        <div><b id="st-ghosts">0</b><small>ghosts</small></div>
+        <div><b id="st-time">0s</b><small>time</small></div>
+        <div class="st-coins"><b id="st-coins">+0</b><small>coins</small></div>
       </div>
-      <div class="coins-row"><i class="coin"></i> <b id="over-coins">+0</b>
-        <button id="btn-double" class="btn tiny gold">DOUBLE COINS</button>
+      <div class="unlock-row">
+        <button id="over-unlock" class="unlock" aria-label="Open skins">
+          <i id="ul-sw" class="sw"></i>
+          <span class="ul-main">
+            <span class="ul-top">
+              <span class="ul-label"><b id="ul-name"></b><small id="ul-kind"></small></span>
+              <span id="ul-count" class="ul-count"></span>
+            </span>
+            <span class="ul-bar"><i id="ul-have"></i><i id="ul-gain"></i></span>
+          </span>
+        </button>
+        <button id="btn-double" class="chip gold hidden" title="Watch an ad to double this run's coins">▶ ×2</button>
       </div>
       <div id="over-lb" class="over-lb hidden">
         <form id="name-form" class="name-form hidden">
-          <input id="name-input" maxlength="14" placeholder="your name" autocomplete="off" spellcheck="false">
-          <button class="btn tiny gold" type="submit">JOIN BOARD</button>
+          <input id="name-input" maxlength="14" placeholder="Name for the leaderboard" autocomplete="off" spellcheck="false">
+          <button class="chip" type="submit">Join</button>
         </form>
-        <div id="lb-status"></div>
+        <button id="lb-status" class="lb-line"></button>
       </div>
-      <ul id="over-missions"></ul>
       <button id="btn-again" class="btn big">PLAY AGAIN</button>
-      <div class="row">
-        <button id="btn-share" class="btn small">SHARE</button>
-        <button id="btn-watch" class="btn small">WATCH REPLAY</button>
-        <button id="btn-over-menu" class="btn small ghost">MENU</button>
+      <div class="row actions">
+        <button id="btn-share" class="chip">Share</button>
+        <button id="btn-watch" class="chip">Replay</button>
+        <button id="btn-over-menu" class="chip">Menu</button>
       </div>
-      <p class="keyhint">space to retry</p>
     </div>
   </section>
 
@@ -168,7 +173,7 @@
         <button data-day="yesterday">YESTERDAY</button>
       </div>
       <ol id="board-list"></ol>
-      <p id="board-status" class="sub center-text"></p>
+      <p id="board-status" class="board-status"></p>
       <button id="btn-board-play" class="btn big daily">PLAY DAILY CHALLENGE</button>
     </div>
   </section>
@@ -187,8 +192,7 @@
       </div>
       <div id="shop-season" class="season hidden"></div>
       <div id="shop-grid"></div>
-      <button id="btn-free-coins" class="btn small gold hidden">+60</button>
-      <p class="sub center-text">Earn coins by playing, finishing missions and daily streaks.</p>
+      <button id="btn-free-coins" class="chip gold wide hidden">+60</button>
     </div>
   </section>
 

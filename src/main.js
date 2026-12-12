@@ -58,7 +58,6 @@
     $('coins').textContent = d.coins.toLocaleString();
     $('menu-best').textContent = d.best.toLocaleString();
     $('daily-num').textContent = `#${dailyNumber()}`;
-    $('daily-sub').textContent = LB.enabled ? 'Same level for everyone · ranked worldwide' : 'Same level for everyone today';
     updateDailyMeta();
     $('btn-mute').classList.toggle('muted', d.muted);
     $('btn-tip').classList.toggle('hidden', !cfg.tipUrl);
@@ -71,14 +70,13 @@
       ul.appendChild(li);
     }
   }
-  /** "New level in 6h 12m · your best 200" — the countdown is what makes the daily feel live. */
+  /** "Same level for all · ranked · 14h left" — one line, countdown keeps the daily feeling live. */
   function updateDailyMeta() {
     const now = new Date();
     const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
     const mins = Math.max(1, Math.ceil((next - now) / 60000));
-    const left = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
-    const best = Save.data.daily.day === PS.today() && Save.data.daily.best ? ` · your best ${Save.data.daily.best.toLocaleString()}` : '';
-    $('daily-meta').textContent = `New level in ${left}${best}`;
+    const left = mins >= 60 ? `${Math.floor(mins / 60)}h left` : `${mins}m left`;
+    $('daily-sub').textContent = `${LB.enabled ? 'Same level for all · ranked' : 'Same level for everyone'} · ${left}`;
   }
   setInterval(() => { if (G.state === 'menu') updateDailyMeta(); }, 20000);
 
@@ -90,6 +88,21 @@
   }
 
   // ---------------- shop ----------------
+  function swatchStyle(s, ghost) {
+    if (s.color === 'rainbow') return 'background:conic-gradient(#f55,#fd5,#5f8,#5cf,#a7f,#f55);box-shadow:0 0 14px rgba(255,255,255,.5)';
+    if (s.color === 'candy') return 'background:repeating-linear-gradient(45deg,#ff2b4a 0 5px,#fff 5px 10px);box-shadow:0 0 14px #ff2b4a';
+    if (ghost) return `background:radial-gradient(circle,#fff 0 28%,${s.color} 42%,transparent 72%);box-shadow:0 0 16px ${s.color}`;
+    return `background:${s.color};box-shadow:0 0 14px ${s.color}`;
+  }
+  /** Cheapest skin or ghost colour you don't own yet (and can buy now). */
+  function nextUnlock() {
+    const d = Save.data, now = new Date();
+    return SKINS.map((s) => Object.assign({ tab: 'trail', owned: d.skins.includes(s.id) }, s))
+      .concat(GHOSTS.map((s) => Object.assign({ tab: 'ghost', owned: d.ghostSkins.includes(s.id) }, s)))
+      .filter((s) => !s.owned && s.price > 0 && PS.inSeason(s, now))
+      .sort((a, b) => a.price - b.price)[0] || null;
+  }
+  function openShop(tab) { G.shopTab = tab || G.shopTab; G.state = 'shop'; renderShop(); show('shop'); }
   function renderShop() {
     const d = Save.data, now = new Date();
     const ghostTab = G.shopTab === 'ghost';
@@ -104,7 +117,7 @@
     banner.classList.toggle('hidden', !seasonal.length);
     if (seasonal.length) {
       const days = Math.min(...seasonal.map((s) => PS.seasonDaysLeft(s, now)));
-      banner.textContent = `LIMITED DROP · ${seasonal.map((s) => s.name).join(', ')} · gone in ${days} day${days === 1 ? '' : 's'}`;
+      banner.textContent = `● Limited drop · ${days} day${days === 1 ? "" : "s"} left`;
     }
 
     const grid = $('shop-grid'); grid.innerHTML = '';
@@ -113,11 +126,7 @@
       if (s.months && !has && !PS.inSeason(s, now)) continue; // out of season and not owned
       const card = document.createElement('button');
       card.className = 'skin' + (eq ? ' eq' : '') + (!has && d.coins < s.price ? ' poor' : '');
-      let sw;
-      if (s.color === 'rainbow') sw = 'background:conic-gradient(#f55,#fd5,#5f8,#5cf,#a7f,#f55);box-shadow:0 0 18px #fff';
-      else if (s.color === 'candy') sw = 'background:repeating-linear-gradient(45deg,#ff2b4a 0 5px,#fff 5px 10px);box-shadow:0 0 18px #ff2b4a';
-      else if (ghostTab) sw = `background:radial-gradient(circle,#fff 0 28%,${s.color} 42%,transparent 72%);box-shadow:0 0 20px ${s.color}`;
-      else sw = `background:${s.color};box-shadow:0 0 18px ${s.color}`;
+      const sw = swatchStyle(s, ghostTab);
       const ltd = s.months && !has ? '<span class="ltd">LIMITED</span>' : '';
       card.innerHTML = `${ltd}<i class="sw" style="${sw}"></i><b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : COIN + s.price.toLocaleString()}</small>`;
       card.onclick = () => {
@@ -134,7 +143,7 @@
     const free = $('btn-free-coins');
     const left = 5 - (d.freeCoinsDay === PS.today() ? d.freeCoinsUsed || 0 : 0);
     free.classList.toggle('hidden', !Ads.hasAds || left <= 0);
-    free.innerHTML = `WATCH AD · +60 ${COIN} <small>(${left} left today)</small>`;
+    free.innerHTML = `▶ +60 ${COIN} <small>${left}/5 today</small>`;
   }
 
   // ---------------- leaderboard ----------------
@@ -169,12 +178,12 @@
       const rows = await LB.top(day, Save.data.player, render);
       if (G.state !== 'board' || boardDayKey() !== day) return;
       render(rows);
-      const who = Save.data.name ? `Playing as <b>${esc(Save.data.name)}</b> · <button class="link" id="btn-rename">change</button>` : '';
-      status.innerHTML = (rows.length ? '' : (G.boardDay === 'today' ? 'No runs yet today. Be the first! ' : 'No runs that day. ')) + who;
+      const who = Save.data.name ? `<span>${esc(Save.data.name)}</span><button class="link" id="btn-rename">Rename</button>` : '';
+      status.innerHTML = rows.length ? who : `<span>${G.boardDay === 'today' ? 'No runs yet. Be the first!' : 'No runs that day.'}</span>`;
       const rn = $('btn-rename'); if (rn) rn.onclick = rename;
     } catch (e) {
       console.warn(e);
-      status.textContent = "Couldn't reach the leaderboard. Try again later.";
+      status.textContent = 'Leaderboard offline. Try again later.';
     }
   }
   function rename() {
@@ -192,35 +201,22 @@
     const v = Replay.verify(rep);
     return LB.submit({ player: d.player, name: d.name, day: rep.day, score: v.score, gems: v.gems, time: v.time, replay: d.daily.replay });
   }
+  function lbLine(html) { $('lb-status').innerHTML = `<span>${html}</span><span class="arr">Board ›</span>`; }
   async function showDailyRank() {
-    const st = $('lb-status');
-    st.textContent = 'Submitting…';
-    try {
-      const rank = await submitDaily();
-      st.innerHTML = `You're <b>#${rank}</b> today · <button class="link" id="lb-view">view board</button>`;
-    } catch (e) {
-      console.warn(e);
-      st.innerHTML = 'Couldn\'t reach the leaderboard · <button class="link" id="lb-view">retry</button>';
-    }
-    const v = $('lb-view'); if (v) v.onclick = () => { Sfx.click(); openBoard('today'); };
+    lbLine('Submitting…');
+    try { lbLine(`<b>#${await submitDaily()}</b> today`); }
+    catch (e) { console.warn(e); lbLine('Leaderboard offline'); }
   }
   function renderOverBoard(res) {
-    const box = $('over-lb');
     const on = G.daily && LB.enabled && G.run.score > 0;
-    box.classList.toggle('hidden', !on);
+    $('over-lb').classList.toggle('hidden', !on);
     if (!on) return;
-    const form = $('name-form'), st = $('lb-status');
-    if (!Save.data.name) {
-      form.classList.remove('hidden');
-      st.textContent = `Join today's leaderboard with your best (${Save.data.daily.best}).`;
-    } else {
-      form.classList.add('hidden');
-      if (res.dailyBest) showDailyRank();
-      else {
-        st.innerHTML = `Today's best: <b>${Save.data.daily.best}</b> · <button class="link" id="lb-view">view board</button>`;
-        $('lb-view').onclick = () => { Sfx.click(); openBoard('today'); };
-      }
-    }
+    const named = !!Save.data.name;
+    $('name-form').classList.toggle('hidden', named);
+    $('lb-status').classList.toggle('hidden', !named);
+    if (!named) return;
+    if (res.dailyBest) showDailyRank();
+    else lbLine(`Today's best <b>${Save.data.daily.best.toLocaleString()}</b>`);
   }
 
   // ---------------- run lifecycle ----------------
@@ -268,7 +264,7 @@
     if (!s.revived && s.gems >= 3) {
       G.state = 'continue'; G.contTimer = 5;
       $('cont-score').textContent = s.score.toLocaleString();
-      $('cont-best').textContent = s.score > Save.data.best ? 'you\'re on a NEW BEST run!' : `${(Save.data.best - s.score + 1).toLocaleString()} away from your best`;
+      $('cont-best').textContent = s.score > Save.data.best ? 'New best run' : `${(Save.data.best - s.score + 1).toLocaleString()} points from your best`;
       show('continue');
     } else finishRun();
   }
@@ -302,30 +298,51 @@
     $('over-mode').textContent = G.daily ? `DAILY #${dailyNumber(G.runDay)}` : '';
     $('over-score').textContent = '0';
     countUp($('over-score'), s.score, 700);
-    $('over-newbest').classList.toggle('hidden', !(res.newBest || res.dailyBest));
-    $('over-newbest').textContent = res.newBest ? 'NEW BEST!' : 'DAILY BEST!';
-    $('over-best').textContent = Save.data.best.toLocaleString();
-    $('st-gems').textContent = s.gems; $('st-graze').textContent = s.grazes;
-    $('st-time').textContent = s.time.toFixed(1) + 's'; $('st-chain').textContent = '×' + (s.bestChain + 1);
+    const best = $('over-best');
+    best.className = 'best-line' + (res.newBest || res.dailyBest ? ' newbest' : '');
+    best.textContent = res.newBest ? 'NEW BEST' : res.dailyBest ? 'DAILY BEST' : `Best ${Save.data.best.toLocaleString()}`;
+    $('st-gems').textContent = s.gems;
+    $('st-chain').textContent = '×' + (s.bestChain + 1);
     $('st-ghosts').textContent = s.maxGhosts;
-    $('over-coins').textContent = '+' + res.coins;
+    $('st-time').textContent = s.time.toFixed(1) + 's';
     G.runCoins = res.coins;
-    $('btn-double').classList.toggle('hidden', res.coins <= 0);
+    $('st-coins').textContent = '+' + (res.coins + res.completed.reduce((a, m) => a + m.reward, 0)).toLocaleString();
+    G.earned = res.coins + res.completed.reduce((a, m) => a + m.reward, 0);
+    renderUnlock(true);
+    $('btn-double').classList.toggle('hidden', !Ads.hasAds || res.coins <= 0);
     $('btn-double').disabled = false;
-    $('btn-double').textContent = Ads.hasAds ? 'WATCH AD · DOUBLE' : 'DOUBLE COINS';
-    const ml = $('over-missions'); ml.innerHTML = '';
-    res.completed.forEach((m, i) => {
-      const li = document.createElement('li');
-      li.innerHTML = `✓ ${m.text} <b>+${m.reward}</b>${COIN}`;
-      li.style.animationDelay = 0.5 + i * 0.25 + 's';
-      ml.appendChild(li);
-      setTimeout(() => Sfx.coin(), 500 + i * 250);
-    });
+    res.completed.forEach((m, i) => setTimeout(() => { toast(`✓ ${m.text} <b>+${m.reward}</b>${COIN}`, 3000); Sfx.coin(); }, 700 + i * 500));
     renderOverBoard(res);
     if (res.newBest) { setTimeout(() => Sfx.best(), 300); Ads.happy(); }
     $('over').classList.add('locked');
     setTimeout(() => $('over').classList.remove('locked'), 550);
     show('over');
+  }
+  /** Progress toward the next skin: gives coins (and the ×2 ad) a visible purpose.
+   *  Bar = coins you had (solid) + coins this run added (bright segment). */
+  function renderUnlock(animate) {
+    const item = nextUnlock(), coins = Save.data.coins;
+    const row = $('over-unlock'), have = $('ul-have'), gain = $('ul-gain');
+    row.classList.toggle('ready', !!item && coins >= item.price);
+    row.dataset.tab = item ? item.tab : 'trail';
+    if (!item) {
+      $('ul-sw').style.cssText = 'display:none';
+      $('ul-name').textContent = 'All skins unlocked';
+      $('ul-kind').textContent = '';
+      $('ul-count').innerHTML = `${coins.toLocaleString()}${COIN}`;
+      have.style.width = '100%'; gain.style.width = '0';
+      return;
+    }
+    const ready = coins >= item.price;
+    $('ul-sw').style.cssText = swatchStyle(item, item.tab === 'ghost');
+    $('ul-name').textContent = item.name;
+    $('ul-kind').textContent = ready ? 'ready to unlock' : item.tab === 'ghost' ? 'next ghost colour' : 'next skin';
+    $('ul-count').innerHTML = ready ? 'Unlock' : `${coins.toLocaleString()}<small> / ${item.price.toLocaleString()}</small>${COIN}`;
+    const pct = (v) => Math.min(100, (Math.max(0, v) / item.price) * 100);
+    const before = pct(coins - G.earned), after = pct(coins);
+    have.style.width = before + '%';
+    if (animate) { gain.style.transition = 'none'; gain.style.width = '0'; void gain.offsetWidth; gain.style.transition = ''; }
+    requestAnimationFrame(() => { gain.style.width = after - before + '%'; });
   }
   async function playAgain(daily) {
     if (G.adBusy) return;
@@ -346,9 +363,11 @@
     if (!ok) return;
     G.doubled = true;
     Save.data.coins += G.runCoins; Save.save();
-    $('over-coins').textContent = '+' + G.runCoins * 2;
-    bump($('over-coins'));
-    $('btn-double').disabled = true;
+    G.earned += G.runCoins;
+    $('st-coins').textContent = '+' + G.earned.toLocaleString();
+    bump($('st-coins'));
+    renderUnlock(true);
+    $('btn-double').classList.add('hidden');
     Sfx.coin();
   }
   function pause() {
@@ -457,7 +476,7 @@
         case 'ghost':
           Render.ring(e.x, e.y, GH, 6, 90, 0.7, 4);
           Render.burst(e.x, e.y, GH, 14, 160, 0.6, 4);
-          if (!silent) Render.float(e.x, e.y - 40, e.cause === 'expire' ? 'TOO SLOW!' : `PAST SELF #${e.count}`, GH, 15, 1.1);
+          if (!silent) Render.float(e.x, e.y - 40, e.cause === 'expire' ? 'TOO SLOW!' : `GHOST #${e.count}`, GH, 15, 1.1);
           if (sfx) e.cause === 'expire' ? sfx.expire() : sfx.ghost();
           break;
         case 'expire':
@@ -566,7 +585,20 @@
     const on = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); Sfx.init(); Sfx.click(); fn(e); });
     on('btn-play', () => startRun(false));
     on('btn-daily', () => startRun(true));
-    on('btn-shop', () => { G.state = 'shop'; renderShop(); show('shop'); });
+    on('btn-shop', () => openShop());
+    on('over-unlock', () => {
+      const item = nextUnlock(), d = Save.data;
+      if (!item || d.coins < item.price) { openShop($('over-unlock').dataset.tab); return; }
+      // one-tap unlock + equip right from the result screen
+      d.coins -= item.price;
+      if (item.tab === 'ghost') { d.ghostSkins.push(item.id); d.ghostSkin = item.id; }
+      else { d.skins.push(item.id); d.skin = item.id; }
+      Save.save(); Sfx.coin();
+      toast(`<b>${item.name}</b> unlocked &amp; equipped`);
+      G.earned = 0;
+      renderUnlock(false);
+    });
+    on('lb-status', () => openBoard('today'));
     on('btn-shop-back', goMenu);
     document.querySelectorAll('#shop-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); G.shopTab = b.dataset.tab; renderShop(); }));
     on('btn-board', () => openBoard('today'));
@@ -601,6 +633,7 @@
       Save.data.name = n; Save.save();
       $('name-input').blur();
       $('name-form').classList.add('hidden');
+      $('lb-status').classList.remove('hidden');
       showDailyRank();
     });
     on('btn-free-coins', async () => {
@@ -619,10 +652,13 @@
   function updateHud() {
     const s = G.sim; if (!s) return;
     if (setText('score', $('hud-score'), s.score.toLocaleString())) bump($('hud-score'));
-    if (setText('mult', $('hud-mult'), '×' + s.mult)) bump($('hud-mult'));
+    if (setText('mult', $('hud-mult'), '×' + s.mult)) { $('hud-mult').classList.toggle('off', s.mult < 2); if (s.mult >= 2) bump($('hud-mult')); }
     $('hud-mult').classList.toggle('hot', s.mult >= 4);
-    setText('ghosts', $('hud-ghosts'), String(s.ghosts.length));
-    setText('time', $('hud-time'), s.time.toFixed(1));
+    if (setText('ghosts', $('hud-ghosts'), String(s.ghosts.length))) {
+      $('hud-ghosts-label').textContent = s.ghosts.length === 1 ? 'ghost' : 'ghosts';
+      if (s.ghosts.length) bump($('hud-ghosts'));
+    }
+    setText('time', $('hud-time'), s.time.toFixed(1) + 's');
   }
 
   // ---------------- main loop ----------------
@@ -698,7 +734,7 @@
     if (rep) { renderMenu(); startWatch(rep, 'link'); } else goMenu();
     Ads.loadingDone();
     const streak = Save.claimStreak();
-    if (streak) setTimeout(() => toast(`Day ${Save.data.streak.count} streak! <b>+${streak}</b>${COIN}`, 3200), 600);
+    if (streak && Save.data.streak.count > 1) setTimeout(() => toast(`Day ${Save.data.streak.count} streak! <b>+${streak}</b>${COIN}`, 3200), 600);
     requestAnimationFrame(frame);
     if (G.bot) startRun(/[?&]daily=1/.test(location.search));
     if ('serviceWorker' in navigator && location.protocol === 'https:' && Ads.provider === 'none') {
