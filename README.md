@@ -17,32 +17,9 @@ play, the more of your past selves fill the arena.
 - **Replays:** every run can be watched back or shared as a link (`…/#w=<replay>`).
 - **Skins:** trail colours and ghost colours, plus limited seasonal drops.
 
-## Run locally
-
-```sh
-npm start          # python3 -m http.server 8080  → open http://localhost:8080
-npm test           # headless tests: determinism, replays, anti-tamper, collisions
-npm run zip        # dist/past-self.zip for portal upload
-```
-
-Debug URL flags: `?bot=1` (autopilot plays), `&ff=20` (fast-forward 20s), `&go=over|continue`,
-`?ads=mock` (fake ad overlays).
-
 ## Replays & determinism
 
 The simulation is fully deterministic across browsers. It uses only IEEE-exact arithmetic: an
 integer heading with a trig table built from a Taylor series, and no `Math.sin`, `cos` or `hypot`.
 So a run is just its seed plus its per-step inputs, run-length encoded into a URL-safe string
 (roughly 0.5–2 KB per minute). Anyone can re-simulate a replay and check its score.
-
-## Daily leaderboard (Supabase free tier)
-
-1. Create a free project at supabase.com.
-2. In SQL Editor, run [`supabase/schema.sql`](supabase/schema.sql).
-3. Put the project URL and the **anon** key into `src/config.js` (`supabaseUrl`, `supabaseAnonKey`).
-
-The anon key is public by design. The table has row-level security with no policies, so the
-public can only call `submit_daily` (validated, keeps each player's best) and `top_daily`
-(never exposes player ids). Every entry stores its replay, and the client re-simulates each one
-before showing it, so faked scores never appear on the board. The leaderboard button stays hidden
-until the config is filled in.
