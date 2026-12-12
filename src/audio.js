@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33, 36];
-  let ctx = null, master = null, noiseBuf = null, muted = false, ducked = false;
+  let ctx = null, master = null, noiseBuf = null, muted = false, ducked = false, key = 0;
 
   function init() {
     if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -42,12 +42,13 @@
     src.connect(bp); bp.connect(g); g.connect(master);
     src.start(t); src.stop(t + dur);
   }
-  const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+  const midi = (n) => 440 * Math.pow(2, (n + key - 69) / 12);
 
   const Sfx = {
     init,
     setMuted(m) { muted = m; applyGain(); },
     duck(on) { ducked = on; applyGain(); },
+    setKey(k) { key = Math.max(-12, Math.min(12, k | 0)); },
     gem(chain) {
       const n = 72 + SCALE[Math.min(chain, SCALE.length - 1)];
       tone(midi(n), 0.22, 'triangle', 0.32);
@@ -66,6 +67,8 @@
     click() { tone(880, 0.05, 'sine', 0.1); },
     coin() { tone(midi(88), 0.08, 'square', 0.06); tone(midi(95), 0.14, 'square', 0.06, 0.07); },
     best() { [0, 4, 7, 12, 16].forEach((s, i) => tone(midi(72 + s), 0.35, 'triangle', 0.16, i * 0.08)); },
+    era() { [0, 7, 12, 16, 19, 24].forEach((s, i) => { tone(midi(60 + s), 0.5, 'triangle', 0.14, i * 0.1); tone(midi(72 + s), 0.3, 'sine', 0.06, i * 0.1 + 0.03); }); },
+    nemesis() { tone(midi(57), 0.35, 'sawtooth', 0.07, 0, midi(52)); tone(midi(64), 0.3, 'triangle', 0.08, 0.12, midi(58)); },
   };
   window.PS = Object.assign(window.PS || {}, { Sfx });
 })();

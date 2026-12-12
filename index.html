@@ -5,9 +5,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <title>Past Self</title>
-  <meta name="description" content="Every gem you grab summons your past self — replaying your exact moves. Don't touch it.">
+  <meta name="description" content="Every gem you grab summons your past self, replaying your exact moves. Don't touch it.">
   <meta name="theme-color" content="#07060f">
-  <meta property="og:title" content="PAST SELF — can you outrun yourself?">
+  <meta property="og:title" content="PAST SELF: can you outrun yourself?">
   <meta property="og:description" content="Every gem you grab summons your past self. Don't touch it.">
   <meta property="og:image" content="https://mr-grj.github.io/past-self/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -61,13 +61,17 @@
     <div class="hint-text">
       <p class="t1">Grab <b class="y">◆ gems</b> fast to chain a multiplier</p>
       <p class="t2">Each gem summons a <b class="r">ghost</b> of your past self.<br>It replays your exact moves. <b>Don't touch it.</b></p>
+      <p id="hint-extra" class="t4 hidden"></p>
       <p class="t3">Hold left / right side (or ← →) to start</p>
     </div>
   </div>
 
+  <div id="pace" class="pace hidden" role="status" aria-live="off"></div>
+
   <div id="watchbar" class="hidden">
     <div class="wb-info"><span class="rec">● REPLAY</span> <b id="wb-name"></b> <small id="wb-mode"></small></div>
     <div class="wb-btns">
+      <button id="btn-wb-haunt" class="chip violet tap hidden" title="Play inside this run: their path becomes a ghost you must dodge">Play inside</button>
       <button id="btn-speed" class="chip">1×</button>
       <button id="btn-watch-exit" class="chip" aria-label="Close replay">✕</button>
     </div>
@@ -90,6 +94,11 @@
         <button id="btn-board" class="btn small hidden">LEADERBOARD</button>
         <button id="btn-tip" class="btn small hidden">♥ TIP</button>
       </div>
+      <div id="era" class="era" aria-label="Your era">
+        <div class="era-top"><span class="era-tag">ERA</span><b id="era-name">Fossil</b><span id="era-next" class="era-next"></span></div>
+        <div class="bar-p era-bar"><i id="era-bar"></i></div>
+        <small id="era-sub" class="era-sub"></small>
+      </div>
       <div class="missions">
         <h3>MISSIONS</h3>
         <ul id="missions-list"></ul>
@@ -111,14 +120,20 @@
     <div class="panel center over">
       <div id="over-mode" class="mode"></div>
       <h2 id="over-title">YOUR PAST CAUGHT UP</h2>
+      <p id="over-sub" class="over-sub hidden"></p>
       <div id="over-score" class="score">0</div>
       <div id="over-best" class="best-line"></div>
+      <div id="over-era" class="best-line eraup hidden"></div>
       <div class="stats">
         <div><b id="st-gems">0</b><small>gems</small></div>
         <div><b id="st-chain">×1</b><small>chain</small></div>
         <div><b id="st-ghosts">0</b><small>ghosts</small></div>
         <div><b id="st-time">0s</b><small>time</small></div>
         <div class="st-coins"><b id="st-coins">+0</b><small>coins</small></div>
+      </div>
+      <div id="over-form" class="form hidden">
+        <svg id="form-svg" class="spark" viewBox="0 0 132 34" width="132" height="34" aria-hidden="true"></svg>
+        <span class="form-txt"><small id="form-label"></small><b id="form-line"></b></span>
       </div>
       <div class="unlock-row">
         <button id="over-unlock" class="unlock" aria-label="Open skins">
@@ -156,6 +171,7 @@
       <div id="we-score" class="score">0</div>
       <p id="we-sub" class="sub"></p>
       <button id="btn-we-play" class="btn big">BEAT IT</button>
+      <button id="btn-we-haunt" class="btn big daily mode hidden"><span id="we-haunt-title" class="mode-title">PLAY INSIDE THIS RUN</span><small id="we-haunt-sub">Their path becomes a ghost you must dodge</small></button>
       <div class="row">
         <button id="btn-we-again" class="btn small">WATCH AGAIN</button>
         <button id="btn-we-menu" class="btn small ghost">MENU</button>

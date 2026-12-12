@@ -3,13 +3,21 @@
   const { C } = window.PS;
   const GHOST = '#ff3d6e';
   const GEM_COL = { gem: '#ffe45c', rewind: '#c77dff', phase: '#5cffb0' };
+  const FRIEND = '#b48cff';
+  const ERA_BG = ['#120d26', 'rgba(140,120,255,0.07)', 'rgba(150,130,255,0.35)'];
 
   const R = {
     canvas: null, ctx: null, dpr: 1, w: 0, h: 0,
     scale: 1, ox: 0, oy: 0,
     particles: [], floaters: [], rings: [],
     shake: 0, flash: 0, flashCol: '#fff', bg: null, glow: {},
-    t: 0,
+    t: 0, eraBg: ERA_BG, eraId: 'fossil', labels: new Map(),
+
+    setEra(era) {
+      if (!era || era.id === this.eraId) return;
+      this.eraId = era.id; this.eraBg = era.bg || ERA_BG;
+      if (this.canvas) this.buildBg();
+    },
 
     init(canvas) {
       this.canvas = canvas; this.ctx = canvas.getContext('2d');
@@ -41,15 +49,28 @@
       const g = c.getContext('2d');
       g.scale(this.dpr, this.dpr);
       const grad = g.createRadialGradient(this.w / 2, this.h / 2, 0, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
-      grad.addColorStop(0, '#120d26'); grad.addColorStop(1, '#05040b');
+      const [center, grid, edge] = this.eraBg;
+      grad.addColorStop(0, center); grad.addColorStop(1, '#05040b');
       g.fillStyle = grad; g.fillRect(0, 0, this.w, this.h);
       g.translate(this.ox, this.oy); g.scale(this.scale, this.scale);
       g.fillStyle = 'rgba(10,8,22,0.85)';
       roundRect(g, 0, 0, C.W, C.H, 18); g.fill();
-      g.strokeStyle = 'rgba(140,120,255,0.07)'; g.lineWidth = 1;
+      g.strokeStyle = grid; g.lineWidth = 1;
       for (let x = 50; x < C.W; x += 50) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, C.H); g.stroke(); }
       for (let y = 50; y < C.H; y += 50) { g.beginPath(); g.moveTo(0, y); g.lineTo(C.W, y); g.stroke(); }
-      g.strokeStyle = 'rgba(150,130,255,0.35)'; g.lineWidth = 2;
+      if (this.eraId === 'timelord') {
+        g.strokeStyle = edge; g.globalAlpha = 0.18;
+        for (let i = 0; i < 60; i++) {
+          const a = (i / 60) * Math.PI * 2, r1 = 250, r0 = i % 5 ? 240 : 222;
+          g.lineWidth = i % 5 ? 1 : 2;
+          g.beginPath(); g.moveTo(C.W / 2 + Math.cos(a) * r0, C.H / 2 + Math.sin(a) * r0); g.lineTo(C.W / 2 + Math.cos(a) * r1, C.H / 2 + Math.sin(a) * r1); g.stroke();
+        }
+        g.globalAlpha = 1;
+      } else if (this.eraId === 'atomic') {
+        g.strokeStyle = grid; g.lineWidth = 1.5;
+        for (let i = 0; i < 3; i++) { g.save(); g.translate(C.W / 2, C.H / 2); g.rotate((i * Math.PI) / 3); g.beginPath(); g.ellipse(0, 0, 230, 80, 0, 0, Math.PI * 2); g.stroke(); g.restore(); }
+      }
+      g.strokeStyle = edge; g.lineWidth = 2;
       roundRect(g, 0, 0, C.W, C.H, 18); g.stroke();
       this.bg = c;
     },
@@ -62,6 +83,27 @@
       grad.addColorStop(0, hexA(color, 0.9)); grad.addColorStop(0.25, hexA(color, 0.35)); grad.addColorStop(1, hexA(color, 0));
       g.fillStyle = grad; g.fillRect(0, 0, s, s);
       return (this.glow[color] = c);
+    },
+    label(text, color, weight, size) {
+      const key = text + '|' + color + '|' + weight + '|' + size;
+      const hit = this.labels.get(key);
+      if (hit) return hit;
+      const k = 3, c = document.createElement('canvas'), g = c.getContext('2d');
+      const font = `${weight} ${size}px system-ui, -apple-system, sans-serif`;
+      g.font = font;
+      const w = Math.ceil(g.measureText(text).width) + 8, h = size + 8;
+      c.width = w * k; c.height = h * k;
+      g.scale(k, k); g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = 'rgba(5,4,11,0.85)';
+      g.strokeText(text, w / 2, h / 2); g.fillStyle = color; g.fillText(text, w / 2, h / 2);
+      const out = { c, w, h };
+      if (this.labels.size > 32) this.labels.clear();
+      this.labels.set(key, out);
+      return out;
+    },
+    drawLabel(text, color, weight, size, x, y) {
+      const l = this.label(text, color, weight, size);
+      this.ctx.drawImage(l.c, x - l.w / 2, y - l.h / 2, l.w, l.h);
     },
     drawGlow(color, x, y, r) {
       this.ctx.drawImage(this.glowSprite(color), x - r, y - r, r * 2, r * 2);
@@ -168,6 +210,9 @@
       }
       ctx.globalCompositeOperation = 'source-over';
 
+      if (opts.friend) this.drawFriend(sim, opts.friend);
+      if (opts.best) this.drawBest(sim, opts.best);
+
       const gem = sim.gem;
       if (gem && sim.alive) {
         const col = GEM_COL[gem.type];
@@ -223,6 +268,52 @@
       }
     },
 
+    drawFriend(sim, f) {
+      const k = sim.step, tr = f.track;
+      if (k > tr.end) return;
+      const ctx = this.ctx, hx = tr.hx, hy = tr.hy;
+      const live = k >= C.GRACE;
+      const alpha = live ? 1 : 0.3 + 0.25 * Math.sin(k * 0.4);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const end = Math.min(Math.max(k + 70, C.GRACE + 60), tr.end);
+      if (end > k) {
+        ctx.strokeStyle = hexA(FRIEND, 0.22); ctx.lineWidth = 2;
+        ctx.setLineDash([3, 7]);
+        ctx.beginPath(); ctx.moveTo(hx[k], hy[k]);
+        for (let j = k + 5; j <= end; j += 5) ctx.lineTo(hx[j], hy[j]);
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      const start = Math.max(0, k - C.TAIL);
+      ctx.strokeStyle = hexA(FRIEND, 0.6 * alpha); ctx.lineWidth = C.GR * 2;
+      ctx.beginPath(); ctx.moveTo(hx[start], hy[start]);
+      for (let j = start + 2; j <= k; j += 2) ctx.lineTo(hx[j], hy[j]);
+      ctx.lineTo(hx[k], hy[k]); ctx.stroke();
+      this.drawGlow(FRIEND, hx[k], hy[k], 28 * alpha + 4);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = hexA('#ffffff', 0.9 * alpha);
+      ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR, 0, Math.PI * 2); ctx.fill();
+      if (sim.hauntNear) { ctx.strokeStyle = hexA('#ffffff', 0.5); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR + 6, 0, Math.PI * 2); ctx.stroke(); }
+      this.drawLabel(f.label, FRIEND, 900, 12, hx[k], hy[k] - 20);
+    },
+
+    drawBest(sim, tr) {
+      const k = sim.step;
+      if (k > tr.end) return;
+      const ctx = this.ctx, x = tr.hx[k], y = tr.hy[k];
+      ctx.lineCap = 'round';
+      const start = Math.max(0, k - 24);
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(tr.hx[start], tr.hy[start]);
+      for (let j = start + 3; j <= k; j += 3) ctx.lineTo(tr.hx[j], tr.hy[j]);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.arc(x, y, C.PR + 2, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      this.drawLabel('YOUR BEST', 'rgba(255,255,255,0.62)', 800, 11, x, y - 21);
+    },
+
     drawFx() {
       const ctx = this.ctx;
       ctx.globalCompositeOperation = 'lighter';
@@ -266,5 +357,5 @@
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
   }
 
-  window.PS = Object.assign(window.PS || {}, { Render: R, GHOST, GEM_COL });
+  window.PS = Object.assign(window.PS || {}, { Render: R, GHOST, GEM_COL, FRIEND });
 })();

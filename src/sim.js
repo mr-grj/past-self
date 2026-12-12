@@ -80,6 +80,8 @@
       this.grazes = 0; this.rewinds = 0; this.expired = 0; this.maxGhosts = 0;
       this.phaseUntil = 0;
       this.alive = true; this.revived = false;
+      this.spawned = 0;
+      this.haunt = null; this.hauntNear = false;
       this.events = [];
       this.spawnGem();
     }
@@ -121,6 +123,8 @@
           const k = this.gIdx(g);
           if (d2(gx, gy, this.hx[k], this.hy[k]) < 70 * 70) s -= 150;
         }
+        const hz = this.haunt;
+        if (hz && this.step <= hz.end && d2(gx, gy, hz.hx[this.step], hz.hy[this.step]) < 70 * 70) s -= 150;
         if (s > bestScore) { bestScore = s; best = [gx, gy]; }
       }
       this.gem = { x: best[0], y: best[1], born: this.step, fuse: this.fuseSteps(), type };
@@ -128,9 +132,10 @@
     }
 
     spawnGhost(cause) {
-      this.ghosts.push({ spawn: this.step, near: false });
+      this.spawned++;
+      this.ghosts.push({ spawn: this.step, near: false, n: this.spawned });
       if (this.ghosts.length > this.maxGhosts) this.maxGhosts = this.ghosts.length;
-      this.emit('ghost', { x: this.ox, y: this.oy, cause, count: this.ghosts.length });
+      this.emit('ghost', { x: this.ox, y: this.oy, cause, count: this.ghosts.length, n: this.spawned });
     }
 
     update(turn) {
@@ -165,18 +170,16 @@
         }
         if (minD2 < hit2 && !phasing) {
           this.alive = false;
-          this.emit('death', { x: this.x, y: this.y });
+          this.emit('death', { x: this.x, y: this.y, ghost: g.n });
           return;
         }
         if (minD2 < graze2) g.near = true;
         else if (g.near) {
           g.near = false;
-          this.grazes++;
-          const pts = 3 * this.mult;
-          this.score += pts;
-          this.emit('graze', { x: this.x, y: this.y, pts, count: this.grazes });
+          this.graze();
         }
       }
+      if (this.haunt && this.step <= this.haunt.end && this.hauntStep(hit2, graze2, phasing)) return;
 
       const gem = this.gem;
       if (gem) {
@@ -208,6 +211,33 @@
           this.spawnGem();
         }
       }
+    }
+
+    graze() {
+      this.grazes++;
+      const pts = 3 * this.mult;
+      this.score += pts;
+      this.emit('graze', { x: this.x, y: this.y, pts, count: this.grazes });
+    }
+
+    hauntStep(hit2, graze2, phasing) {
+      const hz = this.haunt, k = this.step;
+      if (k >= C.GRACE) {
+        let minD2 = Infinity;
+        for (let t = 0; t <= C.TAIL; t += C.TAIL_STRIDE) {
+          const dd = d2(hz.hx[k - t], hz.hy[k - t], this.x, this.y);
+          if (dd < minD2) minD2 = dd;
+        }
+        if (minD2 < hit2 && !phasing) {
+          this.alive = false;
+          this.emit('death', { x: this.x, y: this.y, ghost: 0, haunt: true });
+          return true;
+        }
+        if (minD2 < graze2) this.hauntNear = true;
+        else if (this.hauntNear) { this.hauntNear = false; this.graze(); }
+      }
+      if (k === hz.end) { this.hauntNear = false; this.emit('hauntEnd', { x: hz.hx[k], y: hz.hy[k] }); }
+      return false;
     }
 
     removeNearestGhost() {
@@ -253,6 +283,11 @@
             if (age < C.GRACE - 10) continue;
             const k = Math.min(age, this.step);
             const d = Math.sqrt(d2(this.hx[k], this.hy[k], x, y));
+            if (d < 48) danger += (48 - d) * (1.6 - s / look);
+          }
+          const hz = this.haunt, hk = this.step + s;
+          if (hz && hk <= hz.end && hk >= C.GRACE - 10) {
+            const d = Math.sqrt(d2(hz.hx[hk], hz.hy[hk], x, y));
             if (d < 48) danger += (48 - d) * (1.6 - s / look);
           }
         }

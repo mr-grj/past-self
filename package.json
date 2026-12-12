@@ -5,7 +5,7 @@
   "description": "Every gem you grab summons your past self. Don't touch it.",
   "scripts": {
     "start": "python3 -m http.server 8080",
-    "test": "node tests/sim.test.js",
+    "test": "node tests/sim.test.js && node tests/features.test.js",
     "zip": "sh build.sh"
   }
 }

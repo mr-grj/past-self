@@ -4,6 +4,8 @@
   const VERSION = 1;
   const MAX_STEPS = 120 * 60 * 30;
   const MAX_CODE = 60000;
+  const HAUNT_STEPS = 120 * 60 * 15;
+  const HAUNT_MS = 6000;
 
   function b64urlEncode(bytes) {
     let s;
@@ -48,7 +50,7 @@
   function encode(meta, rec) {
     const w = new Writer();
     w.u8(VERSION);
-    w.u8(meta.daily ? 1 : 0);
+    w.u8((meta.daily ? 1 : 0) | (meta.haunt && !meta.daily ? 2 : 0));
     w.u32(meta.seed >>> 0);
     w.varint(meta.daily ? meta.dailyNumber : 0);
     w.str(meta.skin); w.str(meta.ghost); w.str(meta.name);
@@ -62,7 +64,7 @@
     const r = new Reader(b64urlDecode(str));
     if (r.u8() !== VERSION) throw new Error('unknown replay version');
     const flags = r.u8();
-    const rep = { daily: !!(flags & 1), seed: r.u32(), dailyNumber: r.varint() };
+    const rep = { daily: !!(flags & 1), haunt: !(flags & 1) && !!(flags & 2), seed: r.u32(), dailyNumber: r.varint() };
     rep.skin = r.str(); rep.ghost = r.str(); rep.name = r.str();
     rep.score = r.varint();
     const inputs = [];
@@ -82,8 +84,9 @@
   function dayFromNumber(n) { return new Date(Date.UTC(2026, 11, 1) + (n - 1) * 86400000).toISOString().slice(0, 10); }
 
   class Player {
-    constructor(rep) {
+    constructor(rep, track) {
       this.rep = rep; this.sim = new PS.Sim(rep.seed);
+      if (track) this.sim.haunt = track;
       this.ri = 0; this.left = rep.runs.length ? rep.runs[0][1] : 0;
     }
     get done() { return this.ri >= this.rep.runs.length; }
@@ -109,20 +112,64 @@
     const s = p.sim;
     return { ok: !s.alive && s.score === rep.score, score: s.score, gems: s.gems, time: s.time, sim: s };
   }
-  function verify(rep) {
+  function verify(rep, track) {
     if (rep.daily && rep.seed !== PS.dailySeed(rep.day)) return { ok: false, reason: 'seed' };
-    const p = new Player(rep);
+    if (rep.haunt !== !!track) return { ok: false, reason: 'haunt' };
+    const p = new Player(rep, track);
     advance(rep, p, Infinity);
     return result(rep, p);
   }
   async function verifyAsync(rep, pause) {
     if (rep.daily && rep.seed !== PS.dailySeed(rep.day)) return { ok: false, reason: 'seed' };
+    if (rep.haunt) return { ok: false, reason: 'haunt' };
     const p = new Player(rep);
     while (!advance(rep, p, 2000)) await pause();
     return result(rep, p);
   }
 
-  const api = { Recorder, encode, decode, verify, verifyAsync, Player, dayFromNumber };
+  function trackOf(sim, scores) {
+    const end = sim.step;
+    return { hx: sim.hx.slice(0, end + 1), hy: sim.hy.slice(0, end + 1), end, score: sim.score, gems: sim.gems, time: sim.time, scores };
+  }
+  function trackSync(rep, maxSteps) {
+    if (rep.haunt || rep.steps > (maxSteps || MAX_STEPS)) return null;
+    const p = new Player(rep);
+    const scores = new Int32Array(rep.steps + 1);
+    while (p.step()) { p.sim.events.length = 0; scores[p.sim.step] = p.sim.score; }
+    if (p.sim.alive) return null;
+    return trackOf(p.sim, scores.subarray(0, p.sim.step + 1));
+  }
+  async function track(rep, pause, opts) {
+    const maxSteps = (opts && opts.maxSteps) || HAUNT_STEPS, maxMs = (opts && opts.maxMs) || HAUNT_MS;
+    if (rep.haunt) throw new Error('haunt of a haunt');
+    if (rep.steps > maxSteps) throw new Error('too long');
+    const p = new Player(rep);
+    const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    let spent = 0;
+    for (;;) {
+      const t0 = now();
+      let more = true;
+      for (let i = 0; i < 1500 && (more = p.step()); i++) p.sim.events.length = 0;
+      spent += now() - t0;
+      if (!more) break;
+      if (spent > maxMs) throw new Error('too heavy');
+      await pause();
+    }
+    if (p.sim.alive) throw new Error('unfinished');
+    return trackOf(p.sim, null);
+  }
+
+  function encodeHaunt(friendCode, code) { return friendCode + '.' + code; }
+  function decodeHaunt(str) {
+    if (typeof str !== 'string' || str.length > MAX_CODE * 2 + 1) throw new Error('bad haunt');
+    const parts = str.split('.');
+    if (parts.length !== 2) throw new Error('bad haunt');
+    const friend = decode(parts[0]), mine = decode(parts[1]);
+    if (friend.haunt || !mine.haunt || friend.seed !== mine.seed) throw new Error('bad haunt');
+    return { friend, mine, friendCode: parts[0], code: parts[1] };
+  }
+
+  const api = { Recorder, encode, decode, verify, verifyAsync, Player, dayFromNumber, track, trackSync, encodeHaunt, decodeHaunt, MAX_CODE, HAUNT_STEPS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, { Replay: api });
 })(typeof window !== 'undefined' ? window : globalThis);

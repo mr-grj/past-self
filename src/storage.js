@@ -1,4 +1,4 @@
-(function () {
+(function (root) {
   'use strict';
   const KEY = 'pastself.v1';
 
@@ -42,6 +42,23 @@
     { kind: 'total', stat: 'rewinds',   base: 2,   step: 2,   text: (n) => `Collect ${n} ⟲ rewind gems total` },
   ];
 
+  const ERAS = [
+    { id: 'fossil',      name: 'Fossil',      at: 0,     key: 0,  bg: ['#120d26', 'rgba(140,120,255,0.07)', 'rgba(150,130,255,0.35)'] },
+    { id: 'stone',       name: 'Stone Age',   at: 300,   key: 2,  bg: ['#10141f', 'rgba(170,185,215,0.08)', 'rgba(175,190,220,0.34)'] },
+    { id: 'bronze',      name: 'Bronze Age',  at: 900,   key: 4,  bg: ['#1c1309', 'rgba(255,175,95,0.07)', 'rgba(230,160,90,0.38)'] },
+    { id: 'renaissance', name: 'Renaissance', at: 2400,  key: 5,  bg: ['#0b1820', 'rgba(110,200,220,0.07)', 'rgba(215,185,110,0.4)'] },
+    { id: 'industrial',  name: 'Industrial',  at: 5400,  key: 7,  bg: ['#181210', 'rgba(255,135,95,0.07)', 'rgba(200,120,90,0.4)'] },
+    { id: 'atomic',      name: 'Atomic Age',  at: 10800, key: -3, bg: ['#0a1426', 'rgba(110,170,255,0.08)', 'rgba(120,190,255,0.42)'] },
+    { id: 'timelord',    name: 'Time Lord',   at: 21600, key: -1, bg: ['#1c0a24', 'rgba(255,120,230,0.07)', 'rgba(255,205,110,0.45)'] },
+  ];
+  const eraAt = (sec) => { let i = 0; while (i + 1 < ERAS.length && sec >= ERAS[i + 1].at) i++; return i; };
+
+  const FORM_KEEP = 60;
+  const NEMESIS_MIN = 2;
+  const NEMESIS_BONUS = 25;
+  const NEMESIS_SEC = 10;
+  const dayNum = (ms) => Math.floor((ms === undefined ? Date.now() : ms) / 86400000);
+
   const today = () => new Date().toISOString().slice(0, 10);
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   const uuid = () => {
@@ -64,6 +81,7 @@
 
   function defaults() {
     return {
+      v: 2, lifeSec: 0, era: 0, deaths: {}, form: { normal: [], daily: [] }, seen: {},
       best: 0, coins: 0, games: 0, totalGems: 0,
       skins: ['comet'], skin: 'comet',
       ghostSkins: ['crimson'], ghostSkin: 'crimson',
@@ -76,13 +94,67 @@
     };
   }
 
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const int = (v, max) => (Number.isFinite(v) ? Math.max(0, Math.min(Math.floor(v), max || Number.MAX_SAFE_INTEGER)) : 0);
+  const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const ids = (v, list, base) => {
+    const out = Array.isArray(v) ? v.filter((x, i) => typeof x === 'string' && list.some((s) => s.id === x) && v.indexOf(x) === i) : [];
+    return out.includes(base) ? out : [base].concat(out);
+  };
+  function cleanForm(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter((e) => Array.isArray(e) && e.length === 2 && Number.isFinite(e[0]) && Number.isFinite(e[1]))
+      .slice(-FORM_KEEP).map((e) => [int(e[0], 1e9), int(e[1], 1e6)]);
+  }
+  function cleanDeaths(v) {
+    const out = {};
+    if (!isObj(v)) return out;
+    for (const k of Object.keys(v).slice(0, 500)) {
+      const n = +k, e = v[k];
+      if (!Number.isInteger(n) || n < 1 || n > 9999 || !Array.isArray(e) || e.length !== 2) continue;
+      const kills = int(e[0], 1e6), last = int(e[1], 1e9);
+      if (kills) out[n] = [kills, last];
+    }
+    return out;
+  }
+  function sanitize(raw) {
+    const d = defaults();
+    if (!isObj(raw)) return d;
+    for (const k of ['best', 'coins', 'games', 'totalGems', 'deathsSinceAd', 'lastAdAt', 'freeCoinsUsed']) d[k] = int(raw[k]);
+    for (const k of ['muted', 'tutorialDone']) d[k] = raw[k] === true;
+    d.skins = ids(raw.skins, SKINS, 'comet');
+    d.ghostSkins = ids(raw.ghostSkins, GHOSTS, 'crimson');
+    d.skin = d.skins.includes(raw.skin) ? raw.skin : 'comet';
+    d.ghostSkin = d.ghostSkins.includes(raw.ghostSkin) ? raw.ghostSkin : 'crimson';
+    d.name = /^[A-Za-z0-9 _.-]{2,14}$/.test(raw.name) ? raw.name : '';
+    d.player = text(raw.player, 36);
+    d.freeCoinsDay = text(raw.freeCoinsDay, 10);
+    if (Array.isArray(raw.missions)) {
+      d.missions = raw.missions.filter((m) => isObj(m) && Number.isInteger(m.t) && MISSIONS[m.t]).slice(0, 3)
+        .map((m) => ({ t: m.t, target: int(m.target, 1e7) || 1, progress: int(m.progress, 1e7), reward: int(m.reward, 1e5) }));
+    }
+    if (isObj(raw.missionLevel)) for (const k of Object.keys(raw.missionLevel)) if (MISSIONS[+k]) d.missionLevel[+k] = int(raw.missionLevel[k], 1e4);
+    if (isObj(raw.daily)) d.daily = { day: text(raw.daily.day, 10), best: int(raw.daily.best), tries: int(raw.daily.tries), replay: text(raw.daily.replay, 60000) };
+    if (isObj(raw.streak)) d.streak = { last: text(raw.streak.last, 10), count: int(raw.streak.count, 1e5) };
+    d.deaths = cleanDeaths(raw.deaths);
+    if (isObj(raw.form)) d.form = { normal: cleanForm(raw.form.normal), daily: cleanForm(raw.form.daily) };
+    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis']) if (raw.seen[k] === true) d.seen[k] = true;
+    if (raw.v === 2) {
+      d.lifeSec = int(raw.lifeSec, 1e9);
+      d.era = Math.min(int(raw.era), ERAS.length - 1);
+    } else {
+      d.lifeSec = Math.round(d.totalGems * 3 + d.games * 2);
+    }
+    d.era = Math.max(d.era, eraAt(d.lifeSec));
+    return d;
+  }
+
   const Save = {
     data: defaults(),
     load() {
-      try {
-        const raw = localStorage.getItem(KEY);
-        if (raw) this.data = Object.assign(defaults(), JSON.parse(raw));
-      } catch (e) {  }
+      let raw = null;
+      try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+      this.data = sanitize(raw);
       if (this.data.daily.day !== today()) this.data.daily = { day: today(), best: 0, tries: 0, replay: '' };
       if (!UUID_RE.test(this.data.player)) this.data.player = uuid();
       this.fillMissions();
@@ -122,18 +194,60 @@
     },
     missionText(m) { return MISSIONS[m.t].text(m.target); },
 
-    applyRun(run, isDaily, day) {
+    nemesis() {
+      let best = null;
+      for (const k of Object.keys(this.data.deaths)) {
+        const [kills, last] = this.data.deaths[k];
+        if (kills < NEMESIS_MIN) continue;
+        if (!best || kills > best.kills || (kills === best.kills && last > best.last)) best = { n: +k, kills, last };
+      }
+      return best;
+    },
+    kills(n) { const e = this.data.deaths[n]; return e ? e[0] : 0; },
+
+    era() { return ERAS[this.data.era]; },
+    eraProgress() {
+      const d = this.data, i = d.era, next = ERAS[i + 1];
+      if (!next) return { era: ERAS[i], next: null, frac: 1, left: 0 };
+      const from = ERAS[i].at, sec = Math.max(d.lifeSec, from);
+      return { era: ERAS[i], next, frac: Math.min(1, (sec - from) / (next.at - from)), left: Math.max(0, next.at - sec) };
+    },
+
+    formList(mode) { return this.data.form[mode === 'daily' ? 'daily' : 'normal']; },
+
+    applyRun(run, isDaily, day, opts) {
       const d = this.data;
+      const haunt = !!(opts && opts.haunt);
+      if (haunt) isDaily = false;
       if (isDaily && day && d.daily.day !== day) d.daily = { day, best: 0, tries: 0, replay: '' };
       d.games++; d.totalGems += run.gems;
-      const newBest = run.score > d.best;
+      const newBest = !haunt && run.score > d.best;
       if (newBest) d.best = run.score;
       let dailyBest = false;
       if (isDaily) {
         d.daily.tries++;
         if (run.score > d.daily.best) { d.daily.best = run.score; d.daily.replay = run.replay || ''; dailyBest = true; }
       }
-      const coins = Math.floor(run.score / 8) + run.gems;
+      if (!haunt) {
+        const list = d.form[isDaily ? 'daily' : 'normal'];
+        list.push([int(run.score, 1e9), dayNum()]);
+        if (list.length > FORM_KEEP) list.splice(0, list.length - FORM_KEEP);
+      }
+
+      const nem = this.nemesis();
+      let nemesisBonus = 0;
+      const killers = Array.isArray(run.killers) ? run.killers.filter((n) => Number.isInteger(n) && n >= 1 && n <= 9999) : [];
+      if (nem && run.nemesisSpawnSec >= 0 && run.time - run.nemesisSpawnSec >= NEMESIS_SEC && run.nemesisN === nem.n && !killers.includes(nem.n)) nemesisBonus = NEMESIS_BONUS;
+      for (const n of killers) {
+        const e = d.deaths[n] || [0, 0];
+        d.deaths[n] = [Math.min(e[0] + 1, 1e6), d.games];
+      }
+
+      const eraBefore = d.era;
+      d.lifeSec = Math.min(1e9, d.lifeSec + Math.max(0, Math.min(Math.floor(run.time || 0), 1800)));
+      d.era = Math.max(d.era, eraAt(d.lifeSec));
+
+      const coins = Math.floor(run.score / 8) + run.gems + nemesisBonus;
       d.coins += coins;
       const completed = [], doneT = [];
       const totals = { gems: run.gems, games: 1, rewinds: run.rewinds };
@@ -152,9 +266,35 @@
       }).filter(Boolean);
       while (d.missions.length < 3) d.missions.push(this.newMission(doneT));
       this.save();
-      return { completed, coins, newBest, dailyBest };
+      return { completed, coins, newBest, dailyBest, nemesisBonus, eraUp: d.era > eraBefore ? ERAS[d.era] : null };
     },
   };
 
-  window.PS = Object.assign(window.PS || {}, { Save, SKINS, GHOSTS, MISSIONS, today, inSeason, seasonDaysLeft });
-})();
+  function formStats(list, now) {
+    const scores = list.slice(-20).map((e) => e[0]);
+    const n = scores.length;
+    const out = { scores, line: '' };
+    if (n < 5) return out;
+    const cur = scores[n - 1];
+    const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+    const t = dayNum(now);
+    const week = list.filter((e) => e[1] > t - 7 && e[1] <= t).map((e) => e[0]);
+    const prev = list.filter((e) => e[1] > t - 14 && e[1] <= t - 7).map((e) => e[0]);
+    if (cur > 0 && cur >= Math.max(...scores) && scores.indexOf(cur) === n - 1) { out.line = `Your highest of these ${n}`; out.tone = 'up'; return out; }
+    if (week.length >= 5 && prev.length >= 5 && avg(prev) > 0) {
+      const ch = Math.round((avg(week) / avg(prev) - 1) * 100);
+      if (Math.abs(ch) >= 5) { out.line = `Your average is ${ch > 0 ? 'up' : 'down'} ${Math.abs(ch)}% this week`; out.tone = ch > 0 ? 'up' : 'down'; return out; }
+    }
+    const before = scores.slice(0, -1), a = Math.round(avg(before));
+    if (a > 0) {
+      const ch = Math.round((cur / a - 1) * 100);
+      if (Math.abs(ch) < 5) out.line = `Right on your average of ${a.toLocaleString()}`;
+      else { out.line = `${Math.abs(ch)}% ${ch > 0 ? 'above' : 'below'} your average of ${a.toLocaleString()}`; out.tone = ch > 0 ? 'up' : 'down'; }
+    }
+    return out;
+  }
+
+  const api = { Save, SKINS, GHOSTS, MISSIONS, ERAS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.PS = Object.assign(root.PS || {}, api);
+})(typeof window !== 'undefined' ? window : globalThis);

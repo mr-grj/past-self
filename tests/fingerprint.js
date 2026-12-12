@@ -1,0 +1,101 @@
+(function (root) {
+  'use strict';
+  const EXPECTED = '687f5ce4';
+  const EXPECTED_HAUNT = 'b77de193';
+
+  function fingerprint(PS, Replay, opts) {
+    const { Sim, mulberry32, dailySeed, dailyNumber } = PS;
+    const runs = (opts && opts.runs) || 300;
+    const maxSec = (opts && opts.maxSec) || 90;
+    let h = 0x811c9dc5;
+    const f64 = new Float64Array(1), b8 = new Uint8Array(f64.buffer);
+    const byte = (v) => { h = Math.imul(h ^ (v & 255), 16777619); };
+    const u32 = (v) => { for (let i = 0; i < 4; i++) byte(v >>> (8 * i)); };
+    const num = (v) => { f64[0] = v; for (let i = 0; i < 8; i++) byte(b8[i]); };
+    const str = (s) => { s = String(s); u32(s.length); for (let i = 0; i < s.length; i++) u32(s.charCodeAt(i)); };
+    const state = (s) => {
+      num(s.x); num(s.y); u32(s.h); u32(s.step); num(s.score); u32(s.gems); u32(s.chain); u32(s.bestChain);
+      u32(s.grazes); u32(s.rewinds); u32(s.expired); u32(s.maxGhosts); u32(s.phaseUntil); byte(s.alive ? 1 : 0); byte(s.revived ? 1 : 0);
+      u32(s.ghosts.length);
+      for (const g of s.ghosts) { u32(g.spawn); byte(g.near ? 1 : 0); }
+      if (s.gem) { num(s.gem.x); num(s.gem.y); u32(s.gem.born); u32(s.gem.fuse); str(s.gem.type); }
+    };
+    const events = (s) => {
+      for (const e of s.drainEvents()) {
+        str(e.type); u32(e.step);
+        if (typeof e.x === 'number') { num(e.x); num(e.y); }
+        if (typeof e.pts === 'number') num(e.pts);
+        if (typeof e.count === 'number') u32(e.count);
+        if (e.removed) for (const p of e.removed) { num(p.x); num(p.y); }
+      }
+    };
+    const day = '2026-12-12';
+    for (let i = 0; i < runs; i++) {
+      const daily = i % 5 === 0;
+      const seed = daily ? dailySeed(day) : (Math.imul(i + 1, 2654435761) >>> 0);
+      const rnd = mulberry32(i * 7919 + 13);
+      const mode = i % 3;
+      const s = new Sim(seed), rec = new Replay.Recorder();
+      let hold = 0, ht = 0;
+      while (s.time < maxSec) {
+        if (!s.alive) { if (s.revived || !s.revive()) break; events(s); state(s); }
+        let t;
+        if (mode === 0) t = s.botTurn();
+        else if (mode === 1) {
+          if (hold <= 0) { hold = 1 + Math.floor(rnd() * 60); ht = Math.floor(rnd() * 3) - 1; }
+          hold--; t = ht;
+        } else {
+          if (s.step % 12 === 0 && rnd() < 0.15) { hold = 12 + Math.floor(rnd() * 30); ht = Math.floor(rnd() * 3) - 1; }
+          t = hold-- > 0 ? ht : s.botTurn();
+        }
+        rec.push(t); s.update(t); events(s);
+        if (s.step % 60 === 0) state(s);
+      }
+      state(s);
+      const hist = new Uint8Array(s.hx.buffer, 0, (s.step + 1) * 4);
+      for (let k = 0; k < hist.length; k++) byte(hist[k]);
+      const hist2 = new Uint8Array(s.hy.buffer, 0, (s.step + 1) * 4);
+      for (let k = 0; k < hist2.length; k++) byte(hist2[k]);
+      const code = Replay.encode({ daily, seed: s.seed, dailyNumber: daily ? dailyNumber(day) : 0, skin: 'comet', ghost: 'crimson', name: 'Run' + i, score: s.score }, rec);
+      str(code);
+      const v = Replay.verify(Replay.decode(code));
+      byte(v.ok ? 1 : 0); num(v.score); u32(v.gems); num(v.time);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function hauntFingerprint(PS, Replay, opts) {
+    const { Sim } = PS;
+    const runs = (opts && opts.runs) || 40;
+    let h = 0x811c9dc5;
+    const f64 = new Float64Array(1), b8 = new Uint8Array(f64.buffer);
+    const byte = (v) => { h = Math.imul(h ^ (v & 255), 16777619); };
+    const num = (v) => { f64[0] = v; for (let i = 0; i < 8; i++) byte(b8[i]); };
+    for (let i = 0; i < runs; i++) {
+      const seed = Math.imul(i + 77, 2246822519) >>> 0;
+      const f = new Sim(seed), frec = new Replay.Recorder();
+      while (f.alive && f.time < 60) { const t = f.botTurn(); frec.push(t); f.update(t); f.drainEvents(); }
+      const fcode = Replay.encode({ daily: false, seed, dailyNumber: 0, skin: '', ghost: '', name: 'F', score: f.score }, frec);
+      const track = Replay.trackSync(Replay.decode(fcode));
+      if (!track) { byte(255); continue; }
+      const s = new Sim(seed), rec = new Replay.Recorder();
+      s.haunt = track;
+      let revived = false;
+      while (s.time < 90) {
+        if (!s.alive) { if (revived || !s.revive()) break; revived = true; }
+        const t = i % 2 ? s.botTurn() : (s.step % 97 < 40 ? 1 : 0);
+        rec.push(t); s.update(t);
+        for (const e of s.drainEvents()) { byte(e.type.length); num(e.step); if (typeof e.x === 'number') { num(e.x); num(e.y); } if (e.haunt) byte(7); }
+      }
+      num(s.x); num(s.y); num(s.score); num(s.step); byte(s.alive ? 1 : 0); byte(s.hauntNear ? 1 : 0);
+      const code = Replay.encode({ daily: false, haunt: true, seed, dailyNumber: 0, skin: '', ghost: '', name: 'M', score: s.score }, rec);
+      const v = Replay.verify(Replay.decode(code), track);
+      byte(v.ok ? 1 : 0); num(v.score);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  const api = { fingerprint, hauntFingerprint, EXPECTED, EXPECTED_HAUNT };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.PSFingerprint = api;
+})(typeof window !== 'undefined' ? window : globalThis);

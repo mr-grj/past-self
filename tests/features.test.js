@@ -1,0 +1,247 @@
+const assert = require('assert');
+const mem = new Map();
+globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+
+const PS = require('../src/sim.js');
+const Replay = require('../src/replay.js');
+const St = require('../src/storage.js');
+const F = require('./fingerprint.js');
+const { Sim, C } = PS;
+const { Save, ERAS, eraAt, sanitize, formStats, NEMESIS_BONUS, NEMESIS_SEC } = St;
+const KEY = 'pastself.v1';
+const fresh = (raw) => { mem.clear(); if (raw !== undefined) mem.set(KEY, typeof raw === 'string' ? raw : JSON.stringify(raw)); return Save.load(); };
+const run = (o) => Object.assign({ score: 100, gems: 5, grazes: 0, time: 30, bestChain: 1, ghosts: 3, rewinds: 0, replay: '', killers: [], nemesisN: 0, nemesisSpawnSec: -1 }, o);
+
+{
+  const fp = F.fingerprint(PS, Replay);
+  assert.strictEqual(fp, F.EXPECTED, `determinism fingerprint ${fp} must equal ${F.EXPECTED}`);
+  const hf = F.hauntFingerprint(PS, Replay);
+  assert.strictEqual(hf, F.EXPECTED_HAUNT, `haunt fingerprint ${hf} must equal ${F.EXPECTED_HAUNT}`);
+  console.log(`fingerprint ok (${fp}, haunt ${hf})`);
+}
+
+{
+  const s = new Sim(197);
+  const seen = [];
+  let death = null;
+  while (s.alive && s.time < 300) {
+    s.update(s.botTurn());
+    for (const e of s.drainEvents()) {
+      if (e.type === 'ghost') { seen.push(e.n); assert.strictEqual(s.ghosts[s.ghosts.length - 1].n, e.n); }
+      if (e.type === 'death') death = e;
+    }
+  }
+  assert.deepStrictEqual(seen, seen.map((_, i) => i + 1), 'ghost ordinals count up from 1 and survive rewinds');
+  assert(death && Number.isInteger(death.ghost) && death.ghost >= 1 && death.ghost <= s.spawned, 'death names the ghost that killed you');
+  assert(s.ghosts.some((g) => g.n === death.ghost), 'killer is a live ghost');
+  console.log(`ghost ordinal ok (killed by #${death.ghost} of ${s.spawned})`);
+}
+
+{
+  fresh();
+  assert.strictEqual(Save.nemesis(), null, 'no nemesis without deaths');
+  Save.applyRun(run({ killers: [3] }), false);
+  assert.strictEqual(Save.nemesis(), null, 'one kill is not a nemesis yet');
+  Save.applyRun(run({ killers: [3] }), false);
+  assert.deepStrictEqual([Save.nemesis().n, Save.nemesis().kills], [3, 2]);
+  Save.applyRun(run({ killers: [5, 5] }), false);
+  assert.strictEqual(Save.nemesis().n, 5, 'ties go to the most recent killer');
+  Save.applyRun(run({ killers: [5] }), false);
+  assert.deepStrictEqual([Save.nemesis().n, Save.kills(5), Save.kills(3)], [5, 3, 2]);
+
+  const coins = Save.data.coins;
+  let r = Save.applyRun(run({ score: 0, gems: 0, time: 40, nemesisN: 5, nemesisSpawnSec: 20 }), false);
+  assert.strictEqual(r.nemesisBonus, NEMESIS_BONUS, 'bonus when the nemesis appeared, you outlasted it 10s and it never got you');
+  assert.strictEqual(Save.data.coins, coins + NEMESIS_BONUS + r.completed.reduce((a, m) => a + m.reward, 0));
+  assert.strictEqual(Save.applyRun(run({ time: 40, nemesisN: 5, nemesisSpawnSec: 20, killers: [5] }), false).nemesisBonus, 0, 'no bonus if it caught you');
+  assert.strictEqual(Save.applyRun(run({ time: 20 + NEMESIS_SEC - 0.5, nemesisN: 5, nemesisSpawnSec: 20 }), false).nemesisBonus, 0, 'no bonus under 10s');
+  assert.strictEqual(Save.applyRun(run({ time: 40, nemesisN: 5, nemesisSpawnSec: -1 }), false).nemesisBonus, 0, 'no bonus if it never appeared');
+  assert.strictEqual(Save.applyRun(run({ time: 40, nemesisN: 9, nemesisSpawnSec: 1 }), false).nemesisBonus, 0, 'no bonus for a ghost that is not your nemesis');
+  Save.applyRun(run({ killers: [0, -1, 1.5, 'x', 99999] }), false);
+  assert(Object.keys(Save.data.deaths).every((k) => +k >= 1 && +k <= 9999), 'only real ghost numbers are recorded');
+  console.log('nemesis ok');
+}
+
+{
+  const day = Math.floor(Date.now() / 86400000);
+  assert.strictEqual(formStats([[10, day], [20, day]]).line, '', 'no claim below 5 runs');
+  const up = formStats([[100, day], [120, day], [90, day], [110, day], [300, day]]);
+  assert(/highest of these 5/.test(up.line) && up.tone === 'up');
+  const tie = formStats([[100, day], [300, day], [90, day], [110, day], [300, day]]);
+  assert(!/highest/.test(tie.line), 'a tie is not a new high');
+  const week = [];
+  for (let i = 0; i < 6; i++) week.push([100, day - 10]);
+  for (let i = 0; i < 6; i++) week.push([138, day - 1]);
+  week.push([50, day]);
+  const w = formStats(week);
+  assert(/up \d+% this week/.test(w.line), w.line);
+  const wd = formStats(week.map(([s, d]) => [d === day - 10 ? 200 : s, d]));
+  assert(/down \d+% this week/.test(wd.line), wd.line);
+  const avg = formStats([[100, day], [100, day], [100, day], [100, day], [50, day]]);
+  assert.strictEqual(avg.line, '50% below your average of 100');
+  const flat = formStats([[100, day], [100, day], [100, day], [100, day], [102, day]]);
+  assert(/highest/.test(flat.line));
+  assert.strictEqual(formStats(new Array(60).fill(0).map((_, i) => [i, day])).scores.length, 20, 'sparkline shows the last 20');
+
+  fresh();
+  Save.applyRun(run({ score: 50 }), false);
+  Save.applyRun(run({ score: 70 }), true, PS.dayKey());
+  Save.applyRun(run({ score: 999 }), false, '', { haunt: true });
+  assert.deepStrictEqual([Save.data.form.normal.length, Save.data.form.daily.length], [1, 1], 'normal and daily kept apart, haunt runs left out');
+  assert.strictEqual(Save.data.best, 70, 'haunt runs never set your best');
+  for (let i = 0; i < 80; i++) Save.applyRun(run({ score: i }), false);
+  assert.strictEqual(Save.data.form.normal.length, 60, 'history is capped');
+  console.log('form ok');
+}
+
+{
+  assert.strictEqual(eraAt(0), 0);
+  for (let i = 1; i < ERAS.length; i++) {
+    assert(ERAS[i].at > ERAS[i - 1].at, 'thresholds increase');
+    assert.strictEqual(eraAt(ERAS[i].at - 1), i - 1);
+    assert.strictEqual(eraAt(ERAS[i].at), i);
+  }
+  assert.strictEqual(eraAt(1e12), ERAS.length - 1);
+  assert.deepStrictEqual(ERAS.map((e) => e.name), ['Fossil', 'Stone Age', 'Bronze Age', 'Renaissance', 'Industrial', 'Atomic Age', 'Time Lord']);
+
+  fresh();
+  assert.strictEqual(Save.era().name, 'Fossil');
+  let r = Save.applyRun(run({ time: 299 }), false);
+  assert.strictEqual(r.eraUp, null);
+  r = Save.applyRun(run({ time: 1 }), false);
+  assert.strictEqual(r.eraUp && r.eraUp.name, 'Stone Age', 'era up is reported once');
+  assert.strictEqual(Save.applyRun(run({ time: 1 }), false).eraUp, null);
+  Save.applyRun(run({ time: 1e9 }), false);
+  assert.strictEqual(Save.data.lifeSec, 301 + 1800, 'one run adds at most 30 minutes');
+  Save.applyRun(run({ time: -50 }), false);
+  Save.applyRun(run({ time: NaN }), false);
+  assert(Save.data.lifeSec >= 300, 'time never goes backwards');
+  const p = Save.eraProgress();
+  assert(p.frac >= 0 && p.frac <= 1 && p.era.name === 'Bronze Age' && p.next.name === 'Renaissance');
+
+  const t = sanitize({ v: 2, lifeSec: 10, era: 4 });
+  assert.strictEqual(ERAS[t.era].name, 'Industrial', 'a stored era is never lowered');
+  assert.strictEqual(sanitize({ v: 2, lifeSec: 10, era: 99 }).era, ERAS.length - 1);
+  console.log('eras ok');
+}
+
+{
+  const old = { best: 812, coins: 2300, games: 140, totalGems: 1100, skins: ['comet', 'lime'], skin: 'lime', ghostSkins: ['crimson', 'hex'], ghostSkin: 'hex',
+    muted: true, tutorialDone: true, missions: [{ t: 1, target: 6, progress: 2, reward: 65 }], missionLevel: { 1: 1 },
+    daily: { day: PS.dayKey(), best: 400, tries: 3, replay: 'AQE' }, streak: { last: '2026-12-11', count: 4 }, deathsSinceAd: 2, lastAdAt: 1765000000000,
+    name: 'Alex', player: '6f1c2a9e-1b2c-4d3e-8f00-112233445566', freeCoinsDay: '2026-12-12', freeCoinsUsed: 2 };
+  const d = fresh(old);
+  for (const k of ['best', 'coins', 'games', 'totalGems', 'skin', 'ghostSkin', 'muted', 'name', 'player', 'deathsSinceAd', 'lastAdAt', 'freeCoinsUsed']) assert.deepStrictEqual(d[k], old[k], `${k} survives migration`);
+  assert.deepStrictEqual(d.skins, old.skins); assert.deepStrictEqual(d.streak, old.streak); assert.strictEqual(d.daily.best, 400);
+  assert.strictEqual(d.missions[0].progress, 2);
+  assert.strictEqual(d.lifeSec, 1100 * 3 + 140 * 2, 'veterans are seeded from gems and games');
+  assert.strictEqual(Save.era().name, 'Renaissance');
+  assert.strictEqual(d.v, 2);
+  const again = fresh(mem.get(KEY));
+  assert.strictEqual(again.lifeSec, d.lifeSec, 'seeding happens once');
+  assert.strictEqual(fresh({ games: 3, totalGems: 10 }).era, 0, 'new-ish players start at Fossil');
+
+  const junk = [
+    'not json', '[]', 'null', '42', '"x"', '{"__proto__":{"polluted":1},"coins":5}',
+    { coins: 'lots', best: -5, skins: null, skin: 'void', ghostSkins: 'x', daily: [], streak: 7, missions: [{}, null, { t: 999 }], missionLevel: [], deaths: { a: 1, 3: 'x', 4: [1e20, 'y'], '-2': [3, 3] }, form: { normal: [[1, 2, 3], 'x', [NaN, 1], [5, 1]], daily: {} }, seen: { race: 'yes', evil: true }, era: 'x', lifeSec: {} },
+    { v: 2, lifeSec: -100, era: -3, coins: Infinity, games: 1e30 },
+  ];
+  for (const j of junk) {
+    const x = fresh(j);
+    assert(Number.isFinite(x.coins) && x.coins >= 0 && Array.isArray(x.skins) && x.skins.includes('comet') && x.missions.length === 3, 'junk save loads safely: ' + JSON.stringify(j).slice(0, 40));
+    assert(x.era >= 0 && x.era < ERAS.length && Number.isFinite(x.lifeSec));
+    Save.applyRun(run({ killers: [2] }), false);
+    assert.strictEqual(({}).polluted, undefined);
+  }
+  const x = fresh(junk[6]);
+  assert.deepStrictEqual(x.form.normal, [[5, 1]]);
+  assert.deepStrictEqual(Object.keys(x.deaths), ['4']);
+  assert.deepStrictEqual(x.seen, {});
+  assert.strictEqual(x.skin, 'comet', 'unowned skins are not equipped');
+  console.log('save migration and sanitizing ok');
+}
+
+function botReplay(seed, maxSec, name) {
+  const s = new Sim(seed), rec = new Replay.Recorder();
+  while (s.alive && s.time < (maxSec || 300)) { const t = s.botTurn(); rec.push(t); s.update(t); s.drainEvents(); }
+  return Replay.encode({ daily: false, seed, dailyNumber: 0, skin: 'comet', ghost: 'crimson', name: name || 'Friend', score: s.score }, rec);
+}
+const pause = () => Promise.resolve();
+
+(async () => {
+  const friendCode = botReplay(197, 300, 'Alex');
+  const friend = Replay.decode(friendCode);
+  const tr = await Replay.track(friend, pause);
+  const solo = Replay.verify(friend);
+  assert(solo.ok && tr.end === solo.sim.step && tr.score === friend.score, 'track ends where the friend died');
+  assert(tr.hx instanceof Float32Array && tr.hx.length === tr.end + 1);
+  const sync = Replay.trackSync(friend);
+  assert(sync.scores.length === tr.end + 1 && sync.scores[tr.end] === tr.score && sync.scores[0] === 0, 'best-run track records score at every step');
+  for (let k = 1; k <= tr.end; k++) assert(sync.scores[k] >= sync.scores[k - 1]);
+
+  {
+    const p = new Replay.Player(friend, tr);
+    let death = null;
+    while (p.sim.alive && p.step()) for (const e of p.sim.drainEvents()) if (e.type === 'death') death = e;
+    assert(death && death.haunt && death.ghost === 0 && p.sim.step === C.GRACE, 'copying the friend exactly kills you when their ghost turns deadly');
+  }
+
+  {
+    let out = null;
+    for (let seed = 1; seed < 400 && !out; seed++) {
+      const fc = botReplay(seed, 300, 'Short'), fr = Replay.decode(fc);
+      const ftr = await Replay.track(fr, pause);
+      if (ftr.end < C.GRACE + 240) continue;
+      const s = new Sim(seed); s.haunt = ftr;
+      const rec = new Replay.Recorder();
+      const evs = [];
+      while (s.alive && s.time < 400) { const t = s.botTurn(); rec.push(t); s.update(t); for (const e of s.drainEvents()) evs.push(e); }
+      const ended = evs.find((e) => e.type === 'hauntEnd');
+      if (!ended || s.step <= ftr.end) continue;
+      out = { fc, fr, ftr, s, rec, ended };
+    }
+    assert(out, 'found a haunt run that outlived the friend');
+    const { fc, fr, ftr, s, rec, ended } = out;
+    assert.strictEqual(ended.step, ftr.end, 'haunt end fires on the friend\'s last step');
+    const code = Replay.encode({ daily: false, haunt: true, seed: s.seed, dailyNumber: 0, skin: 'comet', ghost: 'crimson', name: 'Me', score: s.score }, rec);
+    const mine = Replay.decode(code);
+    assert(mine.haunt && !mine.daily, 'haunt replays are flagged and never daily');
+    assert.strictEqual(require('buffer').Buffer.from(code.replace(/-/g, '+').replace(/_/g, '/'), 'base64')[1] & 1, 0, 'server sees a non-daily replay');
+    assert(Replay.verify(mine, ftr).ok, 'haunt replay verifies with the friend track');
+    assert(!Replay.verify(mine).ok, 'haunt replay never verifies on its own');
+    assert(!(await Replay.verifyAsync(mine, pause)).ok, 'leaderboard verification rejects haunt replays');
+    const link = Replay.encodeHaunt(fc, code);
+    const back = Replay.decodeHaunt(link);
+    assert(back.friend.seed === back.mine.seed && back.code === code && back.friendCode === fc);
+    assert.throws(() => Replay.decodeHaunt(code + '.' + code), 'friend may not itself be a haunt run');
+    assert.throws(() => Replay.decodeHaunt(fc + '.' + fc), 'second half must be a haunt run');
+    assert.throws(() => Replay.decodeHaunt(botReplay(fr.seed + 1, 5) + '.' + code), 'seeds must match');
+    assert.throws(() => Replay.decodeHaunt(fc + '.' + code + '.' + code));
+    assert.throws(() => Replay.decodeHaunt('A'.repeat(Replay.MAX_CODE * 2 + 2)));
+    await assert.rejects(Replay.track(mine, pause), 'cannot haunt a haunt run');
+    console.log(`haunt ok (friend ${ftr.time.toFixed(1)}s, you ${s.time.toFixed(1)}s, ${link.length} char link)`);
+  }
+
+  {
+    const big = Replay.decode(botReplay(197, 300));
+    await assert.rejects(Replay.track(big, pause, { maxSteps: 100 }), /too long/);
+    await assert.rejects(Replay.track(big, pause, { maxMs: -1 }), /too heavy/);
+    const rec = new Replay.Recorder();
+    for (let i = 0; i < 2000; i++) rec.push(0);
+    const alive = Replay.decode(Replay.encode({ daily: false, seed: 1, dailyNumber: 0, skin: '', ghost: '', name: '', score: 0 }, (() => { const r = new Replay.Recorder(); r.push(1); return r; })()));
+    await assert.rejects(Replay.track(alive, pause), /unfinished/, 'a run that never ends cannot be haunted');
+    const evil = Replay.decode(Replay.encode({ daily: false, seed: 1, dailyNumber: 0, skin: '', ghost: '', name: '<img src=x onerror=alert(1)>', score: 0 }, rec));
+    assert.strictEqual(/^[A-Za-z0-9 _.-]{2,14}$/.test(evil.name), false, 'hostile names are decoded as data and rejected by the name rule');
+    console.log('haunt budget ok');
+  }
+
+  {
+    const s1 = new Sim(42), s2 = new Sim(42);
+    s2.haunt = { hx: new Float32Array(1), hy: new Float32Array(1), end: 0 };
+    for (let i = 0; i < 3000 && s1.alive; i++) { const t = s1.botTurn(); s1.update(t); s2.update(t); }
+    assert.deepStrictEqual([s1.score, s1.step, s1.alive, s1.x, s1.y], [s2.score, s2.step, s2.alive, s2.x, s2.y], 'a finished friend run changes nothing');
+    console.log('haunt end is inert ok');
+  }
+
+  console.log('FEATURE TESTS PASSED');
+})().catch((e) => { console.error(e); process.exitCode = 1; });

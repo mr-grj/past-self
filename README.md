@@ -20,6 +20,12 @@ and it fills up anyway.
 ## Features
 
 - **Daily challenge:** one level for everyone, every day, with a global leaderboard.
+- **Race your best:** on the daily, today's best run flies alongside you as a harmless outline, with a live ahead or behind count.
+- **Your nemesis:** the game remembers which Past You keeps getting you. Outlast it for bonus coins.
+- **Your form:** a sparkline of your last 20 runs on the game-over screen, with an honest one-line trend.
+- **Eras:** every second you survive moves you from Fossil to Time Lord, reskinning the arena and shifting the music.
+- **Haunt a friend:** open a shared run and play inside it. Their whole path becomes a ghost you have to outlive.
+  Haunt runs share as one link with both runs inside (`…/#h=<theirs>.<yours>`) and never touch the leaderboard.
 - **Replays:** watch any run back or share it as a link (`…/#w=<replay>`).
 - **Skins:** trail and ghost colours, plus limited seasonal drops.
 
@@ -32,4 +38,5 @@ your browser before it's shown. You can't fake your past. You can only outrun it
 
 ## Run locally
 
-`npm start` (or `docker compose up`) serves it on port 8080, and `npm test` runs the simulation tests.
+`npm start` (or `docker compose up`) serves it on port 8080, and `npm test` runs the simulation and feature tests,
+including a determinism fingerprint that every engine has to match bit for bit.
