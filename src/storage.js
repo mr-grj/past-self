@@ -141,7 +141,7 @@
     if (isObj(raw.streak)) d.streak = { last: text(raw.streak.last, 10), count: int(raw.streak.count, 1e5) };
     d.deaths = cleanDeaths(raw.deaths);
     if (isObj(raw.form)) d.form = { normal: cleanForm(raw.form.normal), daily: cleanForm(raw.form.daily) };
-    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis']) if (raw.seen[k] === true) d.seen[k] = true;
+    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis', 'lb']) if (raw.seen[k] === true) d.seen[k] = true;
     if (raw.v === 2) {
       d.lifeSec = int(raw.lifeSec, 1e9);
       d.era = Math.min(int(raw.era), ERAS.length - 1);

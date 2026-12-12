@@ -26,7 +26,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 
 .bar {
   --bw: max(var(--aw), min(380px, calc(100vw - 20px)));
-  position: fixed; top: 0; left: max(10px, calc(var(--ax) + var(--aw) / 2 - var(--bw) / 2)); width: var(--bw); height: 56px;
+  position: fixed; top: 0; left: max(10px, calc(var(--ax) + var(--aw) / 2 - var(--bw) / 2)); width: var(--bw); height: calc(56px + env(safe-area-inset-top));
   display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 5;
   padding-top: env(safe-area-inset-top);
 }
@@ -110,7 +110,7 @@ b.y { color: var(--yellow); } b.r { color: var(--ghost); }
 .rec { color: var(--red); font-weight: 900; font-size: 12px; letter-spacing: 1px; animation: pulse 1.2s infinite; }
 .wb-btns { display: flex; gap: 6px; flex: none; }
 
-.screen { position: fixed; inset: 0; z-index: 3; display: flex; justify-content: center; align-items: center; padding: 64px 16px 16px; overflow-y: auto; touch-action: pan-y; }
+.screen { position: fixed; inset: 0; z-index: 3; display: flex; justify-content: center; align-items: center; padding: calc(64px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); overflow-y: auto; touch-action: pan-y; }
 #continue, #over, #pause, #shop, #board, #watchend, #settings { background: rgba(5,4,11,0.55); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 #menu { background: linear-gradient(180deg, rgba(5,4,11,0.35), rgba(5,4,11,0.75)); }
 .menu-body { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 400px; width: 100%; margin: auto; }
@@ -220,6 +220,9 @@ b.y { color: var(--yellow); } b.r { color: var(--ghost); }
 .set-note b { color: var(--ink); font-weight: 800; }
 .ad-veil { position: fixed; inset: 0; z-index: 60; display: none; background: rgba(5,4,11,0.4); cursor: progress; touch-action: none; }
 .ad-veil.on { display: block; }
+#safe-probe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.menu-foot { margin: 2px 0 0; }
+.over-lb .lb-note { margin: 6px 0 0; color: var(--dim); font-size: 11px; font-weight: 700; line-height: 1.35; }
 #cont-ring { --p: 1; width: 110px; height: 110px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--green) calc(var(--p) * 360deg), rgba(255,255,255,0.08) 0); position: relative; }
 #cont-ring::before { content: ''; position: absolute; inset: 8px; border-radius: 50%; background: #0e0b1e; }
 #cont-num { position: relative; font-size: 44px; font-weight: 900; }

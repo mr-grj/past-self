@@ -10,7 +10,7 @@
   const num = (v, d) => (Number.isFinite(v) ? v : d);
   const NAME_HINT = 'Use 2 to 14 letters, numbers, space . _ -';
   const canVibrate = typeof navigator.vibrate === 'function';
-  const vibrate = (ms) => { if (!canVibrate || !Save.data.haptics) return; try { navigator.vibrate(ms); } catch (e) {} };
+  const vibrate = (ms) => { if (!canVibrate || !Save.data.haptics || (navigator.userActivation && !navigator.userActivation.hasBeenActive)) return; try { navigator.vibrate(ms); } catch (e) {} };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const byId = (list, id) => list.find((x) => x.id === id) || list[0];
   const DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
@@ -79,6 +79,7 @@
     $('btn-mute').classList.toggle('muted', d.muted || Platform.forcedMute);
     $('btn-tip').classList.toggle('hidden', !cfg.tipUrl || !Platform.allowsExternalLinks);
     $('btn-board').classList.toggle('hidden', !LB.enabled);
+    $('btn-privacy').classList.toggle('hidden', !LB.enabled);
     const ul = $('missions-list'); ul.innerHTML = '';
     for (const m of d.missions) {
       const li = document.createElement('li');
@@ -307,7 +308,8 @@
     const rep = Replay.decode(d.daily.replay);
     const v = Replay.verify(rep);
     const rank = await LB.submit({ player: d.player, name: d.name, day: rep.day, score: v.score, gems: v.gems, time: v.time, replay: d.daily.replay });
-    if (d.daily.replay && rep.day === d.daily.day) { d.daily.sent = sig; Save.save(); }
+    if (d.daily.replay && rep.day === d.daily.day) d.daily.sent = sig;
+    d.seen.lb = true; Save.save();
     return rank;
   }
   async function autoName() {
@@ -451,6 +453,7 @@
   function renderOverBoard() {
     const on = G.daily && LB.enabled && G.run.score > 0;
     $('over-lb').classList.toggle('hidden', !on);
+    $('lb-note').classList.toggle('hidden', !on || !!Save.data.seen.lb);
     if (!on) return;
     if (!Save.data.name && Platform.username && !G.autoNamed) {
       const run = G.run;
@@ -1049,8 +1052,9 @@
     { key: 'shake', name: 'Screen shake', sub: 'Shake and flash on crashes and big moments' },
   ];
   function privacyText() {
-    const where = Platform.name === 'crazygames' ? 'on this device, and in your CrazyGames account when you are signed in' : 'on this device';
-    const lb = LB.enabled ? ' If you join the daily leaderboard, your name, score and replay are public and kept for about a week, linked to a random player ID. To limit abuse, the leaderboard server keeps a salted hash of your IP address for up to two days.' : '';
+    const cg = Platform.name === 'crazygames';
+    const where = cg ? 'on this device, and in your CrazyGames account when you are signed in' : 'on this device';
+    const lb = LB.enabled ? ` If you join the daily leaderboard, your ${cg ? 'name (your CrazyGames username when signed in)' : 'name'}, score and replay are public and kept for about a week, linked to a random player ID. To limit abuse, the leaderboard server keeps a salted hash of your IP address for up to two days, and its host (Supabase) may briefly log requests.` : '';
     const ads = Platform.name === 'web' ? ' The game itself has no ads, analytics or tracking.' : ` Ads, and the privacy choices that come with them, are handled by ${Platform.name === 'poki' ? 'Poki' : 'CrazyGames'}.`;
     return `<b>Privacy</b> Your progress is saved ${where}.${lb}${ads}`;
   }
@@ -1225,6 +1229,7 @@
     on('btn-mute', () => { Save.data.muted = !Save.data.muted; Sfx.setMuted(Save.data.muted); Save.save(); renderMenu(); });
     on('btn-tip', () => { if (Platform.allowsExternalLinks && cfg.tipUrl) window.open(cfg.tipUrl, '_blank', 'noopener'); });
     on('btn-settings', openSettings);
+    on('btn-privacy', () => { openSettings(); $('set-privacy').scrollIntoView({ block: 'nearest' }); });
     on('btn-pause-settings', openSettings);
     on('btn-settings-back', closeSettings);
     on('btn-again', () => { if (!$('over').classList.contains('locked')) playAgain(); });

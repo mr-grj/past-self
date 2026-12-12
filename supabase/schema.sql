@@ -81,7 +81,9 @@ $$;
 create or replace function private.prune() returns void
 language sql volatile set search_path = '' as $$
   delete from public.daily_scores
-  where ctid in (select ctid from public.daily_scores where day < (now() at time zone 'utc')::date - 7 limit 2000);
+  where ctid in (select ctid from public.daily_scores where day < (now() at time zone 'utc')::date - 7 limit 5000);
+  delete from private.rate where bucket < now() - interval '1 hour';
+  delete from private.submit_quota where day < (now() at time zone 'utc')::date - 1;
 $$;
 
 create or replace function private.name_key(p_name text) returns text
@@ -234,7 +236,7 @@ begin
       on conflict (day, ip_hash) do update set players = q.players + 1
       returning players into used;
       if used > 30 then raise exception 'too many players from this network today'; end if;
-      delete from private.submit_quota where day < today - 2;
+      delete from private.submit_quota where day < today - 1;
     end if;
   end if;
 
@@ -313,3 +315,10 @@ grant execute on function public.my_rank(date, uuid) to anon, authenticated;
 grant execute on function public.top_daily_lite(date, int, uuid) to anon, authenticated;
 grant execute on function public.daily_replays(date, text[]) to anon, authenticated;
 grant execute on function public.name_free(text, uuid) to anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('past-self-prune', '17 * * * *', 'select private.prune()');
+  end if;
+end $$;

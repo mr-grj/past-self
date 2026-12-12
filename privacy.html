@@ -32,7 +32,8 @@
     <li>the replay of that run (your seed and inputs, no personal data),</li>
     <li>a random player ID generated on your device, so we can keep your best score per day.</li>
   </ul>
-  <p>Names, scores and replays are public: anyone playing can see them and watch the replay. Leaderboard entries are deleted after about seven days. To limit abuse, the database keeps a salted hash of your IP address for up to two days; the address itself is not stored by the game.</p>
+  <p>On CrazyGames, if you are signed in, your CrazyGames username is used as your leaderboard name.</p>
+  <p>Names, scores and replays are public: anyone playing can see them and watch the replay. Leaderboard entries are deleted after about seven days. To limit abuse, the leaderboard server keeps a salted hash of your IP address for up to two days whenever the game reads or submits leaderboard data; the address itself is not stored by the game. Supabase, which hosts the database, may keep short-lived request logs (including IP addresses) for security and operations under its own policy.</p>
 
   <h2>Shared links</h2>
   <p>When you share a run, the replay is encoded in the link itself. Whoever has the link can watch it.</p>

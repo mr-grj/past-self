@@ -24,16 +24,24 @@
       this.resize();
     },
 
+    safeArea() {
+      let el = document.getElementById('safe-probe');
+      if (!el) { el = document.createElement('div'); el.id = 'safe-probe'; document.body.appendChild(el); }
+      const cs = getComputedStyle(el), px = (v) => parseFloat(v) || 0;
+      return { t: px(cs.paddingTop), r: px(cs.paddingRight), b: px(cs.paddingBottom), l: px(cs.paddingLeft) };
+    },
+
     resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = window.innerWidth, h = window.innerHeight;
       this.dpr = dpr; this.w = w; this.h = h;
       this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr);
       this.canvas.style.width = w + 'px'; this.canvas.style.height = h + 'px';
-      const top = 56, pad = 10, side = this.sideW || 0;
-      this.scale = Math.min((w - pad * 2 - side) / C.W, (h - top - pad) / C.H);
-      this.ox = (w - C.W * this.scale - side) / 2;
-      this.oy = top + (h - top - pad - C.H * this.scale) / 2;
+      const sa = this.safeArea();
+      const top = 56 + sa.t, pad = 10, bottom = pad + sa.b, left = pad + sa.l, right = pad + sa.r, side = this.sideW || 0;
+      this.scale = Math.min((w - left - right - side) / C.W, (h - top - bottom) / C.H);
+      this.ox = left + (w - left - right - C.W * this.scale - side) / 2;
+      this.oy = top + (h - top - bottom - C.H * this.scale) / 2;
       const root = document.documentElement.style;
       root.setProperty('--ax', this.ox + 'px');
       root.setProperty('--aw', C.W * this.scale + 'px');
