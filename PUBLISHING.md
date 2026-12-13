@@ -16,7 +16,8 @@ One codebase, four packages. The standalone site stays ad-free; portal builds di
 | `npm run build:crazygames:basic` | `dist/past-self-crazygames-basic.zip`: CrazyGames SDK, ads off. |
 | `npm run build:crazygames:full` | `dist/past-self-crazygames-full.zip`: CrazyGames SDK, ads on. |
 | `npm run build:poki` | `dist/past-self-poki.zip`: Poki SDK, ads on, leaderboard off. |
-| `npm run assets` | Regenerates covers, Poki screenshots and preview videos into `dist/submission/` (needs `ffmpeg`). |
+| `npm run assets` | Regenerates covers, Poki screenshots and preview videos into `dist/submission/` (needs `ffmpeg`, about 5 minutes; the video step prints one line per cut). |
+| `npm run assets:compare` | Builds `dist/submission/compare/` (thumbnail sheet, video frames, `index.html` with both videos side by side) from `dist/submission/original/` and the current assets. |
 | `npm run release` | `npm test`, then build every package and run the browser suites on all three engines. |
 
 Each command rewrites only its own zip. Builds are byte-for-byte reproducible (fixed timestamps, sorted entries), and the build refuses to write a package that has dev files, absolute paths, missing references, PWA files on a portal, ads in the web or Basic build, or secret keys.
@@ -92,6 +93,25 @@ All of these flags work only on localhost. `src/dev.js` (the mocks) is never pac
 
 Portal: https://developer.crazygames.com · Docs: https://docs.crazygames.com/requirements/intro/
 
+### Promotional assets
+
+Everything is rendered from the real simulation, so nothing in the covers or videos is staged by hand.
+
+- **Covers** (`tools/press.js`, driven by `tools/assets/covers.js`): a single frame from bot run seed 247592081 at step 2670, pinned in `covers.js`. It shows the player diving between three of its past selves toward a fresh gem, with nothing touching. Sprites are drawn 1.35× larger than in game and the camera is zoomed in, so the action reads at 100 to 200 px wide. The player, gem and nearby ghosts stay out of the top-left corner (badges) and the bottom 12 to 14% (hover labels). Run `SCENE=search node tools/assets/covers.js` to search for a new scene.
+- **Videos** (`tools/assets/video.js`): four hard cuts from one real-time bot run (seed 9984). There is no fast-forward between frames: each cut starts by fast-forwarding the simulation, then records at 60 fps.
+
+  | Video time | Run time | What happens |
+  | --- | --- | --- |
+  | 0 to 0.5s | | The static cover |
+  | 0.5 to 4s | 0 to 3.5s | The first gem; PAST YOU #1 steps out of the rift and replays the path |
+  | 4 to 9s | 16 to 21s | ×7 to ×10 chains, 6 to 9 ghosts |
+  | 9 to 16s | 27 to 34s | ×10 CHAIN +100, two rewind pickups (ERASED), a CLOSE! graze, 10 to 11 ghosts |
+  | 16 to 19.1s | 46.7 to 49.8s | 13 ghosts, then the crash |
+
+  Override the cuts with `SEED=... CUTS='[[from,secs],...]'`.
+- **Landscape framing:** the arena is portrait, so a straight landscape capture uses about a third of the frame. The landscape video instead records a tall viewport and takes a 16:9 window that pans vertically with the player, keeping the gem and, in the first cut, the spawn rift in view. The full arena width (both walls) is always visible and the arena fills about two thirds of the frame, about 2× the original size. Nothing is stretched. The cost: at any moment about 45% of the arena's height is off screen. The real HUD is moved down with the window. The portrait video is a straight capture.
+- **Originals for A/B tests:** `dist/submission/original/` holds the first set of covers and videos. `dist/` is not in git; to rebuild them, check out commit `d053c23` in a worktree and run `npm run assets` there. `npm run assets:compare` turns both sets into `dist/submission/compare/`.
+
 ### Basic Launch (now)
 
 1. Create a developer account and click "Submit a game".
@@ -99,7 +119,7 @@ Portal: https://developer.crazygames.com · Docs: https://docs.crazygames.com/re
 3. Orientation: both (the arena is portrait and letterboxes in landscape). Mobile: yes.
 4. Progress save: **"Yes, using the Data Module from the CrazyGames SDK"**, for this build and for Full Launch later. Without it the SDK throws `dataModuleDisabled`, and the game falls back to local storage on that device only. Signed-in players would then lose cross-device saves, and a later switch could not move a signed-in player's local save into their account.
 5. Covers: `dist/submission/crazygames/cover-landscape-1920x1080.png`, `cover-portrait-800x1200.png`, `cover-square-800x800.png`.
-6. Videos: `dist/submission/crazygames/preview-landscape-1920x1080.mp4` and `preview-portrait-1080x1620.mp4`. Each is a 0.5s cover frame plus 17.8s of real-time gameplay: 18.3s, 60 fps, H.264, no audio, about 5 MB.
+6. Videos: `dist/submission/crazygames/preview-landscape-1920x1080.mp4` and `preview-portrait-1080x1620.mp4`. 19.1s, 60 fps, H.264, no audio, 5 to 7 MB. See "Promotional assets" above for what they show.
 7. Description, controls, tags: `publish/metadata.md`.
 8. Preview tool (crazygames.com/preview), Basic checks:
    1. First visit (private window, logged out): it lands straight in the arena, and one tap or arrow key starts the run.

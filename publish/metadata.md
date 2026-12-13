@@ -10,24 +10,20 @@ Every gem you grab summons your past self. Don't touch it.
 
 ## Short description (one or two lines)
 
-An arcade game where the enemy is you. Every gem you grab summons a ghost that replays your exact moves, so the better you play, the more crowded it gets.
+Every gem you collect summons a ghost that replays your past moves. The better you play, the harder it gets. How long can you survive yourself?
 
 ## Full description
 
-Past Self is a one-thumb arcade game where the enemy is you.
+Your worst enemy is you.
 
-Every gem opens a rift, and a ghost of you steps out to replay your entire run, move for move. Play well and the arena fills up with your greatest hits. Play badly and it fills up anyway.
+Steer your comet and grab gems. Every gem you collect summons a ghost of you that replays your run from the very start, move for move. Touch one of your past selves and it's over. The longer you last, the more crowded the arena gets, so every turn you make now is a trap you'll have to dodge later.
 
-Grab gems in the first half of their timer to chain a multiplier up to ×10. Brush past your old selves for near-miss points, but touch one and the run is over. A purple rewind gem erases the past self closest to you; a green phase gem lets you fly through them for a few seconds.
+- **Daily challenge:** a new level every day, the same for everyone, with a global leaderboard.
+- **Beat your best:** your best score is always on the line, and in the daily challenge your best run races beside you.
+- **Unlock your look:** earn coins to collect trail and ghost colours, plus limited seasonal skins.
+- **Haunt a Friend:** share a run and your friend has to survive inside it, dodging your ghost as well as their own.
 
-Runs last seconds to minutes, and a new one is one tap away.
-
-- **Daily challenge:** the same level for everyone, every day, on a global leaderboard.
-- **Race your best:** today's best run flies beside you as a harmless outline, with a live ahead or behind count.
-- **Your nemesis:** the game remembers which Past You keeps getting you. Outlast it for bonus coins.
-- **Eras:** every second you survive moves you from Fossil to Time Lord, reskinning the arena and shifting the music.
-- **Skins:** trail and ghost colours, plus limited seasonal drops.
-- **Replays:** watch any run back, share it, or play inside a friend's run and try to outlive them.
+Runs take seconds, and the next one is a single tap away.
 
 ## Controls
 
