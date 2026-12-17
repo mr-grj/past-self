@@ -1,7 +1,6 @@
 (function (root) {
   'use strict';
   const PS = typeof module !== 'undefined' && module.exports ? require('./sim.js') : root.PS;
-  const VERSION = 1;
   const MAX_STEPS = 120 * 60 * 30;
   const MAX_CODE = 60000;
   const HAUNT_STEPS = 120 * 60 * 15;
@@ -49,7 +48,9 @@
 
   function encode(meta, rec) {
     const w = new Writer();
-    w.u8(VERSION);
+    const rules = meta.rules || (meta.daily ? PS.rulesFor(dayFromNumber(meta.dailyNumber)) : PS.RULES);
+    if (rules !== 1 && rules !== 2) throw new Error('unknown rules');
+    w.u8(rules);
     w.u8((meta.daily ? 1 : 0) | (meta.haunt && !meta.daily ? 2 : 0));
     w.u32(meta.seed >>> 0);
     w.varint(meta.daily ? meta.dailyNumber : 0);
@@ -62,9 +63,10 @@
   function decode(str) {
     if (typeof str !== 'string' || str.length > MAX_CODE || !/^[A-Za-z0-9_-]+$/.test(str)) throw new Error('bad replay');
     const r = new Reader(b64urlDecode(str));
-    if (r.u8() !== VERSION) throw new Error('unknown replay version');
+    const rules = r.u8();
+    if (rules !== 1 && rules !== 2) throw new Error('unknown replay version');
     const flags = r.u8();
-    const rep = { daily: !!(flags & 1), haunt: !(flags & 1) && !!(flags & 2), seed: r.u32(), dailyNumber: r.varint() };
+    const rep = { rules, daily: !!(flags & 1), haunt: !(flags & 1) && !!(flags & 2), seed: r.u32(), dailyNumber: r.varint() };
     rep.skin = r.str(); rep.ghost = r.str(); rep.name = r.str();
     rep.score = r.varint();
     const inputs = [];
@@ -85,7 +87,7 @@
 
   class Player {
     constructor(rep, track) {
-      this.rep = rep; this.sim = new PS.Sim(rep.seed);
+      this.rep = rep; this.sim = new PS.Sim(rep.seed, rep.rules);
       if (track) this.sim.haunt = track;
       this.ri = 0; this.left = rep.runs.length ? rep.runs[0][1] : 0;
     }
@@ -112,15 +114,22 @@
     const s = p.sim;
     return { ok: !s.alive && s.score === rep.score, score: s.score, gems: s.gems, time: s.time, sim: s };
   }
+  function dailyMismatch(rep) {
+    if (!rep.daily) return '';
+    if (rep.seed !== PS.dailySeed(rep.day)) return 'seed';
+    return rep.rules === PS.rulesFor(rep.day) ? '' : 'rules';
+  }
   function verify(rep, track) {
-    if (rep.daily && rep.seed !== PS.dailySeed(rep.day)) return { ok: false, reason: 'seed' };
+    const bad = dailyMismatch(rep);
+    if (bad) return { ok: false, reason: bad };
     if (rep.haunt !== !!track) return { ok: false, reason: 'haunt' };
     const p = new Player(rep, track);
     advance(rep, p, Infinity);
     return result(rep, p);
   }
   async function verifyAsync(rep, pause) {
-    if (rep.daily && rep.seed !== PS.dailySeed(rep.day)) return { ok: false, reason: 'seed' };
+    const bad = dailyMismatch(rep);
+    if (bad) return { ok: false, reason: bad };
     if (rep.haunt) return { ok: false, reason: 'haunt' };
     const p = new Player(rep);
     while (!advance(rep, p, 2000)) await pause();

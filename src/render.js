@@ -1,8 +1,11 @@
 (function () {
   'use strict';
-  const { C } = window.PS;
+  const { C, ITEMS } = window.PS;
   const GHOST = '#ff3d6e';
-  const GEM_COL = { gem: '#ffe45c', rewind: '#c77dff', phase: '#5cffb0' };
+  const colours = (kind) => Object.fromEntries(ITEMS.filter((i) => i.kind === kind).map((i) => [i.id, i.color]));
+  const GEM_COL = colours('grab');
+  const TRAP_COL = colours('avoid');
+  const ICE = GEM_COL.stasis, RUSH = TRAP_COL.haste;
   const FRIEND = '#b48cff';
   const ERA_BG = ['#120d26', 'rgba(140,120,255,0.07)', 'rgba(150,130,255,0.35)'];
 
@@ -11,7 +14,7 @@
     scale: 1, ox: 0, oy: 0,
     particles: [], floaters: [], rings: [],
     shake: 0, flash: 0, flashCol: '#fff', bg: null, glow: {},
-    t: 0, eraBg: ERA_BG, eraId: 'fossil', labels: new Map(),
+    t: 0, eraBg: ERA_BG, eraId: 'fossil', labels: new Map(), callout: null,
 
     setEra(era) {
       if (!era || era.id === this.eraId) return;
@@ -144,6 +147,7 @@
       if (n > 600) ps.splice(0, n - 600);
       compact(this.floaters, (f) => { f.y -= 40 * dt; f.life -= dt; return f.life > 0; });
       compact(this.rings, (r) => { r.life -= dt; return r.life > 0; });
+      if (this.callout && (this.callout.life -= dt) <= 0) this.callout = null;
       this.shake *= Math.pow(0.0015, dt);
       this.flash *= Math.pow(0.002, dt);
     },
@@ -176,8 +180,12 @@
     drawWorld(sim, skin, opts) {
       const ctx = this.ctx, hx = sim.hx, hy = sim.hy, t = this.t, GHOST = this.ghostCol;
 
-      const lastGhost = sim.ghosts.length ? sim.ghosts[sim.ghosts.length - 1].spawn : -1e9;
+      const lastGhost = sim.ghosts.length ? sim.lastGhostAt : -1e9;
       const pulse = Math.max(0, 1 - (sim.step - lastGhost) / 60);
+      const frozen = sim.frozen, hasted = sim.hasted;
+      const thaw = frozen && sim.stasisUntil - sim.step < 75 && Math.floor(t * 12) % 2 === 0;
+      const ice = frozen && !thaw;
+      const gcol = ice ? ICE : GHOST, glowCol = ice ? ICE : hasted ? RUSH : GHOST;
       ctx.save();
       ctx.translate(sim.ox, sim.oy); ctx.rotate(t * 0.8);
       ctx.strokeStyle = hexA(GHOST, 0.35 + pulse * 0.6); ctx.lineWidth = 2 + pulse * 3;
@@ -188,9 +196,9 @@
 
       ctx.lineWidth = 2; ctx.lineCap = 'round';
       for (const g of sim.ghosts) {
-        const k = sim.step - g.spawn;
+        const k = sim.gIdx(g);
         const end = Math.min(k + 70, sim.step);
-        ctx.strokeStyle = hexA(GHOST, 0.16);
+        ctx.strokeStyle = hasted ? hexA(RUSH, 0.34) : hexA(gcol, 0.16);
         ctx.setLineDash([3, 7]);
         ctx.beginPath(); ctx.moveTo(hx[k], hy[k]);
         for (let j = k + 5; j <= end; j += 5) ctx.lineTo(hx[j], hy[j]);
@@ -200,26 +208,39 @@
 
       ctx.globalCompositeOperation = 'lighter';
       for (const g of sim.ghosts) {
-        const k = sim.step - g.spawn;
+        const k = sim.gIdx(g);
         const age = k;
         const live = age >= C.GRACE;
         const alpha = live ? 1 : 0.25 + 0.25 * Math.sin(age * 0.4);
         const start = Math.max(0, k - C.TAIL);
-        ctx.strokeStyle = hexA(GHOST, 0.55 * alpha);
+        ctx.strokeStyle = hexA(gcol, 0.55 * alpha);
         ctx.lineWidth = C.GR * 2; ctx.lineJoin = 'round';
         ctx.beginPath(); ctx.moveTo(hx[start], hy[start]);
         for (let j = start + 2; j <= k; j += 2) ctx.lineTo(hx[j], hy[j]);
         ctx.lineTo(hx[k], hy[k]);
         ctx.stroke();
-        this.drawGlow(GHOST, hx[k], hy[k], 26 * alpha + 4);
+        this.drawGlow(glowCol, hx[k], hy[k], 26 * alpha + 4);
         ctx.fillStyle = hexA('#ffffff', 0.85 * alpha);
         ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR, 0, Math.PI * 2); ctx.fill();
         if (g.near) { ctx.strokeStyle = hexA('#ffffff', 0.5); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR + 6, 0, Math.PI * 2); ctx.stroke(); }
       }
       ctx.globalCompositeOperation = 'source-over';
+      if (ice && sim.ghosts.length) {
+        const r = C.GR + 6, sx = r * 0.5, sy = r * 0.866;
+        ctx.strokeStyle = hexA(ICE, 0.8); ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (const g of sim.ghosts) {
+          const k = sim.gIdx(g), x = hx[k], y = hy[k];
+          ctx.moveTo(x - r, y); ctx.lineTo(x + r, y);
+          ctx.moveTo(x - sx, y - sy); ctx.lineTo(x + sx, y + sy);
+          ctx.moveTo(x + sx, y - sy); ctx.lineTo(x - sx, y + sy);
+        }
+        ctx.stroke();
+      }
 
       if (opts.friend) this.drawFriend(sim, opts.friend);
       if (opts.best) this.drawBest(sim, opts.best);
+      if (sim.trap && sim.alive) this.drawTrap(sim, sim.trap);
 
       const gem = sim.gem;
       if (gem && sim.alive) {
@@ -234,7 +255,13 @@
         ctx.fillStyle = col;
         ctx.beginPath(); ctx.moveTo(0, -C.GEM_R * 0.9); ctx.lineTo(C.GEM_R * 0.65, 0); ctx.lineTo(0, C.GEM_R * 0.9); ctx.lineTo(-C.GEM_R * 0.65, 0); ctx.closePath(); ctx.fill();
         ctx.restore();
-        if (gem.type !== 'gem') {
+        if (gem.type === 'stasis') {
+          ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+          for (let i = 0; i < 3; i++) {
+            const a = (i * Math.PI) / 3 + Math.PI / 2, cx = Math.cos(a) * 5.5, cy = Math.sin(a) * 5.5;
+            ctx.beginPath(); ctx.moveTo(gem.x - cx, gem.y + bob - cy); ctx.lineTo(gem.x + cx, gem.y + bob + cy); ctx.stroke();
+          }
+        } else if (gem.type !== 'gem') {
           ctx.fillStyle = '#0b0818'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(gem.type === 'rewind' ? '⟲' : '◌', gem.x, gem.y + bob + 1);
         }
@@ -271,9 +298,89 @@
           ctx.beginPath(); ctx.arc(sim.x, sim.y, C.PR, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
           if (phasing) { ctx.strokeStyle = hexA('#5cffb0', 0.6); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sim.x, sim.y, C.PR + 8 + Math.sin(t * 12) * 2, 0, Math.PI * 2); ctx.stroke(); }
+          this.drawTimers(sim, phasing);
         }
         ctx.globalCompositeOperation = 'source-over';
       }
+      if (this.callout && sim.alive) this.drawCallout(sim, this.callout);
+    },
+
+    drawTimers(sim, phasing) {
+      const ctx = this.ctx;
+      let ring = 0;
+      const arc = (col, f) => {
+        const r = C.PR + 15 + ring * 5;
+        ring++;
+        ctx.strokeStyle = hexA(col, 0.22); ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(sim.x, sim.y, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = col;
+        ctx.beginPath(); ctx.arc(sim.x, sim.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, Math.min(1, f))); ctx.stroke();
+      };
+      ctx.lineCap = 'round';
+      if (phasing && sim.phaseLen) arc('#5cffb0', (sim.phaseUntil - sim.step) / sim.phaseLen);
+      if (sim.frozen) arc(ICE, (sim.stasisUntil - sim.step) / (C.STASIS_TIME * C.HZ));
+      if (sim.hasted) arc(RUSH, (sim.hasteUntil - sim.step) / (C.HASTE_TIME * C.HZ));
+    },
+
+    drawTrap(sim, tp) {
+      const ctx = this.ctx, t = this.t, col = TRAP_COL[tp.type];
+      const age = (sim.step - tp.born) / C.HZ, left = (tp.born + tp.life - sim.step) / C.HZ;
+      const grow = 0.4 + 0.6 * easeOut(Math.min(1, age / 0.3));
+      ctx.globalAlpha = left < 1.2 ? 0.35 + 0.65 * Math.abs(Math.cos(t * 9)) : 1;
+      ctx.save(); ctx.translate(tp.x, tp.y);
+      ctx.rotate(t * 0.6);
+      ctx.strokeStyle = hexA(col, tp.near ? 0.55 : 0.16); ctx.lineWidth = 1.5;
+      ctx.setLineDash([2, 7]);
+      ctx.beginPath(); ctx.arc(0, 0, C.SKIM_D, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      ctx.globalCompositeOperation = 'lighter';
+      this.drawGlow(col, tp.x, tp.y, 36 * grow);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.translate(tp.x, tp.y); ctx.rotate(-t * 1.3);
+      const ro = C.TRAP_R * 1.2 * grow, ri = C.TRAP_R * 0.55 * grow;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8, r = i % 2 ? ri : ro;
+        if (i) ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.moveTo(r, 0);
+      }
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      if (tp.type === 'haste') {
+        for (const dx of [-2.5, 2]) { ctx.moveTo(tp.x + dx - 2, tp.y - 3.5); ctx.lineTo(tp.x + dx + 1.5, tp.y); ctx.lineTo(tp.x + dx - 2, tp.y + 3.5); }
+      } else {
+        ctx.arc(tp.x - 2, tp.y, 2.6, 0, Math.PI * 2); ctx.moveTo(tp.x + 4.6, tp.y); ctx.arc(tp.x + 2, tp.y, 2.6, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    },
+
+    drawCallout(sim, c) {
+      const at = c.at;
+      if (at !== sim.trap && at !== sim.gem) { this.callout = null; return; }
+      const a = Math.min(1, c.life / 0.35, (c.max - c.life) / 0.2);
+      const x = Math.max(72, Math.min(C.W - 72, at.x));
+      if (c.below === undefined) {
+        const other = c.trap ? sim.gem : sim.trap;
+        const room = (y) => {
+          if (y < 20 || y > C.H - 36) return -1;
+          let m = Math.hypot(sim.x - x, sim.y - y - 8);
+          if (other) m = Math.min(m, Math.hypot(other.x - x, other.y - y - 8));
+          return m;
+        };
+        c.below = room(at.y + 42) > room(at.y - 52);
+      }
+      const y1 = c.below ? at.y + 42 : at.y - 52, y2 = y1 + 16;
+      this.ctx.globalAlpha = Math.max(0, a);
+      this.drawLabel(c.name, c.color, 900, 14, x, y1);
+      this.drawLabel(c.text, '#f2efff', 700, 12, x, y2);
+      this.ctx.globalAlpha = 1;
+    },
+    showCallout(item, at, trap) {
+      this.callout = { at, trap, name: item.name, text: item.text, color: item.color, life: 2.6, max: 2.6 };
     },
 
     drawFriend(sim, f) {
@@ -365,5 +472,5 @@
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
   }
 
-  window.PS = Object.assign(window.PS || {}, { Render: R, GHOST, GEM_COL, FRIEND });
+  window.PS = Object.assign(window.PS || {}, { Render: R, GHOST, GEM_COL, TRAP_COL, FRIEND });
 })();

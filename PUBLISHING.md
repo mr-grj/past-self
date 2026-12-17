@@ -189,6 +189,7 @@ The leaderboard is off in the Poki build because Poki blocks external requests. 
 - Per-IP rate limits: 30 submits and 600 replay downloads per minute.
 - `my_rank`.
 - An hourly `private.prune()` that deletes leaderboard rows older than 7 days, rate-limit rows older than an hour, and quota rows older than yesterday.
+- Rules by day: replays now carry a rules number (1 is the original game, 2 adds stasis, haste, echo and skims). A daily run must use the rules of its day: rules 1 before 2026-12-18, rules 2 from then on (`private.rules_for`). The same date is `RULES2_DAY` in `src/sim.js`, and `npm test` fails if the two differ. Deploy the client and apply this schema on or before that day. If the release slips, move the date in both places first. After the cutover, the server refuses daily runs from cached old clients, so every board is played under one set of rules.
 
 Old clients keep working: every existing function keeps its signature, and `my_daily` stays. The new client falls back to `my_daily` until `my_rank` exists, so the order of deploys does not matter.
 

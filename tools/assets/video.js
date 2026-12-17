@@ -28,7 +28,7 @@ function tap() {
 async function segment(ctx, from, secs, spec, write) {
   const p = await ctx.newPage();
   const ff = Math.max(0, from - 1);
-  await p.goto(`http://127.0.0.1:${PORT}/?bot=1&seed=${SEED}${ff ? `&ff=${ff}` : ''}`);
+  await p.goto(`http://127.0.0.1:${PORT}/?bot=1&rules=1&seed=${SEED}${ff ? `&ff=${ff}` : ''}`);
   for (let i = 0; i < 200 && !(await p.evaluate(() => !!window.__advance && !document.getElementById('hud').classList.contains('hidden'))); i++) await p.waitForTimeout(20);
   if (from > 0) for (let i = 0; i < 60; i++) await p.evaluate(() => window.__advance(1000 / 60));
   const frames = Math.round(secs * FPS);

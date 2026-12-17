@@ -141,7 +141,7 @@ begin
   if p_replay is null or p_replay !~ '^[A-Za-z0-9_-]+$' or length(p_replay) % 4 = 1 then raise exception 'bad replay'; end if;
   b := decode(rpad(translate(p_replay, '-_', '+/'), (length(p_replay) + 3) / 4 * 4, '='), 'base64');
   n := length(b);
-  if n < 6 or get_byte(b, 0) <> 1 then raise exception 'bad replay'; end if;
+  if n < 6 or get_byte(b, 0) not in (1, 2) then raise exception 'bad replay'; end if;
   daily := (get_byte(b, 1) & 1) = 1;
   seed := get_byte(b, 2)::bigint | (get_byte(b, 3)::bigint << 8) | (get_byte(b, 4)::bigint << 16) | (get_byte(b, 5)::bigint << 24);
   i := 6;
@@ -171,6 +171,16 @@ begin
   end loop;
 end $$;
 
+create or replace function private.replay_rules(p_replay text) returns int
+language sql immutable set search_path = '' as $$
+  select get_byte(decode(translate(substr(p_replay, 1, 4), '-_', '+/'), 'base64'), 0)
+$$;
+
+create or replace function private.rules_for(p_day date) returns int
+language sql immutable set search_path = '' as $$
+  select case when p_day >= date '2026-12-18' then 2 else 1 end
+$$;
+
 create or replace function private.check_replay(p_day date, p_score int, p_gems int, p_replay text) returns real
 language plpgsql immutable set search_path = '' as $$
 declare
@@ -180,7 +190,8 @@ begin
   if p_replay is null or char_length(p_replay) > 60000 then raise exception 'replay too long'; end if;
   select * into info from private.replay_info(p_replay);
   if not info.daily or info.seed <> private.daily_seed(p_day)
-     or info.daily_number <> (p_day - date '2026-12-01') + 1 or info.score <> p_score then
+     or info.daily_number <> (p_day - date '2026-12-01') + 1 or info.score <> p_score
+     or private.replay_rules(p_replay) <> private.rules_for(p_day) then
     raise exception 'replay mismatch';
   end if;
   t := round(info.steps / 120.0, 1);

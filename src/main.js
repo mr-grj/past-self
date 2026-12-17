@@ -1,7 +1,8 @@
 (function () {
   'use strict';
   const PS = window.PS;
-  const { Sim, C, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, Sfx, Platform, LB, Render, GHOST, GEM_COL, FRIEND, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE } = PS;
+  const { Sim, C, RULES, rulesFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, ITEMS, Sfx, Platform, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE } = PS;
+  const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
   const cfg = window.PS_CONFIG || {};
   const $ = (id) => document.getElementById(id);
   const COIN = '<i class="coin"></i>';
@@ -40,6 +41,7 @@
     ghostCol: GHOST, skin: SKINS[0],
     hud: {},
     bot: flag('bot') === '1',
+    force: flag('force'),
   };
 
   const attractState = () => ['menu', 'shop', 'board', 'settings'].includes(G.state);
@@ -68,7 +70,7 @@
     G.skin = skin; G.ghostCol = ghostColor;
     document.documentElement.style.setProperty('--ghost', ghostColor);
   }
-  function resetFx() { Render.particles = []; Render.floaters = []; Render.rings = []; Render.shake = 0; Render.flash = 0; }
+  function resetFx() { Render.particles = []; Render.floaters = []; Render.rings = []; Render.shake = 0; Render.flash = 0; Render.callout = null; }
 
   function renderMenu() {
     const d = Save.data;
@@ -340,10 +342,59 @@
   }
 
   const SIDE_W = 300;
+  const STAR = Array.from({ length: 16 }, (_, i) => { const a = (i * Math.PI) / 8, r = i % 2 ? 3.4 : 7.4; return `${(8 + Math.cos(a) * r).toFixed(2)},${(8 + Math.sin(a) * r).toFixed(2)}`; }).join(' ');
+  function itemIcon(it, known) {
+    const paint = known ? `fill="${it.color}"` : 'fill="none" stroke="currentColor" stroke-width="1.3"';
+    const shape = it.kind === 'avoid' ? `<polygon points="${STAR}" ${paint}/>` : `<path d="M8 1.6 12.6 8 8 14.4 3.4 8z" ${paint}/>`;
+    return `<svg viewBox="0 0 16 16" aria-hidden="true">${shape}</svg>`;
+  }
+  const Guide = {
+    key: '', lists: [], bars: {},
+    known(it) { return !it.fresh || !!Save.data.seen[it.id]; },
+    render() {
+      const html = ITEMS.map((it) => {
+        const known = this.known(it);
+        const from = it.kind === 'avoid' ? C.TRAP_GEMS : C.STASIS_GEMS;
+        return `<li class="gi ${it.kind}${known ? '' : ' unknown'}" data-id="${it.id}" style="--c:${it.color}">${itemIcon(it, known)}` +
+          `<span class="gi-t"><b>${known ? it.name : '???'}</b><small>${known ? it.text : `Shows up after ${from} gems`}</small></span><i class="gi-bar"><i></i></i></li>`;
+      }).join('');
+      this.lists = [$('guide-list'), $('pause-guide-list')];
+      this.lists.forEach((ul) => { ul.innerHTML = html; });
+      this.bars = {};
+      this.key = '';
+    },
+    learn(id) {
+      const d = Save.data;
+      if (d.seen[id]) return false;
+      d.seen[id] = true; Save.save();
+      this.render();
+      this.lists.forEach((ul) => { const li = ul.querySelector(`[data-id="${id}"]`); if (li) li.classList.add('new'); });
+      return true;
+    },
+    tick(sim) {
+      const live = !!(sim && sim.alive);
+      const on = live ? [sim.gem && sim.gem.type !== 'gem' ? sim.gem.type : '', sim.trap ? sim.trap.type : ''] : [];
+      const act = live ? { phase: sim.phasing && sim.phaseLen ? (sim.phaseUntil - sim.step) / sim.phaseLen : 0, stasis: sim.frozen ? (sim.stasisUntil - sim.step) / (C.STASIS_TIME * C.HZ) : 0, haste: sim.hasted ? (sim.hasteUntil - sim.step) / (C.HASTE_TIME * C.HZ) : 0 } : {};
+      const key = on.join() + '|' + Object.keys(act).filter((k) => act[k] > 0).join();
+      if (key !== this.key) {
+        this.key = key;
+        for (const ul of this.lists) for (const li of ul.children) {
+          li.classList.toggle('on', on.includes(li.dataset.id));
+          li.classList.toggle('act', act[li.dataset.id] > 0);
+        }
+      }
+      for (const id in act) {
+        if (!(act[id] > 0)) continue;
+        const bar = this.bars[id] || (this.bars[id] = $('guide-list').querySelector(`[data-id="${id}"] .gi-bar i`));
+        if (bar) bar.style.transform = `scaleX(${act[id].toFixed(3)})`;
+      }
+    },
+  };
   const Side = {
     rows: null, mine: null, err: false, busy: false, timer: 0, key: '', liveRank: 0, flashUntil: 0, lastDraw: 0,
-    get wide() { return LB.enabled && window.innerWidth >= 980 && window.innerHeight >= 560; },
-    get visible() { return this.wide && !['shop', 'board', 'settings', 'boot'].includes(G.state); },
+    get wide() { return window.innerWidth >= 980 && window.innerHeight >= 560; },
+    get railed() { return this.wide && !['shop', 'board', 'settings', 'boot'].includes(G.state); },
+    get visible() { return LB.enabled && this.railed; },
     get live() { return G.daily && G.sim && ['ready', 'play', 'dying', 'continue', 'pause'].includes(G.state); },
     layout() {
       const wide = this.wide;
@@ -352,7 +403,11 @@
       Render.resize();
       this.sync();
     },
-    sync() { $('side').classList.toggle('hidden', !this.visible); if (this.visible) this.render(true); },
+    sync() {
+      $('rail').classList.toggle('hidden', !this.railed);
+      $('side').classList.toggle('hidden', !this.visible);
+      if (this.visible) this.render(true);
+    },
     start() {
       this.layout();
       this.refresh();
@@ -511,9 +566,19 @@
     if (s.step >= G.scoreLog.length) { const n = new Int32Array(G.scoreLog.length * 2); n.set(G.scoreLog); G.scoreLog = n; }
     G.scoreLog[s.step] = s.score;
   }
+  function forceItem(sim) {
+    const f = G.force;
+    if (!sim.alive || sim.gems < 1) return;
+    if (GEM_COL[f] && sim.gem && sim.gem.type === 'gem' && sim.gem.born === sim.step && sim.gems % 2) {
+      sim.gem.type = f;
+      for (const e of sim.events) if (e.type === 'gemSpawn') e.gemType = f;
+    }
+    if (TRAP_COL[f] && !sim.trap && sim.gem) sim.spawnTrap(f);
+  }
   function stepRun(t, silent) {
     G.rec.push(t);
     G.sim.update(t);
+    if (G.force) forceItem(G.sim);
     logScore();
     handleEvents(G.sim, silent);
   }
@@ -523,7 +588,7 @@
     G.daily = !haunt && !!daily;
     G.runDay = dayKey();
     const seed = haunt ? haunt.rep.seed : flag('seed') ? +flag('seed') >>> 0 : G.daily ? dailySeed(G.runDay) : (Math.random() * 2 ** 32) >>> 0;
-    G.sim = new Sim(seed);
+    G.sim = new Sim(seed, flag('rules') === '1' ? 1 : G.daily ? rulesFor(G.runDay) : RULES);
     if (haunt) G.sim.haunt = haunt.track;
     G.rec = new Replay.Recorder();
     if (!G.scoreLog) G.scoreLog = new Int32Array(1 << 15);
@@ -642,7 +707,7 @@
   function encodeRun(name) {
     const s = G.sim;
     return Replay.encode({
-      daily: G.daily, haunt: !!G.haunt, seed: s.seed, dailyNumber: dailyNumber(G.runDay),
+      rules: s.rules, daily: G.daily, haunt: !!G.haunt, seed: s.seed, dailyNumber: dailyNumber(G.runDay),
       skin: G.skin.id, ghost: Save.data.ghostSkin, name: name || Save.data.name || '', score: s.score,
     }, G.rec);
   }
@@ -688,7 +753,7 @@
     G.replayCode = encodeRun();
     G.run = {
       score: s.score, gems: s.gems, grazes: s.grazes, time: s.time,
-      bestChain: s.bestChain, ghosts: s.maxGhosts, rewinds: s.rewinds, replay: G.replayCode,
+      bestChain: s.bestChain, ghosts: s.maxGhosts, rewinds: s.rewinds, skims: s.skims, freezes: s.freezes, replay: G.replayCode,
       killers: G.killers.slice(), nemesisN: G.nem ? G.nem.n : 0, nemesisSpawnSec: G.nemSpawn >= 0 ? G.nemSpawn / C.HZ : -1,
     };
     const res = Save.applyRun(G.run, G.daily, G.runDay, { haunt: !!G.haunt });
@@ -985,10 +1050,11 @@
           Render.ring(e.x, e.y, GH, 6, nem ? 130 : 90, 0.7, 4);
           Render.burst(e.x, e.y, GH, 14, 160, 0.6, 4);
           if (!silent) {
-            if (nem) Render.float(e.x, e.y - 40, `YOUR NEMESIS #${e.n}`, GH, 17, 1.6);
-            else Render.float(e.x, e.y - 40, e.cause === 'expire' ? `TOO SLOW! #${e.n}` : `PAST YOU #${e.n}`, GH, 15, 1.1);
+            const echoPair = e.cause === 'echo' && !e.back;
+            if (nem) Render.float(e.x, e.y - 40 - (e.back ? 22 : 0), `YOUR NEMESIS #${e.n}`, GH, 17, 1.6);
+            else if (e.cause !== 'echo' || echoPair) Render.float(e.x, e.y - 40, e.cause === 'expire' ? `TOO SLOW! #${e.n}` : echoPair ? `ECHO #${e.n} + #${e.n + 1}` : `PAST YOU #${e.n}`, GH, 15, 1.1);
           }
-          if (sfx) { if (nem) sfx.nemesis(); else if (e.cause === 'expire') sfx.expire(); else sfx.ghost(); }
+          if (sfx) { if (nem) sfx.nemesis(); else if (e.cause === 'expire') sfx.expire(); else if (e.cause !== 'echo') sfx.ghost(); }
           break;
         }
         case 'hauntEnd': {
@@ -1016,7 +1082,7 @@
           break;
         case 'phase':
           Render.flashScreen('#5cffb0', 0.15);
-          Render.float(e.x, e.y - 30, 'PHASE', '#5cffb0', 18, 1);
+          Render.float(e.x, e.y + 44, 'PHASE', '#5cffb0', 18, 1);
           if (sfx) sfx.phase();
           break;
         case 'bounce':
@@ -1041,8 +1107,48 @@
         case 'gemSpawn':
           Render.ring(e.x, e.y, GEM_COL[e.gemType], 40, 12, 0.35, 2);
           break;
+        case 'stasis': {
+          Render.flashScreen(GEM_COL.stasis, 0.16);
+          Render.float(e.x, e.y + 44, 'STASIS', GEM_COL.stasis, 18, 1);
+          for (const g of sim.ghosts) { const k = sim.gIdx(g); Render.ring(sim.hx[k], sim.hy[k], GEM_COL.stasis, 4, 26, 0.5, 2); }
+          if (sfx) { sfx.stasis(); if (!watching) vibrate(12); }
+          break;
+        }
+        case 'trapSpawn':
+          Render.ring(e.x, e.y, TRAP_COL[e.trapType], 46, 14, 0.4, 2);
+          if (sfx) sfx.trapSpawn();
+          break;
+        case 'trap': {
+          const col = TRAP_COL[e.trapType];
+          Render.burst(e.x, e.y, col, 26, 280, 0.7, 5);
+          Render.ring(e.x, e.y, col, 8, 80, 0.5, 4);
+          Render.float(e.x, e.y - 30, e.trapType === 'haste' ? 'HASTE' : 'ECHO ×2', col, 19, 1.1);
+          if (!silent) { Render.kick(9); Render.flashScreen(col, 0.18); }
+          if (sfx) { if (e.trapType === 'haste') sfx.haste(); else sfx.echo(); if (!watching) vibrate(30); }
+          break;
+        }
+        case 'skim': {
+          const col = TRAP_COL[e.trapType];
+          Render.float(e.x, e.y - 30, `SKIMMED +${e.pts}`, col, 16, 0.9);
+          Render.burst(e.x, e.y, col, 10, 160, 0.4, 3);
+          Render.kick(3);
+          if (sfx) { sfx.skim(); if (!watching) vibrate(6); }
+          break;
+        }
+        case 'trapGone':
+          Render.burst(e.x, e.y, TRAP_COL[e.trapType], 8, 90, 0.5, 3);
+          break;
       }
     }
+  }
+
+  function meet(sim) {
+    if (!sim.alive) return;
+    const seen = Save.data.seen, g = sim.gem && sim.gem.type, t = sim.trap && sim.trap.type;
+    const id = g && ITEM[g].fresh && !seen[g] ? g : t && !seen[t] ? t : '';
+    if (!id) return;
+    Guide.learn(id);
+    Render.showCallout(ITEM[id], id === t ? sim.trap : sim.gem, id === t);
   }
 
   const SETTINGS = [
@@ -1351,7 +1457,8 @@
     o.friend = attract ? null : G.watch ? G.watch.haunt : G.haunt;
     if (o.friend && !o.friend.label) o.friend.label = (o.friend.name || 'FRIEND').toUpperCase();
     Render.draw(attract ? G.demo : G.sim, attract ? SKINS[0] : G.skin, o);
-    if (G.sim && !attract) updateHud();
+    if (G.sim && !attract) { updateHud(); if (st === 'play' || st === 'watch') meet(G.sim); }
+    if (Side.railed) Guide.tick(attract ? G.demo : G.sim);
     if (Side.live) Side.render(false);
     requestAnimationFrame(frame);
   }
@@ -1407,6 +1514,7 @@
     Sfx.setForced(Platform.forcedMute);
     applySettings();
     applyEra();
+    Guide.render();
     bindInput();
     bindButtons();
     const link = hashLink() || platformLink();

@@ -731,7 +731,7 @@ test('haunt: you outlive them, then replay it', async (cfg) => {
   await p.click('#btn-wb-haunt');
   await vis(p, '#over', 15000);
   check((await txt(p, '#over-title')) === 'YOU OUTLIVED ALEX', 'title: ' + (await txt(p, '#over-title')));
-  check(/Alex lasted 12\.4s/.test(await txt(p, '#over-sub')), 'sub: ' + (await txt(p, '#over-sub')));
+  check((await txt(p, '#over-sub')).startsWith(`Alex lasted ${FX.friendShort.time.toFixed(1)}s.`), 'sub: ' + (await txt(p, '#over-sub')));
   await sleep(900);
   await noOverflow(p);
   await shot(p, 'haunt-over-outlived');
@@ -811,6 +811,80 @@ test('changing the link while on the menu opens the replay', async (cfg) => {
   await vis(p, '#watchbar');
   return p;
 });
+
+test('field guide: beside the board on wide screens, in pause on phones', async (cfg) => {
+  const p = await open(cfg, base, '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  const rows = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi')].map((li) => [li.dataset.id, li.querySelector('b').textContent, li.classList.contains('unknown')]));
+  check(rows.length === 6, 'six items');
+  check(rows.slice(0, 3).every((r) => !r[2]) && rows.slice(3).every((r) => r[1] === '???' && r[2]), 'new items start undiscovered: ' + JSON.stringify(rows));
+  if (cfg === 'desktop') {
+    await vis(p, '#rail #guide');
+    const box = await p.evaluate(() => { const g = document.getElementById('guide').getBoundingClientRect(), s = document.getElementById('side').getBoundingClientRect(); return { gap: s.top - g.bottom, left: g.left === s.left, w: g.width }; });
+    check(box.left && box.gap >= 8 && box.gap <= 16, 'guide sits above the board: ' + JSON.stringify(box));
+  } else check(!(await p.locator('#rail').isVisible()), 'no rail on phones');
+  await p.click('#btn-play');
+  await vis(p, '#hint');
+  await startInput(p);
+  await p.click('#btn-pause');
+  await vis(p, '#pause');
+  check((await p.locator('#pause .pause-guide').isVisible()) === (cfg === 'phone'), 'pause shows the guide only when there is no rail');
+  check((await p.locator('#pause-guide-list .gi').count()) === 6, 'pause guide lists all items');
+  await noOverflow(p);
+  await shot(p, 'pause-guide');
+  return p;
+});
+
+for (const [force, name, trap] of [['stasis', 'STASIS', false], ['haste', 'HASTE', true], ['echo', 'ECHO', true]]) {
+  test(`${force}: first meeting explains it, guide learns it, effect shows`, async (cfg) => {
+    const p = await open(cfg, Object.assign({}, base, { seen: {} }), `?bot=1&seed=77&ff=2&force=${force}&mocklb=12&lat=20`);
+    await tapDraw(p);
+    await until(p, () => !!window.__sim, null, 4000);
+    await until(p, (f) => JSON.parse(localStorage.getItem('pastself.v1')).seen[f] === true, force, 15000);
+    const row = await p.evaluate((f) => { const li = document.querySelector(`#guide-list [data-id="${f}"]`); return [li.querySelector('b').textContent, li.classList.contains('unknown')]; }, force);
+    check(row[0] === name && !row[1], 'guide row discovered: ' + row);
+    check(await p.evaluate(() => !!PS.Render.callout), 'callout on the field');
+    await shot(p, `${force}-callout`);
+    if (trap) await p.evaluate(() => { const s = window.__sim; if (s.trap) { s.trap.x = s.x + Math.cos(s.angle) * 30; s.trap.y = s.y + Math.sin(s.angle) * 30; } });
+    const active = force === 'stasis' ? () => window.__sim.frozen : force === 'haste' ? () => window.__sim.hasted : () => window.__sim.trapHits > 0;
+    await until(p, active, null, 15000);
+    if (cfg === 'desktop' && force !== 'echo') {
+      await until(p, (f) => document.querySelector(`#guide-list [data-id="${f}"]`).classList.contains('act'), force, 2000);
+      await sleep(400);
+      const w = await p.evaluate((f) => { const i = document.querySelector(`#guide-list [data-id="${f}"] .gi-bar i`); return +getComputedStyle(i).transform.split(',')[0].replace('matrix(', ''); }, force);
+      check(w > 0 && w < 1, 'countdown bar running: ' + w);
+    }
+    if (force === 'echo') check(await p.evaluate(() => window.__sim.ghosts.some((g) => window.__sim.gIdx(g) < 120)), 'echo ghosts on the field');
+    await shot(p, `${force}-active`);
+    return p;
+  }, { timeout: 60000 });
+}
+
+test('a run with new items replays and verifies', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { seen: { stasis: true, haste: true, echo: true } }), '?bot=1&seed=24&ff=400&go=over&mocklb=12&lat=20');
+  await vis(p, '#over');
+  await p.click('#btn-watch');
+  await vis(p, '#watchbar');
+  await tapDraw(p);
+  await until(p, () => window.__sim && window.__sim.rules === 2, null, 4000);
+  await p.click('#btn-speed'); await p.click('#btn-speed');
+  await vis(p, '#watchend', 40000);
+  check(/verified/.test(await txt(p, '#we-sub')), 'rules 2 replay verified: ' + (await txt(p, '#we-sub')));
+  check(await p.evaluate(() => window.__sim.freezes >= 1 && window.__sim.skims >= 1), 'the replay included a stasis and a skim');
+  return p;
+}, { timeout: 60000 });
+
+test('replay links from before the new items still play and verify', async (cfg) => {
+  const p = await open(cfg, base, '?mocklb=12&lat=20#w=' + FX.rules1.code);
+  await vis(p, '#watchbar');
+  await tapDraw(p);
+  await until(p, () => window.__sim && window.__sim.rules === 1, null, 4000);
+  await p.click('#btn-speed'); await p.click('#btn-speed');
+  await vis(p, '#watchend', 40000);
+  check((await txt(p, '#we-score')).replace(/\D/g, '') === String(FX.rules1.score), 'old score reproduced');
+  check(/verified/.test(await txt(p, '#we-sub')), 'old replay verified');
+  return p;
+}, { timeout: 60000 });
 
 (async () => {
   await serve(REPO, PORT);

@@ -2,11 +2,14 @@
   'use strict';
   const EXPECTED = '687f5ce4';
   const EXPECTED_HAUNT = 'b77de193';
+  const EXPECTED_R2 = 'a982d991';
+  const EXPECTED_HAUNT_R2 = 'bc70d5a6';
 
   function fingerprint(PS, Replay, opts) {
     const { Sim, mulberry32, dailySeed, dailyNumber } = PS;
     const runs = (opts && opts.runs) || 300;
     const maxSec = (opts && opts.maxSec) || 90;
+    const rules = (opts && opts.rules) || 1;
     let h = 0x811c9dc5;
     const f64 = new Float64Array(1), b8 = new Uint8Array(f64.buffer);
     const byte = (v) => { h = Math.imul(h ^ (v & 255), 16777619); };
@@ -29,13 +32,13 @@
         if (e.removed) for (const p of e.removed) { num(p.x); num(p.y); }
       }
     };
-    const day = '2026-12-12';
+    const day = rules > 1 ? '2026-12-20' : '2026-12-12';
     for (let i = 0; i < runs; i++) {
       const daily = i % 5 === 0;
       const seed = daily ? dailySeed(day) : (Math.imul(i + 1, 2654435761) >>> 0);
       const rnd = mulberry32(i * 7919 + 13);
       const mode = i % 3;
-      const s = new Sim(seed), rec = new Replay.Recorder();
+      const s = new Sim(seed, rules), rec = new Replay.Recorder();
       let hold = 0, ht = 0;
       while (s.time < maxSec) {
         if (!s.alive) { if (s.revived || !s.revive()) break; events(s); state(s); }
@@ -56,8 +59,13 @@
       for (let k = 0; k < hist.length; k++) byte(hist[k]);
       const hist2 = new Uint8Array(s.hy.buffer, 0, (s.step + 1) * 4);
       for (let k = 0; k < hist2.length; k++) byte(hist2[k]);
-      const code = Replay.encode({ daily, seed: s.seed, dailyNumber: daily ? dailyNumber(day) : 0, skin: 'comet', ghost: 'crimson', name: 'Run' + i, score: s.score }, rec);
+      const code = Replay.encode({ rules, daily, seed: s.seed, dailyNumber: daily ? dailyNumber(day) : 0, skin: 'comet', ghost: 'crimson', name: 'Run' + i, score: s.score }, rec);
       str(code);
+      if (rules > 1) {
+        u32(s.skims); u32(s.freezes); u32(s.trapHits); u32(s.stasisUntil); u32(s.hasteUntil);
+        for (const g of s.ghosts) u32(g.off >>> 0);
+        if (s.trap) { num(s.trap.x); num(s.trap.y); u32(s.trap.born); str(s.trap.type); }
+      }
       const v = Replay.verify(Replay.decode(code));
       byte(v.ok ? 1 : 0); num(v.score); u32(v.gems); num(v.time);
     }
@@ -67,18 +75,19 @@
   function hauntFingerprint(PS, Replay, opts) {
     const { Sim } = PS;
     const runs = (opts && opts.runs) || 40;
+    const rules = (opts && opts.rules) || 1;
     let h = 0x811c9dc5;
     const f64 = new Float64Array(1), b8 = new Uint8Array(f64.buffer);
     const byte = (v) => { h = Math.imul(h ^ (v & 255), 16777619); };
     const num = (v) => { f64[0] = v; for (let i = 0; i < 8; i++) byte(b8[i]); };
     for (let i = 0; i < runs; i++) {
       const seed = Math.imul(i + 77, 2246822519) >>> 0;
-      const f = new Sim(seed), frec = new Replay.Recorder();
+      const f = new Sim(seed, rules), frec = new Replay.Recorder();
       while (f.alive && f.time < 60) { const t = f.botTurn(); frec.push(t); f.update(t); f.drainEvents(); }
-      const fcode = Replay.encode({ daily: false, seed, dailyNumber: 0, skin: '', ghost: '', name: 'F', score: f.score }, frec);
+      const fcode = Replay.encode({ rules, daily: false, seed, dailyNumber: 0, skin: '', ghost: '', name: 'F', score: f.score }, frec);
       const track = Replay.trackSync(Replay.decode(fcode));
       if (!track) { byte(255); continue; }
-      const s = new Sim(seed), rec = new Replay.Recorder();
+      const s = new Sim(seed, rules), rec = new Replay.Recorder();
       s.haunt = track;
       let revived = false;
       while (s.time < 90) {
@@ -88,14 +97,19 @@
         for (const e of s.drainEvents()) { byte(e.type.length); num(e.step); if (typeof e.x === 'number') { num(e.x); num(e.y); } if (e.haunt) byte(7); }
       }
       num(s.x); num(s.y); num(s.score); num(s.step); byte(s.alive ? 1 : 0); byte(s.hauntNear ? 1 : 0);
-      const code = Replay.encode({ daily: false, haunt: true, seed, dailyNumber: 0, skin: '', ghost: '', name: 'M', score: s.score }, rec);
+      const code = Replay.encode({ rules, daily: false, haunt: true, seed, dailyNumber: 0, skin: '', ghost: '', name: 'M', score: s.score }, rec);
       const v = Replay.verify(Replay.decode(code), track);
       byte(v.ok ? 1 : 0); num(v.score);
     }
     return (h >>> 0).toString(16).padStart(8, '0');
   }
 
-  const api = { fingerprint, hauntFingerprint, EXPECTED, EXPECTED_HAUNT };
+  function all(PS, Replay) {
+    return [fingerprint(PS, Replay), hauntFingerprint(PS, Replay), fingerprint(PS, Replay, { rules: 2 }), hauntFingerprint(PS, Replay, { rules: 2 })].join('/');
+  }
+  const EXPECTED_ALL = [EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2].join('/');
+
+  const api = { fingerprint, hauntFingerprint, all, EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2, EXPECTED_ALL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PSFingerprint = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -18,6 +18,11 @@ const run = (o) => Object.assign({ score: 100, gems: 5, grazes: 0, time: 30, bes
   const hf = F.hauntFingerprint(PS, Replay);
   assert.strictEqual(hf, F.EXPECTED_HAUNT, `haunt fingerprint ${hf} must equal ${F.EXPECTED_HAUNT}`);
   console.log(`fingerprint ok (${fp}, haunt ${hf})`);
+  const f2 = F.fingerprint(PS, Replay, { rules: 2 });
+  assert.strictEqual(f2, F.EXPECTED_R2, `rules 2 fingerprint ${f2} must equal ${F.EXPECTED_R2}`);
+  const h2 = F.hauntFingerprint(PS, Replay, { rules: 2 });
+  assert.strictEqual(h2, F.EXPECTED_HAUNT_R2, `rules 2 haunt fingerprint ${h2} must equal ${F.EXPECTED_HAUNT_R2}`);
+  console.log(`rules 2 fingerprint ok (${f2}, haunt ${h2})`);
 }
 
 {
@@ -241,6 +246,27 @@ const pause = () => Promise.resolve();
     for (let i = 0; i < 3000 && s1.alive; i++) { const t = s1.botTurn(); s1.update(t); s2.update(t); }
     assert.deepStrictEqual([s1.score, s1.step, s1.alive, s1.x, s1.y], [s2.score, s2.step, s2.alive, s2.x, s2.y], 'a finished friend run changes nothing');
     console.log('haunt end is inert ok');
+  }
+
+  {
+    const d = fresh({ seen: { stasis: true, haste: 'yes', echo: true, junk: true, race: true } });
+    assert(d.seen.stasis === true && d.seen.echo === true && !d.seen.haste && !('junk' in d.seen) && d.seen.race, 'seen flags sanitized');
+    const skimT = St.MISSIONS.findIndex((m) => m.stat === 'skims'), freezeT = St.MISSIONS.findIndex((m) => m.stat === 'freezes');
+    assert(skimT > 8 && freezeT > 8, 'new missions are appended so stored indexes keep their meaning');
+    d.missions = [{ t: skimT, target: 2, progress: 0, reward: 40 }, { t: freezeT, target: 3, progress: 1, reward: 40 }, { t: 7, target: 99, progress: 0, reward: 40 }];
+    let res = Save.applyRun(run({ skims: 1, freezes: 1 }), false, '');
+    assert(!res.completed.length && Save.data.missions[0].progress === 1 && Save.data.missions[1].progress === 2, 'skims are per run, freezes add up');
+    res = Save.applyRun(run({ skims: 2, freezes: 1 }), false, '');
+    assert.strictEqual(res.completed.length, 2, 'both new missions complete');
+    assert(Save.applyRun(run({}), false, '') && Save.data.missions.every((m) => m.progress >= 0), 'old run objects without the new stats still work');
+    assert.strictEqual(St.MISSIONS[skimT].text(1), 'Skim past a trap without touching it');
+    assert.strictEqual(St.MISSIONS[skimT].text(3), 'Skim past 3 traps in one run');
+    const ids = St.ITEMS.map((i) => i.id).join();
+    assert.strictEqual(ids, 'gem,rewind,phase,stasis,haste,echo');
+    assert(St.ITEMS.every((i) => /^#[0-9a-f]{6}$/.test(i.color) && i.text.length <= 28 && !/\u2014/.test(i.text)), 'item copy is short and has no em dashes');
+    const sql = require('fs').readFileSync(require('path').join(__dirname, '../supabase/schema.sql'), 'utf8');
+    assert(sql.includes(`when p_day >= date '${PS.RULES2_DAY}' then 2`), 'server and client switch rules on the same day');
+    console.log('items, seen flags and new missions ok');
   }
 
   console.log('FEATURE TESTS PASSED');

@@ -21,7 +21,7 @@ const SEED = 1641;
     await ctx.addInitScript(steppedClock);
     const p = await ctx.newPage();
     const ff = Math.floor(s.t) - 2;
-    await p.goto(`http://127.0.0.1:${PORT}/?bot=1&seed=${SEED}&ff=${ff}`);
+    await p.goto(`http://127.0.0.1:${PORT}/?bot=1&rules=1&seed=${SEED}&ff=${ff}`);
     for (let i = 0; i < 200 && !(await p.evaluate(() => !!window.__advance && !document.getElementById('hud').classList.contains('hidden'))); i++) await p.waitForTimeout(20);
     for (let i = 0; i < Math.round((s.t - ff) * 60); i++) await p.evaluate(() => window.__advance(1000 / 60));
     await p.screenshot({ path: path.join(OUT, s.name) });

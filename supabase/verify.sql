@@ -22,5 +22,6 @@ union all select 'anon can call every RPC', (has_function_privilege('anon', 'pub
 union all select 'anon cannot call private helpers', has_function_privilege('anon', 'private.prune()', 'execute')::text, 'false'
 union all select 'rows older than 7 days', (select count(*) from public.daily_scores where day < (now() at time zone 'utc')::date - 7)::text, '0 after the first prune'
 union all select 'rate-limit rows older than 1 hour', (select count(*) from private.rate where bucket < now() - interval '1 hour')::text, '0 after the first prune'
+union all select 'replays use the rules of their day', (private.rules_for(date '2026-12-17') = 1 and private.rules_for(date '2026-12-18') = 2 and private.replay_rules('AgEAAAAA') = 2 and private.replay_rules('AQEAAAAA') = 1)::text, 'true'
 union all select 'prune schedule', pg_temp.cron_job(), '17 * * * *'
 union all select 'last scheduled prune', pg_temp.cron_last(), 'succeeded at <time>';

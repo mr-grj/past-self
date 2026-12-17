@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { Sim, C, dailySeed, dailyNumber, dayKey } = require('../src/sim.js');
+const { Sim, C, RULES, RULES2_DAY, rulesFor, dailySeed, dailyNumber, dayKey } = require('../src/sim.js');
 const Replay = require('../src/replay.js');
 
 function play(seed, maxSec = 240, rec) {
@@ -40,7 +40,7 @@ console.log('ghost replay ok');
 
 {
   const rec = new Replay.Recorder();
-  const s = new Sim(dailySeed('2026-12-12'));
+  const s = new Sim(dailySeed('2026-12-12'), rulesFor('2026-12-12'));
   let revived = false;
   while (s.time < 600) {
     if (!s.alive) { if (revived || !s.revive()) break; revived = true; }
@@ -78,7 +78,7 @@ console.log('ghost replay ok');
 const d = new Sim(3);
 for (let i = 0; i < 5; i++) d.update(0);
 d.gem = null;
-d.ghosts = [{ spawn: d.step - C.GRACE - 1, near: false }];
+d.ghosts = [{ spawn: d.step - C.GRACE - 1, off: 0, near: false }];
 const idx = d.gIdx(d.ghosts[0]);
 d.hx[idx + 1] = d.x; d.hy[idx + 1] = d.y - 3;
 d.update(0);
@@ -112,7 +112,9 @@ console.log('collision/revive ok');
           assert.strictEqual(e.pts, 10 * Math.min(1 + chain, C.MAX_MULT), 'gem points follow the multiplier');
           sum += e.pts; if (e.gemType === 'gem') ghosts++;
         } else if (e.type === 'graze') sum += e.pts;
+        else if (e.type === 'skim') sum += e.pts;
         else if (e.type === 'expire') { ghosts++; chain = 0; }
+        else if (e.type === 'ghost' && e.cause === 'echo') ghosts++;
         else if (e.type === 'rewind') ghosts--;
       }
       assert.strictEqual(s.score, sum, 'score equals awarded points');
@@ -122,6 +124,8 @@ console.log('collision/revive ok');
   }
   console.log('scoring invariants ok');
 }
+
+require('./rules2.test.js');
 
 assert.strictEqual(dailyNumber('2026-12-01'), 1);
 assert.strictEqual(Replay.dayFromNumber(12), '2026-12-12');

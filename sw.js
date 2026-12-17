@@ -1,5 +1,5 @@
 const PREFIX = 'pastself-';
-const VERSION = PREFIX + 'v9';
+const VERSION = PREFIX + 'v10';
 const FILES = ['./', 'index.html', 'style.css', 'icon.svg', 'icon-512.png', 'manifest.webmanifest',
   'src/config.js', 'src/sim.js', 'src/replay.js', 'src/storage.js', 'src/platform.js', 'src/leaderboard.js', 'src/audio.js', 'src/render.js', 'src/main.js'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));

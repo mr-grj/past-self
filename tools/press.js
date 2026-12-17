@@ -28,7 +28,7 @@
     const near = [];
     let live = 0, clear = 1e9;
     for (const gh of s.ghosts) {
-      const k = s.step - gh.spawn;
+      const k = s.gIdx(gh);
       if (k < C.GRACE) continue;
       live++;
       let d = 1e9;
@@ -72,7 +72,7 @@
     if (q.get('seed') && q.get('step')) return { seed: +q.get('seed'), step: +q.get('step') };
     const found = [];
     for (let i = 1; i <= 1200; i++) {
-      const seed = (i * 2654435761) >>> 0, s = new Sim(seed);
+      const seed = (i * 2654435761) >>> 0, s = new Sim(seed, 1);
       let pending = [], best = null;
       while (s.alive && s.time < 90) {
         s.update(s.botTurn());
@@ -94,7 +94,7 @@
     return found[+(q.get('rank') || 0)];
   }
   function simAt(m) {
-    const s = new Sim(m.seed);
+    const s = new Sim(m.seed, 1);
     while (s.alive && s.step < m.step) { s.update(s.botTurn()); s.events.length = 0; }
     return s;
   }
@@ -138,7 +138,7 @@
     g.setTransform(view.s, 0, 0, view.s, view.tx, view.ty);
     const hx = s.hx, hy = s.hy;
     const ghosts = s.ghosts.map((gh) => {
-      const k = s.step - gh.spawn, d = Math.hypot(hx[k] - s.x, hy[k] - s.y);
+      const k = s.gIdx(gh), d = Math.hypot(hx[k] - s.x, hy[k] - s.y);
       let td = 1e9;
       for (let t = 0; t <= C.TAIL; t += C.TAIL_STRIDE) if (k - t >= 0) td = Math.min(td, Math.hypot(hx[k - t] - s.x, hy[k - t] - s.y));
       const p = [view.tx + hx[k] * view.s, view.ty + hy[k] * view.s];

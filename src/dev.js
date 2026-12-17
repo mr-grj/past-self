@@ -15,9 +15,9 @@
   const nameKey = (n) => String(n).toLowerCase().replace(/[ .-]/g, '_');
   const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33) ^ s.charCodeAt(i); return (h >>> 0).toString(16); };
   function mockRun(day, i) {
-    const { Sim, mulberry32, dailySeed, dailyNumber, Replay } = window.PS;
+    const { Sim, mulberry32, dailySeed, dailyNumber, rulesFor, Replay } = window.PS;
     const rnd = mulberry32(i * 7919 + 13), skill = Math.pow(rnd(), 2) * 0.3;
-    const s = new Sim(dailySeed(day)), rec = new Replay.Recorder();
+    const s = new Sim(dailySeed(day), rulesFor(day)), rec = new Replay.Recorder();
     let wild = 0, wt = 0;
     while (s.alive && s.time < 240) {
       if (s.step % 12 === 0 && rnd() < skill) { wild = 12 + Math.floor(rnd() * 30); wt = Math.floor(rnd() * 3) - 1; }

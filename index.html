@@ -54,14 +54,21 @@
 
   <div id="stick" aria-hidden="true"><i></i></div>
 
-  <aside id="side" class="side hidden" aria-label="Daily challenge leaderboard">
-    <div class="side-head">
-      <span class="side-title">DAILY <span id="side-num"></span></span>
-      <span class="live-pill"><i></i>LIVE</span>
-    </div>
-    <div id="side-body" class="side-body"></div>
-    <div id="side-foot" class="side-foot"></div>
-  </aside>
+  <div id="rail" class="rail hidden">
+    <section id="guide" class="guide" aria-label="Field guide">
+      <div class="guide-head"><span class="side-title">FIELD GUIDE</span><span class="guide-key">◆ grab · ✸ avoid</span></div>
+      <ul id="guide-list" class="guide-list"></ul>
+      <p class="guide-foot">Skim close past a ✸ for bonus points</p>
+    </section>
+    <aside id="side" class="side hidden" aria-label="Daily challenge leaderboard">
+      <div class="side-head">
+        <span class="side-title">DAILY <span id="side-num"></span></span>
+        <span class="live-pill"><i></i>LIVE</span>
+      </div>
+      <div id="side-body" class="side-body"></div>
+      <div id="side-foot" class="side-foot"></div>
+    </aside>
+  </div>
 
   <div id="hint" class="hidden">
     <div class="hint-sides"><span>◀ HOLD</span><span>HOLD ▶</span></div>
@@ -235,6 +242,10 @@
   <section id="pause" class="screen hidden">
     <div class="panel center">
       <h2>PAUSED</h2>
+      <section class="guide pause-guide" aria-label="Field guide">
+        <div class="guide-head"><span class="side-title">FIELD GUIDE</span><span class="guide-key">◆ grab · ✸ avoid</span></div>
+        <ul id="pause-guide-list" class="guide-list"></ul>
+      </section>
       <button id="btn-resume" class="btn big">RESUME</button>
       <button id="btn-pause-settings" class="btn small">SETTINGS</button>
       <button id="btn-pause-menu" class="btn small ghost">QUIT TO MENU</button>

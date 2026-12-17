@@ -41,6 +41,17 @@
     { kind: 'total', stat: 'gems',      base: 40,  step: 40,  text: (n) => `Grab ${n} gems total` },
     { kind: 'total', stat: 'games',     base: 5,   step: 5,   text: (n) => `Play ${n} runs` },
     { kind: 'total', stat: 'rewinds',   base: 2,   step: 2,   text: (n) => `Collect ${n} ⟲ rewind gems total` },
+    { kind: 'run',   stat: 'skims',     base: 1,   step: 1,   text: (n) => (n === 1 ? 'Skim past a trap without touching it' : `Skim past ${n} traps in one run`) },
+    { kind: 'total', stat: 'freezes',   base: 2,   step: 2,   text: (n) => `Freeze your past ${n}× with stasis` },
+  ];
+
+  const ITEMS = [
+    { id: 'gem',    kind: 'grab',  name: 'GEM',    color: '#ffe45c', text: 'Points, plus a past you' },
+    { id: 'rewind', kind: 'grab',  name: 'REWIND', color: '#c77dff', text: 'Erases the nearest ghost' },
+    { id: 'phase',  kind: 'grab',  name: 'PHASE',  color: '#5cffb0', text: 'Pass through ghosts, 3.5s' },
+    { id: 'stasis', kind: 'grab',  name: 'STASIS', color: '#7aa2ff', text: 'Freezes your past for 3s', fresh: true },
+    { id: 'haste',  kind: 'avoid', name: 'HASTE',  color: '#ff8a3d', text: 'Your past rushes you, 3s', fresh: true },
+    { id: 'echo',   kind: 'avoid', name: 'ECHO',   color: '#ff5cd6', text: 'Two extra past yous', fresh: true },
   ];
 
   const ERAS = [
@@ -141,7 +152,7 @@
     if (isObj(raw.streak)) d.streak = { last: text(raw.streak.last, 10), count: int(raw.streak.count, 1e5) };
     d.deaths = cleanDeaths(raw.deaths);
     if (isObj(raw.form)) d.form = { normal: cleanForm(raw.form.normal), daily: cleanForm(raw.form.daily) };
-    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis', 'lb']) if (raw.seen[k] === true) d.seen[k] = true;
+    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis', 'lb', 'stasis', 'haste', 'echo']) if (raw.seen[k] === true) d.seen[k] = true;
     if (raw.v === 2) {
       d.lifeSec = int(raw.lifeSec, 1e9);
       d.era = Math.min(int(raw.era), ERAS.length - 1);
@@ -260,7 +271,7 @@
       const coins = Math.floor(run.score / 8) + run.gems + nemesisBonus;
       d.coins += coins;
       const completed = [], doneT = [];
-      const totals = { gems: run.gems, games: 1, rewinds: run.rewinds };
+      const totals = { gems: run.gems, games: 1, rewinds: run.rewinds, freezes: run.freezes || 0 };
       d.missions = d.missions.map((m) => {
         const tpl = MISSIONS[m.t];
         if (tpl.kind === 'run') m.progress = Math.max(m.progress, run[tpl.stat] || 0);
@@ -304,7 +315,7 @@
     return out;
   }
 
-  const api = { Save, KEY, NAME_RE, SKINS, GHOSTS, MISSIONS, ERAS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt };
+  const api = { Save, KEY, NAME_RE, SKINS, GHOSTS, MISSIONS, ITEMS, ERAS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -23,7 +23,18 @@
     REVIVE_CLEAR: 230,
     REVIVE_GEMS: 3,
     MAX_MULT: 10,
+    STASIS_GEMS: 5,
+    STASIS_TIME: 3,
+    HASTE_TIME: 3,
+    HASTE_GAP: 90,
+    ECHO_GAP: 60,
+    TRAP_GEMS: 6,
+    TRAP_R: 13,
+    TRAP_LIFE: 6,
+    SKIM_D: 38,
   };
+  const RULES = 2;
+  const RULES2_DAY = '2026-12-18';
 
   const PI = 3.141592653589793;
   function taylorSin(x) {
@@ -61,11 +72,19 @@
     return Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(2026, 11, 1)) / 86400000) + 1;
   }
 
+  function rulesFor(day) { return (typeof day === 'string' ? day : dayKey(day)) >= RULES2_DAY ? 2 : 1; }
+
   const d2 = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; };
+  function segD2(px, py, ax, ay, bx, by) {
+    const vx = bx - ax, vy = by - ay, len = vx * vx + vy * vy;
+    const u = len ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len)) : 0;
+    return d2(px, py, ax + u * vx, ay + u * vy);
+  }
 
   class Sim {
-    constructor(seed) {
+    constructor(seed, rules) {
       this.seed = seed >>> 0;
+      this.rules = rules === 1 ? 1 : RULES;
       this.rng = mulberry32(this.seed);
       this.step = 0;
       this.x = C.W / 2; this.y = C.H / 2 + 120; this.h = H_UP;
@@ -78,9 +97,11 @@
       this.gem = null;
       this.score = 0; this.gems = 0; this.chain = 0; this.bestChain = 0;
       this.grazes = 0; this.rewinds = 0; this.expired = 0; this.maxGhosts = 0;
-      this.phaseUntil = 0;
+      this.phaseUntil = 0; this.phaseLen = 0;
+      this.stasisUntil = 0; this.hasteUntil = 0;
+      this.trap = null; this.skims = 0; this.freezes = 0; this.trapHits = 0;
       this.alive = true; this.revived = false;
-      this.spawned = 0;
+      this.spawned = 0; this.lastGhostAt = -1e9;
       this.haunt = null; this.hauntNear = false;
       this.events = [];
       this.spawnGem();
@@ -90,6 +111,8 @@
     get mult() { return Math.min(1 + this.chain, C.MAX_MULT); }
     get speed() { return C.SPEED * (1 + Math.min(this.gems, C.SPEED_CAP_GEMS) * C.SPEED_GAIN); }
     get phasing() { return this.step < this.phaseUntil; }
+    get frozen() { return this.step < this.stasisUntil; }
+    get hasted() { return this.step < this.hasteUntil && !this.frozen; }
     get angle() { return (2 * Math.PI * this.h) / N_DIR; }
     fuseSteps() { return Math.round(Math.max(C.FUSE_MIN, C.FUSE_START - this.gems * 0.08) * C.HZ); }
 
@@ -103,15 +126,19 @@
       this.hx = nx; this.hy = ny; this.cap = n;
     }
 
-    gIdx(g) { return this.step - g.spawn; }
+    gIdx(g) { return this.step - g.spawn - g.off; }
 
     spawnGem() {
       let type = 'gem';
+      const r = this.rng();
       if (this.gems >= 4 && this.ghosts.length >= 3) {
-        const r = this.rng();
-        if (r < 0.13) type = 'rewind';
-        else if (r < 0.21) type = 'phase';
-      } else this.rng();
+        if (this.rules === 1) {
+          if (r < 0.13) type = 'rewind';
+          else if (r < 0.21) type = 'phase';
+        } else if (r < 0.11) type = 'rewind';
+        else if (r < 0.18) type = 'phase';
+        else if (r < 0.26 && this.gems >= C.STASIS_GEMS) type = 'stasis';
+      }
       let best = null, bestScore = -Infinity;
       for (let i = 0; i < 24; i++) {
         const gx = 45 + this.rng() * (C.W - 90);
@@ -125,17 +152,53 @@
         }
         const hz = this.haunt;
         if (hz && this.step <= hz.end && d2(gx, gy, hz.hx[this.step], hz.hy[this.step]) < 70 * 70) s -= 150;
+        if (this.trap && d2(gx, gy, this.trap.x, this.trap.y) < 90 * 90) s -= 300;
         if (s > bestScore) { bestScore = s; best = [gx, gy]; }
       }
       this.gem = { x: best[0], y: best[1], born: this.step, fuse: this.fuseSteps(), type };
       this.emit('gemSpawn', { x: best[0], y: best[1], gemType: type });
+      if (this.rules > 1) this.rollTrap();
     }
 
-    spawnGhost(cause) {
+    rollTrap() {
+      const r = this.rng();
+      if (this.trap || this.gems < C.TRAP_GEMS) return;
+      if (r < Math.min(0.35, 0.22 + (this.gems - C.TRAP_GEMS) * 0.005)) this.spawnTrap(this.rng() < 0.5 ? 'haste' : 'echo');
+    }
+
+    spawnTrap(type) {
+      const gem = this.gem;
+      let best = null, bestScore = -Infinity;
+      for (let i = 0; i < 16; i++) {
+        const tx = 45 + this.rng() * (C.W - 90);
+        const ty = 70 + this.rng() * (C.H - 120);
+        if (d2(tx, ty, this.x, this.y) < 140 * 140 || d2(tx, ty, gem.x, gem.y) < 70 * 70) continue;
+        let s = -Math.abs(Math.sqrt(segD2(tx, ty, this.x, this.y, gem.x, gem.y)) - 34);
+        if (d2(tx, ty, this.ox, this.oy) < 90 * 90) s -= 200;
+        for (const g of this.ghosts) {
+          const k = this.gIdx(g);
+          if (d2(tx, ty, this.hx[k], this.hy[k]) < 60 * 60) s -= 100;
+        }
+        if (s > bestScore) { bestScore = s; best = [tx, ty]; }
+      }
+      if (!best) return;
+      this.trap = { x: best[0], y: best[1], born: this.step, life: Math.round(C.TRAP_LIFE * C.HZ), type, near: false };
+      this.emit('trapSpawn', { x: best[0], y: best[1], trapType: type });
+    }
+
+    spawnGhost(cause, back) {
       this.spawned++;
-      this.ghosts.push({ spawn: this.step, near: false, n: this.spawned });
+      this.ghosts.push({ spawn: this.step - (back || 0), off: 0, near: false, n: this.spawned });
+      this.lastGhostAt = this.step;
       if (this.ghosts.length > this.maxGhosts) this.maxGhosts = this.ghosts.length;
-      this.emit('ghost', { x: this.ox, y: this.oy, cause, count: this.ghosts.length, n: this.spawned });
+      this.emit('ghost', { x: this.ox, y: this.oy, cause, count: this.ghosts.length, n: this.spawned, back: back || 0 });
+    }
+
+    shiftTime() {
+      if (this.step < this.stasisUntil) { for (const g of this.ghosts) g.off++; }
+      else if (this.step < this.hasteUntil && (this.step & 1)) {
+        for (const g of this.ghosts) if (g.spawn + g.off > C.HASTE_GAP) g.off--;
+      }
     }
 
     update(turn) {
@@ -159,9 +222,10 @@
       const hit2 = (C.PR + C.GR) * (C.PR + C.GR);
       const graze2 = C.GRAZE_D * C.GRAZE_D;
       const phasing = this.phasing;
+      if (this.rules > 1) this.shiftTime();
       for (const g of this.ghosts) {
-        if (this.step - g.spawn < C.GRACE) continue;
         const k = this.gIdx(g);
+        if (k < C.GRACE) continue;
         let minD2 = Infinity;
         for (let t = 0; t <= C.TAIL; t += C.TAIL_STRIDE) {
           const j = k - t; if (j < 0) break;
@@ -180,6 +244,7 @@
         }
       }
       if (this.haunt && this.step <= this.haunt.end && this.hauntStep(hit2, graze2, phasing)) return;
+      if (this.trap) this.trapStep(phasing);
 
       const gem = this.gem;
       if (gem) {
@@ -197,8 +262,14 @@
             this.rewinds++;
             this.removeNearestGhost();
           } else if (gem.type === 'phase') {
-            this.phaseUntil = this.step + Math.round(C.PHASE_TIME * C.HZ);
+            this.phaseLen = Math.round(C.PHASE_TIME * C.HZ);
+            this.phaseUntil = this.step + this.phaseLen;
             this.emit('phase', { x: this.x, y: this.y });
+          } else if (gem.type === 'stasis') {
+            this.freezes++;
+            this.stasisUntil = this.step + Math.round(C.STASIS_TIME * C.HZ);
+            this.hasteUntil = 0;
+            this.emit('stasis', { x: this.x, y: this.y, count: this.ghosts.length });
           } else {
             this.spawnGhost('gem');
           }
@@ -209,6 +280,38 @@
           this.emit('expire', { x: gem.x, y: gem.y });
           this.spawnGhost('expire');
           this.spawnGem();
+        }
+      }
+    }
+
+    trapStep(phasing) {
+      const tp = this.trap;
+      if (this.step - tp.born >= tp.life) {
+        this.trap = null;
+        this.emit('trapGone', { x: tp.x, y: tp.y, trapType: tp.type });
+        return;
+      }
+      const dd = d2(tp.x, tp.y, this.x, this.y), rr = C.PR + C.TRAP_R;
+      if (dd < rr * rr && !phasing) {
+        this.trap = null;
+        this.trapHits++;
+        this.emit('trap', { x: tp.x, y: tp.y, trapType: tp.type });
+        if (tp.type === 'haste') {
+          this.hasteUntil = this.step + Math.round(C.HASTE_TIME * C.HZ);
+          this.emit('haste', { x: this.x, y: this.y });
+        } else {
+          this.spawnGhost('echo');
+          this.spawnGhost('echo', C.ECHO_GAP);
+        }
+      } else if (dd < C.SKIM_D * C.SKIM_D) tp.near = true;
+      else if (tp.near) {
+        tp.near = false;
+        if (!tp.skimmed) {
+          tp.skimmed = true;
+          this.skims++;
+          const pts = 5 * this.mult;
+          this.score += pts;
+          this.emit('skim', { x: tp.x, y: tp.y, pts, trapType: tp.type });
         }
       }
     }
@@ -263,13 +366,23 @@
         return !near;
       });
       this.alive = true; this.revived = true;
-      this.phaseUntil = this.step + Math.round(2.5 * C.HZ);
+      this.phaseLen = Math.round(2.5 * C.HZ);
+      this.phaseUntil = this.step + this.phaseLen;
+      this.hasteUntil = 0;
       this.emit('revive', { x: this.x, y: this.y, removed });
       return true;
     }
 
+    ahead(s) {
+      const frozen = Math.max(0, this.stasisUntil - this.step);
+      if (s <= frozen) return 0;
+      const run = s - frozen, rush = Math.max(0, this.hasteUntil - this.step - frozen);
+      return run + (Math.min(run, rush) >> 1);
+    }
+
     botTurn() {
       const look = 66, stride = 6, v = this.speed * C.DT;
+      const tp = this.trap, trapEnd = tp ? tp.born + tp.life : 0, trapR = C.PR + C.TRAP_R + 14;
       let bestTurn = 0, best = -Infinity;
       for (const turn of [-1, 0, 1]) {
         let x = this.x, y = this.y, h = this.h, danger = 0;
@@ -278,8 +391,9 @@
           x += COS[h] * v; y += SIN[h] * v;
           if (x < 20 || x > C.W - 20 || y < 20 || y > C.H - 20) danger += 3;
           if (s % stride) continue;
+          const adv = this.ahead(s);
           for (const g of this.ghosts) {
-            const age = this.step + s - g.spawn;
+            const age = this.gIdx(g) + adv;
             if (age < C.GRACE - 10) continue;
             const k = Math.min(age, this.step);
             const d = Math.sqrt(d2(this.hx[k], this.hy[k], x, y));
@@ -289,6 +403,10 @@
           if (hz && hk <= hz.end && hk >= C.GRACE - 10) {
             const d = Math.sqrt(d2(hz.hx[hk], hz.hy[hk], x, y));
             if (d < 48) danger += (48 - d) * (1.6 - s / look);
+          }
+          if (tp && this.step + s < trapEnd && this.step + s >= this.phaseUntil) {
+            const d = Math.sqrt(d2(tp.x, tp.y, x, y));
+            if (d < trapR) danger += (trapR - d) * 2 * (1.6 - s / look);
           }
         }
         let score = -danger * 8;
@@ -300,7 +418,7 @@
     }
   }
 
-  const api = { Sim, C, mulberry32, dayKey, dailySeed, dailyNumber };
+  const api = { Sim, C, RULES, RULES2_DAY, rulesFor, mulberry32, dayKey, dailySeed, dailyNumber };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);
