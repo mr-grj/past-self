@@ -818,6 +818,8 @@ test('field guide: beside the board on wide screens, in pause on phones', async 
   const rows = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi')].map((li) => [li.dataset.id, li.querySelector('b').textContent, li.classList.contains('unknown')]));
   check(rows.length === 6, 'six items');
   check(rows.slice(0, 3).every((r) => !r[2]) && rows.slice(3).every((r) => r[1] === '???' && r[2]), 'new items start undiscovered: ' + JSON.stringify(rows));
+  const hints = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi.unknown small')].map((e) => e.textContent));
+  check(hints.join('|') === 'Can appear after 5 gems|Can appear after 6 gems|Can appear after 6 gems', 'hints say what is possible, not promised: ' + hints);
   if (cfg === 'desktop') {
     await vis(p, '#rail #guide');
     const box = await p.evaluate(() => { const g = document.getElementById('guide').getBoundingClientRect(), s = document.getElementById('side').getBoundingClientRect(); return { gap: s.top - g.bottom, left: g.left === s.left, w: g.width }; });

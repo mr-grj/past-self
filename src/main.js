@@ -356,7 +356,7 @@
         const known = this.known(it);
         const from = it.kind === 'avoid' ? C.TRAP_GEMS : C.STASIS_GEMS;
         return `<li class="gi ${it.kind}${known ? '' : ' unknown'}" data-id="${it.id}" style="--c:${it.color}">${itemIcon(it, known)}` +
-          `<span class="gi-t"><b>${known ? it.name : '???'}</b><small>${known ? it.text : `Shows up after ${from} gems`}</small></span><i class="gi-bar"><i></i></i></li>`;
+          `<span class="gi-t"><b>${known ? it.name : '???'}</b><small>${known ? it.text : `Can appear after ${from} gems`}</small></span><i class="gi-bar"><i></i></i></li>`;
       }).join('');
       this.lists = [$('guide-list'), $('pause-guide-list')];
       this.lists.forEach((ul) => { ul.innerHTML = html; });
