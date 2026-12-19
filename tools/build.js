@@ -7,39 +7,9 @@ const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
-const SRC = ['config.js', 'sim.js', 'replay.js', 'storage.js', 'audio.js', 'platform.js', 'leaderboard.js', 'render.js', 'main.js'];
-const WEB_CSP = null;
-const PORTAL_CSP = "object-src 'none'; base-uri 'none'; form-action 'none'";
-
-const TARGETS = {
-  web: {
-    zip: 'past-self-web.zip',
-    config: {},
-    extra: ['icon.svg', 'icon-512.png', 'og.png', 'manifest.webmanifest', 'sw.js', 'privacy.html'],
-    csp: WEB_CSP,
-  },
-  'crazygames-basic': {
-    zip: 'past-self-crazygames-basic.zip',
-    config: { platform: 'crazygames', ads: false, tipUrl: '' },
-    csp: PORTAL_CSP,
-    portal: true,
-  },
-  'crazygames-full': {
-    zip: 'past-self-crazygames-full.zip',
-    config: { platform: 'crazygames', ads: true, tipUrl: '' },
-    csp: PORTAL_CSP,
-    portal: true,
-  },
-  poki: {
-    zip: 'past-self-poki.zip',
-    config: {
-      platform: 'poki', ads: true, tipUrl: '', supabaseUrl: '', supabaseAnonKey: '',
-      interstitialEvery: 1, interstitialMinGapSec: 0, interstitialFirstAfterSec: 0, interstitialOnResume: true,
-    },
-    csp: PORTAL_CSP,
-    portal: true,
-  },
-};
+const SRC = ['config.js', 'sim.js', 'replay.js', 'storage.js', 'audio.js', 'leaderboard.js', 'render.js', 'main.js'];
+const EXTRA = ['icon.svg', 'icon-512.png', 'og.png', 'manifest.webmanifest', 'sw.js', 'privacy.html'];
+const ZIP = 'past-self-web.zip';
 const LIMITS = { files: 1500, bytes: 20 * 1024 * 1024 };
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f));
@@ -51,38 +21,19 @@ function baseConfig() {
   return sandbox.window.PS_CONFIG;
 }
 
-function transformHtml(html, t) {
-  let out = html;
-  const cspRe = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/;
-  if (!cspRe.test(out)) throw new Error('index.html has no CSP meta');
-  if (t.csp) out = out.replace(cspRe, `<meta http-equiv="Content-Security-Policy" content="${t.csp}">`);
-  if (t.portal) {
-    const drop = [
-      /\s*<meta property="og:[^>]*>/g, /\s*<meta name="twitter:[^>]*>/g,
-      /\s*<meta name="apple-mobile-web-app-capable"[^>]*>/g, /\s*<meta name="mobile-web-app-capable"[^>]*>/g,
-      /\s*<link rel="manifest"[^>]*>/g, /\s*<link rel="icon"[^>]*>/g, /\s*<link rel="apple-touch-icon"[^>]*>/g,
-    ];
-    for (const re of drop) out = out.replace(re, '');
-  }
-  return out;
-}
-
-function collect(name) {
-  const t = TARGETS[name];
-  const cfg = Object.assign({}, baseConfig(), t.config);
+function collect() {
+  const cfg = baseConfig();
   const files = new Map();
-  files.set('index.html', Buffer.from(transformHtml(read('index.html').toString(), t)));
+  files.set('index.html', read('index.html'));
   files.set('style.css', read('style.css'));
   for (const f of SRC) if (f !== 'config.js') files.set('src/' + f, read('src/' + f));
-  for (const f of t.extra || []) files.set(f, read(f));
+  for (const f of EXTRA) files.set(f, read(f));
   const stamp = sha(Buffer.concat([...files.values(), Buffer.from(JSON.stringify(cfg))])).slice(0, 10);
-  cfg.build = `${name}-${stamp}`;
+  cfg.build = stamp;
   files.set('src/config.js', Buffer.from(`window.PS_CONFIG = ${JSON.stringify(cfg, null, 2)};\n`));
-  if (files.has('sw.js')) {
-    const sw = files.get('sw.js').toString();
-    if (!/const VERSION = PREFIX \+ '[^']*';/.test(sw)) throw new Error('sw.js VERSION line not found');
-    files.set('sw.js', Buffer.from(sw.replace(/const VERSION = PREFIX \+ '[^']*';/, `const VERSION = PREFIX + '${stamp}';`)));
-  }
+  const sw = files.get('sw.js').toString();
+  if (!/const VERSION = PREFIX \+ '[^']*';/.test(sw)) throw new Error('sw.js VERSION line not found');
+  files.set('sw.js', Buffer.from(sw.replace(/const VERSION = PREFIX \+ '[^']*';/, `const VERSION = PREFIX + '${stamp}';`)));
   return { files, cfg };
 }
 
@@ -125,11 +76,10 @@ function zip(files) {
   return Buffer.concat([...locals, cd, end]);
 }
 
-function check(name, files, cfg) {
-  const t = TARGETS[name];
+function check(files, cfg) {
   const problems = [];
   const names = [...files.keys()];
-  const banned = [/^tests?\//, /^tools\//, /^supabase\//, /^docker/, /^publish\//, /dev\.js$/, /\.md$/, /\.sh$/, /\.sql$/, /^\./];
+  const banned = [/^tests?\//, /^tools\//, /^supabase\//, /^docker/, /dev\.js$/, /\.md$/, /\.sh$/, /\.sql$/, /^\./];
   for (const f of names) if (banned.some((re) => re.test(f))) problems.push(`forbidden file ${f}`);
   const html = files.get('index.html').toString();
   if (!/http-equiv="Content-Security-Policy"/.test(html)) problems.push('CSP missing');
@@ -138,10 +88,6 @@ function check(name, files, cfg) {
     if (/^(https?:)?\/\//.test(ref) || ref.startsWith('/')) problems.push(`absolute reference ${ref}`);
     else if (!files.has(ref)) problems.push(`missing referenced file ${ref}`);
   }
-  if (t.portal && /rel="manifest"|serviceWorker\.register\(/.test(html)) problems.push('PWA hooks in portal html');
-  if (t.portal && (files.has('sw.js') || files.has('manifest.webmanifest'))) problems.push('PWA files in portal build');
-  if (cfg.platform !== (t.config.platform || 'web')) problems.push('wrong platform');
-  if (name === 'web' || name === 'crazygames-basic') { if (cfg.ads !== false) problems.push('ads must be off'); }
   if (cfg.supabaseAnonKey && !/^sb_publishable_|^eyJ/.test(cfg.supabaseAnonKey)) problems.push('unexpected Supabase key type');
   if (/service_role|sb_secret_/.test([...files.values()].join(''))) problems.push('secret key material present');
   const bytes = [...files.values()].reduce((a, b) => a + b.length, 0);
@@ -150,25 +96,22 @@ function check(name, files, cfg) {
   return { problems, bytes };
 }
 
-function build(name) {
-  if (!TARGETS[name]) throw new Error(`unknown target ${name}; use one of ${Object.keys(TARGETS).join(', ')}`);
-  const { files, cfg } = collect(name);
-  const { problems, bytes } = check(name, files, cfg);
-  if (problems.length) throw new Error(`${name}: ${problems.join('; ')}`);
+function build() {
+  const { files, cfg } = collect();
+  const { problems, bytes } = check(files, cfg);
+  if (problems.length) throw new Error(problems.join('; '));
   const out = zip(files);
   fs.mkdirSync(DIST, { recursive: true });
-  const dest = path.join(DIST, TARGETS[name].zip);
+  const dest = path.join(DIST, ZIP);
   const tmp = dest + '.tmp';
   fs.writeFileSync(tmp, out);
   fs.renameSync(tmp, dest);
   const gz = [...files.values()].reduce((a, b) => a + zlib.gzipSync(b, { level: 9 }).length, 0);
-  console.log(`built dist/${TARGETS[name].zip}  ${files.size} files, ${(bytes / 1024).toFixed(1)} KB raw, ${(gz / 1024).toFixed(1)} KB gzipped, zip ${(out.length / 1024).toFixed(1)} KB, sha256 ${sha(out).slice(0, 16)}  [${cfg.build}]`);
+  console.log(`built dist/${ZIP}  ${files.size} files, ${(bytes / 1024).toFixed(1)} KB raw, ${(gz / 1024).toFixed(1)} KB gzipped, zip ${(out.length / 1024).toFixed(1)} KB, sha256 ${sha(out).slice(0, 16)}  [${cfg.build}]`);
   return dest;
 }
 
 if (require.main === module) {
-  const args = process.argv.slice(2);
-  const list = !args.length || args.includes('all') ? Object.keys(TARGETS) : args;
-  try { list.forEach(build); } catch (e) { console.error(e.message); process.exit(1); }
+  try { build(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { build, collect, TARGETS, zip };
+module.exports = { build, collect, zip, ZIP };

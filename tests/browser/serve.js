@@ -1,12 +1,10 @@
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.ttf': 'font/ttf' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 
-function serve(dir, port, opts) {
-  opts = opts || {};
+function serve(dir, port) {
   const root = path.resolve(dir);
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
-    if (opts.pages && opts.pages[u.pathname]) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(opts.pages[u.pathname]); return; }
     let f = path.join(root, decodeURIComponent(u.pathname));
     if (!f.startsWith(root)) { res.writeHead(403); res.end(); return; }
     if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');

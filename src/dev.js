@@ -44,7 +44,6 @@
   }
   async function mockRpc(fn, b) {
     await sleep(mockLat);
-    Dev.calls.push(fn);
     if (fn === 'name_free') {
       mockRows(window.PS.dayKey());
       return ![...mockDays.values()].some((rs) => rs.some((r) => r.player !== 'me' && nameKey(r.name) === nameKey(b.p_name)));
@@ -75,33 +74,6 @@
     return rows.slice(0, lim).map((r) => { const o = row(r); delete o.replay; delete o.gems; delete o.time_s; return o; });
   }
 
-  function mockAd(kind, h) {
-    const mode = arg('adres') || 'ok';
-    const secs = kind === 'rewarded' ? 3 : 2;
-    Dev.ads.push(kind + ':' + mode);
-    if (mode === 'hang') return;
-    if (mode === 'error') { setTimeout(() => h.done(false, 'other'), 200); return; }
-    if (mode === 'unfilled') { setTimeout(() => h.done(false, 'unfilled'), 200); return; }
-    if (mode === 'adblock') { setTimeout(() => h.done(false, 'adblock'), 200); return; }
-    if (mode === 'nostart') { setTimeout(() => h.done(true), 200); return; }
-    if (mode === 'dup') { setTimeout(() => { h.started(); h.started(); h.done(true); h.done(true); h.done(false, 'other'); }, 300); return; }
-    const begin = () => {
-      h.started();
-      const el = document.createElement('div');
-      el.className = 'mock-ad';
-      el.style.cssText = 'position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:#000;color:#fff;font:700 18px system-ui;text-align:center';
-      let n = secs;
-      el.innerHTML = `<div><b>MOCK ${kind.toUpperCase()} AD</b><span>${n}</span><button>skip (no reward)</button></div>`;
-      document.body.appendChild(el);
-      const span = el.querySelector('span');
-      const finish = (ok) => { clearInterval(iv); el.remove(); h.done(ok, ok ? '' : 'cancelled'); };
-      const iv = setInterval(() => { n--; span.textContent = n; if (n <= 0) finish(true); }, 1000);
-      el.querySelector('button').onclick = () => finish(false);
-    };
-    if (mode === 'late') setTimeout(begin, +arg('adlate') || 12000);
-    else setTimeout(begin, 150);
-  }
-
-  const Dev = { mockN, rpc: mockRpc, ad: mockAd, calls: [], ads: [] };
+  const Dev = { mockN, rpc: mockRpc };
   window.PS = Object.assign(window.PS || {}, { Dev });
 })();

@@ -38,7 +38,7 @@ your browser before it's shown. You can't fake your past. You can only outrun it
 
 ## Run locally
 
-`npm start` (or `docker compose up`) serves it on port 8080. `npm test` runs the simulation, feature and platform tests,
+`npm start` (or `docker compose up`) serves it on port 8080. `npm test` runs the simulation, feature and build tests,
 including a determinism fingerprint that every engine has to match bit for bit; `npm run test:browser` adds the Playwright
-suites. `npm run build` packs the ad-free web build and the game portal builds into `dist/`; [PUBLISHING.md](PUBLISHING.md)
+suites. `npm run build` packs the game into `dist/past-self-web.zip`; [PUBLISHING.md](PUBLISHING.md)
 has the rest. [Privacy](https://mr-grj.github.io/past-self/privacy.html).

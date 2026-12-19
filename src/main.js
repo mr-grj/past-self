@@ -1,12 +1,11 @@
 (function () {
   'use strict';
   const PS = window.PS;
-  const { Sim, C, RULES, rulesFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, ITEMS, Sfx, Platform, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE } = PS;
+  const { Sim, C, RULES, rulesFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, ITEMS, Sfx, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE } = PS;
   const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
   const cfg = window.PS_CONFIG || {};
   const $ = (id) => document.getElementById(id);
   const COIN = '<i class="coin"></i>';
-  const VIDEO = '<svg class="vid" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2.5" fill="currentColor"/><path d="M17 10.5l5-3v9l-5-3z" fill="currentColor"/></svg>';
   const TYPED_NAME_RE = /^[A-Za-z0-9 _.-]{2,14}$/;
   const num = (v, d) => (Number.isFinite(v) ? v : d);
   const NAME_HINT = 'Use 2 to 14 letters, numbers, space . _ -';
@@ -16,6 +15,11 @@
   const byId = (list, id) => list.find((x) => x.id === id) || list[0];
   const DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   const flag = (name) => (DEV ? (location.search.match(new RegExp('[?&]' + name + '=(\\w+)')) || [])[1] : undefined);
+  const loadScript = (src) => new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = src; el.onload = res; el.onerror = () => rej(new Error('failed to load ' + src));
+    document.head.appendChild(el);
+  });
 
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const FIRST_KILL = ['First time for everything.', 'Déjà vu, but fatal.', 'History repeated itself.', 'You were in your own way.', 'Should\'ve seen that coming.'];
@@ -34,7 +38,7 @@
     state: 'boot',
     sim: null, demo: null, demoWait: 0, daily: false, runDay: '', slow: 0, acc: 0, last: 0,
     keys: { left: false, right: false }, pointers: new Map(), stick: null, setFrom: 'menu',
-    run: null, rec: null, replayCode: '', contTimer: 0, overAt: 0, playSec: 0, reviveAd: false, autoNamed: false, starting: false,
+    run: null, rec: null, replayCode: '', contTimer: 0, overAt: 0,
     haunt: null, race: null, nem: null, killers: [], lastKill: null, nemSpawn: -1, scoreLog: null, paceKey: null, eraFlash: false,
     drawOpts: { ghost: GHOST, best: null, friend: null },
     watch: null, shopTab: 'trail', boardDay: 'today',
@@ -78,8 +82,8 @@
     $('menu-best').textContent = d.best.toLocaleString();
     $('daily-num').textContent = `#${dailyNumber()}`;
     updateDailyMeta();
-    $('btn-mute').classList.toggle('muted', d.muted || Platform.forcedMute);
-    $('btn-tip').classList.toggle('hidden', !cfg.tipUrl || !Platform.allowsExternalLinks);
+    $('btn-mute').classList.toggle('muted', d.muted);
+    $('btn-tip').classList.toggle('hidden', !cfg.tipUrl);
     $('btn-board').classList.toggle('hidden', !LB.enabled);
     $('btn-privacy').classList.toggle('hidden', !LB.enabled);
     const ul = $('missions-list'); ul.innerHTML = '';
@@ -126,7 +130,6 @@
   function goMenu() {
     G.state = 'menu'; G.sim = null; G.watch = null; G.haunt = null; G.race = null;
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-    Platform.gameplayStop();
     renderMenu(); show('menu');
   }
 
@@ -181,12 +184,6 @@
       };
       grid.appendChild(card);
     }
-    const free = $('btn-free-coins');
-    const left = 5 - (d.freeCoinsDay === PS.today() ? d.freeCoinsUsed || 0 : 0);
-    const shopAds = cfg.rewardedShopCoins !== false;
-    free.classList.toggle('hidden', !shopAds || !Platform.canRewarded || left <= 0);
-    free.innerHTML = `${VIDEO} +60 ${COIN} <small>${left}/5 today</small>`;
-    $('free-note').classList.toggle('hidden', !shopAds || !Platform.rewardedBlocked);
   }
 
   let loaderSeq = 0;
@@ -313,15 +310,6 @@
     if (d.daily.replay && rep.day === d.daily.day) d.daily.sent = sig;
     d.seen.lb = true; Save.save();
     return rank;
-  }
-  async function autoName() {
-    const u = Platform.username;
-    if (!u || Save.data.name || G.autoNamed) return false;
-    G.autoNamed = true;
-    if (!NAME_RE.test(u) || !await LB.nameFree(u, Save.data.player)) return false;
-    if (Save.data.name) return true;
-    Save.data.name = u; Save.save();
-    return true;
   }
   function showNameForm(prefill) {
     $('lb-status').classList.add('hidden');
@@ -510,14 +498,6 @@
     $('over-lb').classList.toggle('hidden', !on);
     $('lb-note').classList.toggle('hidden', !on || !!Save.data.seen.lb);
     if (!on) return;
-    if (!Save.data.name && Platform.username && !G.autoNamed) {
-      const run = G.run;
-      $('name-form').classList.add('hidden');
-      $('lb-status').classList.remove('hidden');
-      $('lb-status').innerHTML = ghostLoader('Submitting your run', true);
-      autoName().then((ok) => { if (G.run !== run) return; if (ok) showDailyRank(); else showNameForm(Platform.username); });
-      return;
-    }
     const named = !!Save.data.name;
     $('name-form').classList.toggle('hidden', named);
     $('lb-status').classList.toggle('hidden', !named);
@@ -639,12 +619,10 @@
       if (G.haunt) d.seen.haunt = true;
       Save.save();
     }
-    Platform.gameplayStart();
   }
   function onDeath() {
     stickUp();
     G.state = 'dying'; G.slow = 1.0;
-    Platform.gameplayStop();
   }
   function updatePace() {
     let key, txt, cls = '';
@@ -666,43 +644,20 @@
     el.textContent = txt;
     el.className = 'pace' + cls;
   }
-  function reviveOffer() {
-    const s = G.sim;
-    if (s.revived || s.gems < C.REVIVE_GEMS) return null;
-    if (cfg.rewardedRevive !== true || !Platform.monetized || G.daily || G.haunt) return 'free';
-    return Platform.canRewarded ? 'ad' : null;
-  }
   function afterDeath() {
-    const s = G.sim, offer = reviveOffer();
-    if (offer) {
-      G.state = 'continue'; G.contTimer = 5; G.reviveAd = offer === 'ad';
-      $('continue').classList.toggle('ad', G.reviveAd);
-      $('revive-label').innerHTML = G.reviveAd ? `${VIDEO} REVIVE` : 'REVIVE';
+    const s = G.sim;
+    if (!s.revived && s.gems >= C.REVIVE_GEMS) {
+      G.state = 'continue'; G.contTimer = 5;
       $('cont-score').textContent = s.score.toLocaleString();
       $('cont-best').textContent = s.score > Save.data.best ? 'New best run' : `${(Save.data.best - s.score + 1).toLocaleString()} points from your best`;
       show('continue');
     } else finishRun();
   }
-  async function revive() {
-    if (Platform.busy || G.state !== 'continue') return;
+  function revive() {
+    if (G.state !== 'continue') return;
     const sim = G.sim;
-    if (G.reviveAd) {
-      const r = await Platform.rewarded();
-      if (r.ok) noteAdShown();
-      if (G.state !== 'continue' || G.sim !== sim) return;
-      if (!r.ok) { adFailed(r); return; }
-    }
     if (sim.revive()) { handleEvents(sim, false); G.paceKey = null; toReady(); }
     else finishRun();
-  }
-  function noteAdShown() {
-    const d = Save.data;
-    d.deathsSinceAd = 0; d.lastAdAt = Date.now(); Save.save();
-  }
-  function adFailed(r) {
-    if (Platform.provider === 'poki' || ['cancelled', 'declined', 'busy'].includes(r.code)) return;
-    if (r.code === 'adblock' || Platform.rewardedBlocked) { toast('Bonus videos are off while an ad blocker is on'); return; }
-    toast('No video available right now. Try again later.');
   }
   function encodeRun(name) {
     const s = G.sim;
@@ -787,17 +742,14 @@
     $('st-chain').textContent = '×' + Math.min(s.bestChain + 1, C.MAX_MULT);
     $('st-ghosts').textContent = s.maxGhosts;
     $('st-time').textContent = s.time.toFixed(1) + 's';
-    G.run.coins = res.coins;
     $('st-coins').textContent = '+' + (res.coins + res.completed.reduce((a, m) => a + m.reward, 0)).toLocaleString();
     G.earned = res.coins + res.completed.reduce((a, m) => a + m.reward, 0);
     renderUnlock(true);
-    $('btn-double').classList.toggle('hidden', !(cfg.rewardedDouble !== false && Platform.canRewarded && res.coins >= num(cfg.doubleMinCoins, 10)));
-    $('btn-double').disabled = false;
     const notes = res.completed.map((m) => `✓ ${m.text} <b>+${m.reward}</b>${COIN}`);
     if (res.nemesisBonus) notes.unshift(`✓ Outlasted nemesis #${G.nem.n} <b>+${res.nemesisBonus}</b>${COIN}`);
     notes.forEach((html, i) => setTimeout(() => { toast(html, 3000); Sfx.coin(); }, 700 + i * 500));
     renderOverBoard();
-    if (res.newBest) { setTimeout(() => Sfx.best(), 300); Platform.happy(); }
+    if (res.newBest) setTimeout(() => Sfx.best(), 300);
     $('over').classList.add('locked');
     setTimeout(() => $('over').classList.remove('locked'), 550);
     show('over');
@@ -826,58 +778,17 @@
     if (animate) { gain.style.transition = 'none'; gain.style.width = '0'; void gain.offsetWidth; gain.style.transition = ''; }
     requestAnimationFrame(() => { gain.style.width = after - before + '%'; });
   }
-  function interstitialDue() {
-    if (!Platform.canInterstitial) return false;
-    const d = Save.data;
-    return d.deathsSinceAd >= num(cfg.interstitialEvery, 3) &&
-      Date.now() - d.lastAdAt >= num(cfg.interstitialMinGapSec, 180) * 1000 &&
-      G.playSec >= num(cfg.interstitialFirstAfterSec, 180);
-  }
-  async function playAgain(daily) {
-    if (Platform.busy || G.starting) return;
-    const from = G.state;
-    if (interstitialDue()) {
-      G.starting = true;
-      await Platform.interstitial();
-      G.starting = false;
-      noteAdShown();
-      if (G.state !== from) return;
-    }
+  function playAgain(daily) {
     startRun(daily === undefined ? G.daily : daily, daily === undefined ? G.haunt : null);
   }
-  async function doubleCoins() {
-    const run = G.run, btn = $('btn-double');
-    if (Platform.busy || !run || run.doubled || G.state !== 'over') return;
-    btn.disabled = true;
-    const r = await Platform.rewarded();
-    btn.disabled = false;
-    if (r.ok) noteAdShown();
-    if (G.run !== run || run.doubled) return;
-    if (!r.ok) { adFailed(r); if (!Platform.canRewarded) btn.classList.add('hidden'); return; }
-    run.doubled = true;
-    Save.data.coins += run.coins; Save.save();
-    G.earned += run.coins;
-    $('st-coins').textContent = '+' + G.earned.toLocaleString();
-    bump($('st-coins'));
-    renderUnlock(true);
-    $('btn-double').classList.add('hidden');
-    Sfx.coin();
-  }
-  function pause(reason) {
+  function pause() {
     if (G.state !== 'play' && G.state !== 'ready') return;
     G.state = 'pause';
     releaseInput();
-    Platform.gameplayStop(reason);
     show('pause');
   }
-  async function resume() {
-    if (G.state !== 'pause' || Platform.busy || G.starting) return;
-    if (cfg.interstitialOnResume && Platform.canInterstitial) {
-      G.starting = true;
-      await Platform.interstitial();
-      G.starting = false;
-      if (G.state !== 'pause') return;
-    }
+  function resume() {
+    if (G.state !== 'pause') return;
     toReady();
   }
 
@@ -999,17 +910,14 @@
         key = 'w'; value = encodeRun();
         tail = 'Watch my run & try to beat it:';
       }
-      const link = await Platform.shareLink(key, value);
-      const text = `${head}\n🏆 ${r.score} pts · 💎 ${r.gems} · ⚡×${Math.min(r.bestChain + 1, C.MAX_MULT)} · ⏱ ${r.time.toFixed(1)}s\nOutran ${r.ghosts} of my past selves ${'👻'.repeat(Math.min(r.ghosts, 12))}` + (link ? `\n${tail}` : '');
+      const link = (cfg.shareUrl || location.origin + location.pathname) + '#' + key + '=' + value;
+      const text = `${head}\n🏆 ${r.score} pts · 💎 ${r.gems} · ⚡×${Math.min(r.bestChain + 1, C.MAX_MULT)} · ⏱ ${r.time.toFixed(1)}s\nOutran ${r.ghosts} of my past selves ${'👻'.repeat(Math.min(r.ghosts, 12))}\n${tail}`;
       if (navigator.share) {
-        try { await navigator.share(link ? { text, url: link } : { text }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+        try { await navigator.share({ text, url: link }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
       }
-      const full = link ? `${text} ${link}` : text;
-      try { await navigator.clipboard.writeText(full); toast(link ? 'Copied, with a link to watch your run!' : 'Copied your result!'); }
-      catch (e) {
-        if (Platform.name === 'web') window.prompt('Copy your result:', full);
-        else toast('Sharing isn\'t available here');
-      }
+      const full = `${text} ${link}`;
+      try { await navigator.clipboard.writeText(full); toast('Copied, with a link to watch your run!'); }
+      catch (e) { window.prompt('Copy your result:', full); }
     } finally { shareBusy = false; }
   }
 
@@ -1158,11 +1066,8 @@
     { key: 'shake', name: 'Screen shake', sub: 'Shake and flash on crashes and big moments' },
   ];
   function privacyText() {
-    const cg = Platform.name === 'crazygames';
-    const where = cg ? 'on this device, and in your CrazyGames account when you are signed in' : 'on this device';
-    const lb = LB.enabled ? ` If you join the daily leaderboard, your ${cg ? 'name (your CrazyGames username when signed in)' : 'name'}, score and replay are public and kept for about a week, linked to a random player ID. To limit abuse, the leaderboard server keeps a salted hash of your IP address for up to two days, and its host (Supabase) may briefly log requests.` : '';
-    const ads = Platform.name === 'web' ? ' The game itself has no ads, analytics or tracking.' : ` Ads, and the privacy choices that come with them, are handled by ${Platform.name === 'poki' ? 'Poki' : 'CrazyGames'}.`;
-    return `<b>Privacy</b> Your progress is saved ${where}.${lb}${ads}`;
+    const lb = LB.enabled ? ' If you join the daily leaderboard, your name, score and replay are public and kept for about a week, linked to a random player ID. To limit abuse, the leaderboard server keeps a salted hash of your IP address for up to two days, and its host (Supabase) may briefly log requests.' : '';
+    return `<b>Privacy</b> Your progress is saved on this device.${lb} The game itself has no ads, analytics or tracking.`;
   }
   function applySettings() {
     const d = Save.data;
@@ -1260,7 +1165,6 @@
   function bindInput() {
     const KEYL = ['ArrowLeft', 'KeyA'], KEYR = ['ArrowRight', 'KeyD'];
     window.addEventListener('keydown', (e) => {
-      if (Platform.busy) { if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); return; }
       if (e.target && e.target.tagName === 'INPUT') return;
       if (settingsOpen()) { if (e.code === 'Escape') { e.preventDefault(); Sfx.click(); closeSettings(); } return; }
       if (KEYL.includes(e.code)) { G.keys.left = true; anyInput(); e.preventDefault(); }
@@ -1288,7 +1192,7 @@
     const cv = Render.canvas;
     const side = (e) => (e.clientX < Render.ox + (C.W * Render.scale) / 2 ? -1 : 1);
     cv.addEventListener('pointerdown', (e) => {
-      if (Platform.busy || (G.state !== 'ready' && G.state !== 'play')) return;
+      if (G.state !== 'ready' && G.state !== 'play') return;
       e.preventDefault();
       try { cv.setPointerCapture(e.pointerId); } catch (err) {}
       if (!Save.data.stick) G.pointers.set(e.pointerId, side(e));
@@ -1302,15 +1206,14 @@
     const up = (e) => { G.pointers.delete(e.pointerId); stickUp(e); };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('lostpointercapture', up);
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
-    window.addEventListener('blur', () => { releaseInput(); pause('focus'); });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) pause('focus'); else Side.refresh(); });
-    Platform.onBusy((busy) => { if (busy) releaseInput(); });
+    window.addEventListener('blur', () => { releaseInput(); pause(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else Side.refresh(); });
     window.addEventListener('resize', () => Side.layout());
     window.addEventListener('hashchange', () => { const link = hashLink(); if (link) openLink(link); });
   }
 
   function bindButtons() {
-    const on = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); if (Platform.busy) return; Sfx.init(); Sfx.click(); fn(e); });
+    const on = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); Sfx.init(); Sfx.click(); fn(e); });
     on('btn-play', () => startRun(false));
     on('btn-daily', () => startRun(true));
     on('btn-shop', () => openShop());
@@ -1333,7 +1236,7 @@
     on('btn-board-play', () => startRun(true));
     document.querySelectorAll('#board-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); openBoard(b.dataset.day); }));
     on('btn-mute', () => { Save.data.muted = !Save.data.muted; Sfx.setMuted(Save.data.muted); Save.save(); renderMenu(); });
-    on('btn-tip', () => { if (Platform.allowsExternalLinks && cfg.tipUrl) window.open(cfg.tipUrl, '_blank', 'noopener'); });
+    on('btn-tip', () => { if (cfg.tipUrl) window.open(cfg.tipUrl, '_blank', 'noopener'); });
     on('btn-settings', openSettings);
     on('btn-privacy', () => { openSettings(); $('set-privacy').scrollIntoView({ block: 'nearest' }); });
     on('btn-pause-settings', openSettings);
@@ -1344,7 +1247,6 @@
     on('btn-watch', () => startWatch(Replay.decode(encodeRun()), 'over', { haunt: G.haunt }));
     on('btn-wb-haunt', playInside);
     on('btn-we-haunt', playInside);
-    on('btn-double', doubleCoins);
     on('btn-revive', revive);
     on('btn-skip', () => { if (G.state === 'continue') finishRun(); });
     on('btn-pause', pause);
@@ -1371,18 +1273,6 @@
     });
     $('rename-form').addEventListener('submit', rename);
     $('rename-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeRename(); } });
-    on('btn-free-coins', async () => {
-      const d = Save.data, used = () => (d.freeCoinsDay === PS.today() ? d.freeCoinsUsed || 0 : 0);
-      if (Platform.busy || used() >= 5) return;
-      const r = await Platform.rewarded();
-      if (r.ok) noteAdShown();
-      if (!r.ok) { adFailed(r); if (G.state === 'shop') renderShop(); return; }
-      if (used() >= 5) return;
-      if (d.freeCoinsDay !== PS.today()) { d.freeCoinsDay = PS.today(); d.freeCoinsUsed = 0; }
-      d.freeCoinsUsed++; d.coins += 60; Save.save(); Sfx.coin();
-      toast(`+60 ${COIN} added`);
-      if (G.state === 'shop') renderShop();
-    });
   }
 
   function setText(key, el, v) { if (G.hud[key] !== v) { G.hud[key] = v; el.textContent = v; return true; } return false; }
@@ -1427,7 +1317,7 @@
     G.last = now;
     const st = G.state;
     if (st === 'play') {
-      G.acc += dt; G.playSec += dt;
+      G.acc += dt;
       while (G.acc >= C.DT) {
         stepRun(G.bot ? G.sim.botTurn() : turnInput(), false);
         G.acc -= C.DT;
@@ -1437,13 +1327,11 @@
       G.slow -= dt;
       if (G.slow <= 0) afterDeath();
     } else if (st === 'continue') {
-      if (!Platform.busy) {
-        G.contTimer -= dt;
-        const left = Math.max(0, G.contTimer);
-        $('cont-ring').style.setProperty('--p', left / 5);
-        setText('cont', $('cont-num'), String(Math.ceil(left)));
-        if (G.contTimer <= 0) finishRun();
-      }
+      G.contTimer -= dt;
+      const left = Math.max(0, G.contTimer);
+      $('cont-ring').style.setProperty('--p', left / 5);
+      setText('cont', $('cont-num'), String(Math.ceil(left)));
+      if (G.contTimer <= 0) finishRun();
     } else if (st === 'watch') {
       watchTick(dt);
     } else if (attractState()) {
@@ -1478,13 +1366,6 @@
     if (!m) return null;
     return parseLink(m[1], m[2], () => { toast('That replay link is broken'); history.replaceState(null, '', location.pathname + location.search); return null; });
   }
-  function platformLink() {
-    const broken = () => { toast('That replay link is broken'); return null; };
-    const w = Platform.linkParam('w');
-    if (w) return parseLink('w', w, broken);
-    const h = Platform.linkParam('h');
-    return h ? parseLink('h', h, broken) : null;
-  }
   let linkSeq = 0;
   async function openLink(link) {
     const seq = ++linkSeq;
@@ -1507,29 +1388,26 @@
   async function boot() {
     Render.init($('game'));
     Render.draw(null, SKINS[0], {});
-    await Platform.init(PS.KEY);
-    Save.store = Platform.store;
+    if (DEV && /[?&]mocklb=/.test(location.search)) await loadScript('src/dev.js').catch((e) => console.warn(e));
     Save.load();
     Sfx.setMuted(Save.data.muted);
-    Sfx.setForced(Platform.forcedMute);
     applySettings();
     applyEra();
     Guide.render();
     bindInput();
     bindButtons();
-    const link = hashLink() || platformLink();
+    const link = hashLink();
     const firstVisit = !link && !G.bot && !Save.data.tutorialDone && Save.data.games === 0;
     if (link && link.rep) { renderMenu(); openLink(link); }
     else if (firstVisit) { renderMenu(); startRun(false); }
     else { goMenu(); if (link) openLink(link); }
     Side.start();
-    Platform.loadingDone();
     const streak = Save.claimStreak();
     if (streak && Save.data.streak.count > 1) setTimeout(() => toast(`Day ${Save.data.streak.count} streak! <b>+${streak}</b>${COIN}`, 3200), 600);
     requestAnimationFrame(frame);
     setTimeout(warmRace, 1200);
     if (G.bot && !link) startRun(flag('daily') === '1');
-    if (Platform.usesServiceWorker && 'serviceWorker' in navigator && location.protocol === 'https:') {
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
   }

@@ -2,7 +2,7 @@ const { spawnSync } = require('child_process');
 const path = require('path');
 const browsers = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium'];
 const steps = [['fingerprint.js', { BROWSERS: browsers.join(',') }]];
-for (const b of browsers) steps.push(['packages.js', { BROWSER: b }], ['ui.js', { BROWSER: b }]);
+for (const b of browsers) steps.push(['build.js', { BROWSER: b }], ['ui.js', { BROWSER: b }]);
 let failed = 0;
 for (const [file, env] of steps) {
   console.log(`\n== ${file} ${Object.values(env).join(',')}`);

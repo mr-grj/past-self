@@ -102,7 +102,6 @@
       missions: [], missionLevel: {},
       daily: { day: '', best: 0, tries: 0, replay: '', sent: '' },
       streak: { last: '', count: 0 },
-      deathsSinceAd: 0, lastAdAt: 0,
       name: '', player: '',
     };
   }
@@ -133,7 +132,7 @@
   function sanitize(raw) {
     const d = defaults();
     if (!isObj(raw)) return d;
-    for (const k of ['best', 'coins', 'games', 'totalGems', 'deathsSinceAd', 'lastAdAt', 'freeCoinsUsed']) d[k] = int(raw[k]);
+    for (const k of ['best', 'coins', 'games', 'totalGems']) d[k] = int(raw[k]);
     for (const k of ['muted', 'tutorialDone', 'stick']) d[k] = raw[k] === true;
     for (const k of ['raceFx', 'haptics', 'shake']) d[k] = raw[k] !== false;
     d.skins = ids(raw.skins, SKINS, 'comet');
@@ -142,7 +141,6 @@
     d.ghostSkin = d.ghostSkins.includes(raw.ghostSkin) ? raw.ghostSkin : 'crimson';
     d.name = NAME_RE.test(raw.name) ? raw.name : '';
     d.player = text(raw.player, 36);
-    d.freeCoinsDay = text(raw.freeCoinsDay, 10);
     if (Array.isArray(raw.missions)) {
       d.missions = raw.missions.filter((m) => isObj(m) && Number.isInteger(m.t) && MISSIONS[m.t]).slice(0, 3)
         .map((m) => ({ t: m.t, target: int(m.target, 1e7) || 1, progress: int(m.progress, 1e7), reward: int(m.reward, 1e5) }));
@@ -163,18 +161,13 @@
     return d;
   }
 
-  const localStore = {
-    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
-  };
   const freshDaily = (day) => ({ day, best: 0, tries: 0, replay: '', sent: '' });
 
   const Save = {
     data: defaults(),
-    store: localStore,
     load() {
       let raw = null;
-      try { raw = JSON.parse(this.store.get(KEY) || 'null'); } catch (e) {}
+      try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
       this.data = sanitize(raw);
       if (this.data.daily.day !== today()) this.data.daily = freshDaily(today());
       if (!UUID_RE.test(this.data.player)) this.data.player = uuid();
@@ -182,7 +175,7 @@
       this.save();
       return this.data;
     },
-    save() { try { this.store.set(KEY, JSON.stringify(this.data)); } catch (e) {} },
+    save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) {} },
 
     skin() { return SKINS.find((s) => s.id === this.data.skin) || SKINS[0]; },
     ghost() { return GHOSTS.find((s) => s.id === this.data.ghostSkin) || GHOSTS[0]; },

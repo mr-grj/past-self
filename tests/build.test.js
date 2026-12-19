@@ -1,7 +1,7 @@
 const assert = require('assert');
 const vm = require('vm');
 const zlib = require('zlib');
-const { collect, zip, TARGETS } = require('../tools/build.js');
+const { collect, zip, ZIP } = require('../tools/build.js');
 
 function unzip(buf) {
   const out = new Map();
@@ -25,42 +25,25 @@ function unzip(buf) {
 }
 const configOf = (files) => { const ctx = { window: {} }; vm.runInNewContext(files.get('src/config.js').toString(), ctx); return ctx.window.PS_CONFIG; };
 
-for (const name of Object.keys(TARGETS)) {
-  const a = collect(name), b = collect(name);
-  const za = zip(a.files), zb = zip(b.files);
-  assert(za.equals(zb), `${name} zip is reproducible`);
-  const files = unzip(za);
-  assert.deepStrictEqual([...files.keys()].sort(), [...a.files.keys()].sort());
-  for (const [f, data] of a.files) assert(files.get(f).equals(data), `${name}:${f} round-trips`);
+const a = collect(), b = collect();
+const za = zip(a.files), zb = zip(b.files);
+assert(za.equals(zb), 'zip is reproducible');
+const files = unzip(za);
+assert.deepStrictEqual([...files.keys()].sort(), [...a.files.keys()].sort());
+for (const [f, data] of a.files) assert(files.get(f).equals(data), `${f} round-trips`);
 
-  const cfg = configOf(files), html = files.get('index.html').toString();
-  const portal = !!TARGETS[name].portal;
-  assert(!files.has('src/dev.js'), `${name} ships no dev mocks`);
-  assert(!/mockRpc|mockAd|MOCK /.test([...files.values()].join('')), `${name} contains no mock code`);
-  assert(/<script src="src\/platform\.js"><\/script>/.test(html));
-  assert(!/(src|href)="(https?:)?\/\//.test(html), `${name} uses relative paths only`);
-  assert.strictEqual(portal, !files.has('sw.js'));
-  assert.strictEqual(portal, !files.has('manifest.webmanifest'));
-  assert.strictEqual(portal, !/rel="manifest"/.test(html));
-  assert(/http-equiv="Content-Security-Policy"/.test(html), `${name} keeps a CSP`);
-  assert(/object-src 'none'/.test(html) && /base-uri 'none'/.test(html) && /form-action 'none'/.test(html));
-  assert.strictEqual(/script-src 'self';/.test(html), !portal, `${name} script-src`);
-  assert(files.size <= 1500);
-
-  if (name === 'web') {
-    assert.strictEqual(cfg.platform, 'web'); assert.strictEqual(cfg.ads, false);
-    assert(files.has('privacy.html') && files.has('og.png'));
-    assert(/const VERSION = PREFIX \+ '[0-9a-f]{10}';/.test(files.get('sw.js').toString()), 'service worker cache is versioned per build');
-  }
-  if (name === 'crazygames-basic') { assert.strictEqual(cfg.platform, 'crazygames'); assert.strictEqual(cfg.ads, false); }
-  if (name === 'crazygames-full') { assert.strictEqual(cfg.platform, 'crazygames'); assert.strictEqual(cfg.ads, true); assert.strictEqual(cfg.rewardedRevive, false); }
-  if (name === 'poki') {
-    assert.strictEqual(cfg.platform, 'poki'); assert.strictEqual(cfg.ads, true);
-    assert.strictEqual(cfg.supabaseUrl, '', 'Poki blocks external requests until approved');
-    assert.strictEqual(cfg.interstitialEvery, 1); assert.strictEqual(cfg.interstitialOnResume, true);
-  }
-  if (portal) assert.strictEqual(cfg.tipUrl, '');
-  assert(new RegExp(`^${name}-[0-9a-f]{10}$`).test(cfg.build));
-  console.log(`build ok  ${name}: ${files.size} files, ${za.length} bytes`);
-}
+const cfg = configOf(files), html = files.get('index.html').toString();
+assert(!files.has('src/dev.js'), 'ships no dev mocks');
+assert(!/mockRpc|MOCK /.test([...files.values()].join('')), 'contains no mock code');
+assert(!/(src|href)="(https?:)?\/\//.test(html), 'uses relative paths only');
+assert(files.has('sw.js') && files.has('manifest.webmanifest') && /rel="manifest"/.test(html), 'ships the PWA');
+assert(files.has('privacy.html') && files.has('og.png'));
+assert(/http-equiv="Content-Security-Policy"/.test(html), 'keeps a CSP');
+assert(/script-src 'self';/.test(html) && /object-src 'none'/.test(html) && /base-uri 'none'/.test(html) && /form-action 'none'/.test(html));
+assert(/const VERSION = PREFIX \+ '[0-9a-f]{10}';/.test(files.get('sw.js').toString()), 'service worker cache is versioned per build');
+assert(/^[0-9a-f]{10}$/.test(cfg.build));
+for (const f of a.files.keys()) if (f.startsWith('src/')) assert(html.includes(`<script src="${f}"></script>`), `${f} is loaded by index.html`);
+for (const m of html.matchAll(/<script src="([^"]+)"><\/script>/g)) assert(files.get('sw.js').toString().includes(`'${m[1]}'`), `${m[1]} is cached for offline play`);
+assert(files.size <= 1500);
+console.log(`build ok  ${ZIP}: ${files.size} files, ${za.length} bytes`);
 console.log('BUILD TESTS PASSED');

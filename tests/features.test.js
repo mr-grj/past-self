@@ -136,7 +136,8 @@ const run = (o) => Object.assign({ score: 100, gems: 5, grazes: 0, time: 30, bes
     daily: { day: PS.dayKey(), best: 400, tries: 3, replay: 'AQE' }, streak: { last: '2026-12-11', count: 4 }, deathsSinceAd: 2, lastAdAt: 1765000000000,
     name: 'Alex', player: '6f1c2a9e-1b2c-4d3e-8f00-112233445566', freeCoinsDay: '2026-12-12', freeCoinsUsed: 2 };
   const d = fresh(old);
-  for (const k of ['best', 'coins', 'games', 'totalGems', 'skin', 'ghostSkin', 'muted', 'name', 'player', 'deathsSinceAd', 'lastAdAt', 'freeCoinsUsed']) assert.deepStrictEqual(d[k], old[k], `${k} survives migration`);
+  for (const k of ['best', 'coins', 'games', 'totalGems', 'skin', 'ghostSkin', 'muted', 'name', 'player']) assert.deepStrictEqual(d[k], old[k], `${k} survives migration`);
+  for (const k of ['deathsSinceAd', 'lastAdAt', 'freeCoinsDay', 'freeCoinsUsed']) assert(!(k in d), `old ad counter ${k} is dropped`);
   assert.deepStrictEqual(d.skins, old.skins); assert.deepStrictEqual(d.streak, old.streak); assert.strictEqual(d.daily.best, 400);
   assert.strictEqual(d.missions[0].progress, 2);
   assert.strictEqual(d.lifeSec, 1100 * 3 + 140 * 2, 'veterans are seeded from gems and games');
