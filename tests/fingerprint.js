@@ -2,11 +2,14 @@
   'use strict';
   const EXPECTED = '687f5ce4';
   const EXPECTED_HAUNT = 'b77de193';
-  const EXPECTED_R2 = 'a982d991';
+  const EXPECTED_R2 = 'e95008fd';
   const EXPECTED_HAUNT_R2 = 'bc70d5a6';
+  const EXPECTED_R3 = '23dc805d';
+  const EXPECTED_HAUNT_R3 = '24d68609';
+  const DAYS = { 1: ['2026-12-12'], 2: ['2026-12-18'], 3: ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26'] };
 
   function fingerprint(PS, Replay, opts) {
-    const { Sim, mulberry32, dailySeed, dailyNumber } = PS;
+    const { Sim, mulberry32, dailySeed, dailyNumber, twistFor } = PS;
     const runs = (opts && opts.runs) || 300;
     const maxSec = (opts && opts.maxSec) || 90;
     const rules = (opts && opts.rules) || 1;
@@ -18,6 +21,7 @@
     const str = (s) => { s = String(s); u32(s.length); for (let i = 0; i < s.length; i++) u32(s.charCodeAt(i)); };
     const state = (s) => {
       num(s.x); num(s.y); u32(s.h); u32(s.step); num(s.score); u32(s.gems); u32(s.chain); u32(s.bestChain);
+      if (rules > 2) { u32(s.chapter); u32(s.base); u32(s.shardsGot); u32(s.shards.length); u32(s.faded); if (s.gate) { num(s.gate.x); num(s.gate.y); } if (s.gem && s.gem.alt) { num(s.gem.alt.x); num(s.gem.alt.y); } }
       u32(s.grazes); u32(s.rewinds); u32(s.expired); u32(s.maxGhosts); u32(s.phaseUntil); byte(s.alive ? 1 : 0); byte(s.revived ? 1 : 0);
       u32(s.ghosts.length);
       for (const g of s.ghosts) { u32(g.spawn); byte(g.near ? 1 : 0); }
@@ -32,13 +36,14 @@
         if (e.removed) for (const p of e.removed) { num(p.x); num(p.y); }
       }
     };
-    const day = rules > 1 ? '2026-12-20' : '2026-12-12';
+    const days = DAYS[rules];
     for (let i = 0; i < runs; i++) {
       const daily = i % 5 === 0;
+      const day = days[(i / 5 | 0) % days.length];
       const seed = daily ? dailySeed(day) : (Math.imul(i + 1, 2654435761) >>> 0);
       const rnd = mulberry32(i * 7919 + 13);
       const mode = i % 3;
-      const s = new Sim(seed, rules), rec = new Replay.Recorder();
+      const s = new Sim(seed, rules, daily ? twistFor(day) : ''), rec = new Replay.Recorder();
       let hold = 0, ht = 0;
       while (s.time < maxSec) {
         if (!s.alive) { if (s.revived || !s.revive()) break; events(s); state(s); }
@@ -105,11 +110,11 @@
   }
 
   function all(PS, Replay) {
-    return [fingerprint(PS, Replay), hauntFingerprint(PS, Replay), fingerprint(PS, Replay, { rules: 2 }), hauntFingerprint(PS, Replay, { rules: 2 })].join('/');
+    return [1, 2, 3].map((rules) => fingerprint(PS, Replay, { rules }) + '/' + hauntFingerprint(PS, Replay, { rules })).join('/');
   }
-  const EXPECTED_ALL = [EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2].join('/');
+  const EXPECTED_ALL = [EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2, EXPECTED_R3, EXPECTED_HAUNT_R3].join('/');
 
-  const api = { fingerprint, hauntFingerprint, all, EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2, EXPECTED_ALL };
+  const api = { fingerprint, hauntFingerprint, all, EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2, EXPECTED_R3, EXPECTED_HAUNT_R3, EXPECTED_ALL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PSFingerprint = api;
 })(typeof window !== 'undefined' ? window : globalThis);

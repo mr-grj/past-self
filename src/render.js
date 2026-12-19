@@ -7,6 +7,10 @@
   const TRAP_COL = colours('avoid');
   const ICE = GEM_COL.stasis, RUSH = TRAP_COL.haste;
   const FRIEND = '#b48cff';
+  const SHARD = ITEMS.find((i) => i.id === 'shard').color;
+  const DARK = 'rgba(5,4,11,0.94)';
+  const CHAPTER_COL = ['#5cf2ff', '#b48cff', '#ffd23f', '#5cffb0', '#ff7ad9', '#ff9a3c'];
+  const chapterCol = (n) => CHAPTER_COL[(n - 2) % CHAPTER_COL.length];
   const ERA_BG = ['#120d26', 'rgba(140,120,255,0.07)', 'rgba(150,130,255,0.35)'];
 
   const R = {
@@ -158,6 +162,7 @@
       return skin.color;
     },
     skinSolid(skin) { return skin.color === 'rainbow' ? '#ffffff' : skin.color === 'candy' ? '#ff2b4a' : skin.color; },
+    riftColor(rift) { return !rift || rift === 'ghost' ? this.ghostCol : rift === 'rainbow' ? `hsl(${(this.t * 90) % 360},100%,65%)` : rift; },
 
     draw(sim, skin, opts) {
       opts = opts || {};
@@ -170,6 +175,7 @@
       ctx.scale(s, s);
       if (sim) this.drawWorld(sim, skin, opts);
       this.drawFx();
+      if (sim && opts.kill && !sim.alive) this.drawKillLabel(sim, opts.kill);
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       if (this.flash > 0.01) {
         ctx.globalAlpha = Math.min(this.flash, 1); ctx.fillStyle = this.flashCol;
@@ -186,15 +192,21 @@
       const thaw = frozen && sim.stasisUntil - sim.step < 75 && Math.floor(t * 12) % 2 === 0;
       const ice = frozen && !thaw;
       const gcol = ice ? ICE : GHOST, glowCol = ice ? ICE : hasted ? RUSH : GHOST;
+      if (sim.chapter > 1) {
+        ctx.strokeStyle = hexA(chapterCol(sim.chapter), 0.45); ctx.lineWidth = 3;
+        roundRect(ctx, 1.5, 1.5, C.W - 3, C.H - 3, 17); ctx.stroke();
+      }
+      const riftCol = this.riftColor(opts.rift);
       ctx.save();
       ctx.translate(sim.ox, sim.oy); ctx.rotate(t * 0.8);
-      ctx.strokeStyle = hexA(GHOST, 0.35 + pulse * 0.6); ctx.lineWidth = 2 + pulse * 3;
+      ctx.strokeStyle = hexA(riftCol, 0.35 + pulse * 0.6); ctx.lineWidth = 2 + pulse * 3;
       ctx.setLineDash([6, 8]);
       ctx.beginPath(); ctx.arc(0, 0, 22 + pulse * 10, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
 
       ctx.lineWidth = 2; ctx.lineCap = 'round';
+      const near2 = 180 * 180;
       for (const g of sim.ghosts) {
         const k = sim.gIdx(g);
         const end = Math.min(k + 70, sim.step);
@@ -203,16 +215,23 @@
         ctx.beginPath(); ctx.moveTo(hx[k], hy[k]);
         for (let j = k + 5; j <= end; j += 5) ctx.lineTo(hx[j], hy[j]);
         ctx.stroke();
+        const dx = hx[k] - sim.x, dy = hy[k] - sim.y;
+        if (sim.alive && !opts.dark && dx * dx + dy * dy < near2 && end > k + 5) {
+          ctx.strokeStyle = hexA(hasted ? RUSH : gcol, 0.5);
+          ctx.beginPath(); ctx.moveTo(hx[k], hy[k]);
+          for (let j = k + 5, e = Math.min(k + 40, end); j <= e; j += 5) ctx.lineTo(hx[j], hy[j]);
+          ctx.stroke();
+        }
       }
       ctx.setLineDash([]);
 
       ctx.globalCompositeOperation = 'lighter';
       for (const g of sim.ghosts) {
         const k = sim.gIdx(g);
-        const age = k;
+        const age = sim.gAge(g);
         const live = age >= C.GRACE;
         const alpha = live ? 1 : 0.25 + 0.25 * Math.sin(age * 0.4);
-        const start = Math.max(0, k - C.TAIL);
+        const start = Math.max(g.base, k - C.TAIL);
         ctx.strokeStyle = hexA(gcol, 0.55 * alpha);
         ctx.lineWidth = C.GR * 2; ctx.lineJoin = 'round';
         ctx.beginPath(); ctx.moveTo(hx[start], hy[start]);
@@ -240,38 +259,21 @@
 
       if (opts.friend) this.drawFriend(sim, opts.friend);
       if (opts.best) this.drawBest(sim, opts.best);
+      if (opts.dark) this.drawDark(sim, glowCol);
       if (sim.trap && sim.alive) this.drawTrap(sim, sim.trap);
+      if (sim.alive) for (const sh of sim.shards) this.drawShard(sim, sh);
+      if (sim.gate && sim.alive) this.drawGate(sim, sim.gate);
 
       const gem = sim.gem;
       if (gem && sim.alive) {
-        const col = GEM_COL[gem.type];
         const frac = 1 - (sim.step - gem.born) / gem.fuse;
-        const urgent = frac < 0.3;
-        const bob = Math.sin(t * 5) * 2;
-        ctx.globalCompositeOperation = 'lighter';
-        this.drawGlow(col, gem.x, gem.y + bob, 40 + (urgent ? Math.sin(t * 20) * 8 : 0));
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.save(); ctx.translate(gem.x, gem.y + bob); ctx.rotate(t * 1.6);
-        ctx.fillStyle = col;
-        ctx.beginPath(); ctx.moveTo(0, -C.GEM_R * 0.9); ctx.lineTo(C.GEM_R * 0.65, 0); ctx.lineTo(0, C.GEM_R * 0.9); ctx.lineTo(-C.GEM_R * 0.65, 0); ctx.closePath(); ctx.fill();
-        ctx.restore();
-        if (gem.type === 'stasis') {
-          ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
-          for (let i = 0; i < 3; i++) {
-            const a = (i * Math.PI) / 3 + Math.PI / 2, cx = Math.cos(a) * 5.5, cy = Math.sin(a) * 5.5;
-            ctx.beginPath(); ctx.moveTo(gem.x - cx, gem.y + bob - cy); ctx.lineTo(gem.x + cx, gem.y + bob + cy); ctx.stroke();
-          }
-        } else if (gem.type !== 'gem') {
-          ctx.fillStyle = '#0b0818'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(gem.type === 'rewind' ? '⟲' : '◌', gem.x, gem.y + bob + 1);
+        if (gem.alt) {
+          ctx.strokeStyle = hexA(GEM_COL.gem, 0.22); ctx.lineWidth = 1.5; ctx.setLineDash([2, 9]);
+          ctx.beginPath(); ctx.moveTo(gem.x, gem.y); ctx.lineTo(gem.alt.x, gem.alt.y); ctx.stroke();
+          ctx.setLineDash([]);
+          this.drawGem(gem, gem.alt.x, gem.alt.y, frac);
         }
-        ctx.strokeStyle = urgent ? (Math.floor(t * 10) % 2 ? GHOST : '#fff') : hexA(col, 0.8);
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(gem.x, gem.y + bob, C.GEM_R + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke();
-        if (frac > 0.5) {
-          ctx.strokeStyle = hexA('#ffffff', 0.25); ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.arc(gem.x, gem.y + bob, C.GEM_R + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (frac - 0.5) * 2); ctx.stroke();
-        }
+        this.drawGem(gem, gem.x, gem.y, frac);
       }
 
       if (!opts.hidePlayer) {
@@ -303,6 +305,146 @@
         ctx.globalCompositeOperation = 'source-over';
       }
       if (this.callout && sim.alive) this.drawCallout(sim, this.callout);
+      if (opts.kill && !sim.alive) this.drawKill(sim, opts.kill);
+    },
+
+    drawGem(gem, x, y, frac) {
+      const ctx = this.ctx, t = this.t, col = GEM_COL[gem.type];
+      const urgent = frac < 0.3;
+      const bob = Math.sin(t * 5) * 2;
+      ctx.globalCompositeOperation = 'lighter';
+      this.drawGlow(col, x, y + bob, 40 + (urgent ? Math.sin(t * 20) * 8 : 0));
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.translate(x, y + bob); ctx.rotate(t * 1.6);
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(0, -C.GEM_R * 0.9); ctx.lineTo(C.GEM_R * 0.65, 0); ctx.lineTo(0, C.GEM_R * 0.9); ctx.lineTo(-C.GEM_R * 0.65, 0); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      if (gem.type === 'stasis') {
+        ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) {
+          const a = (i * Math.PI) / 3 + Math.PI / 2, cx = Math.cos(a) * 5.5, cy = Math.sin(a) * 5.5;
+          ctx.beginPath(); ctx.moveTo(x - cx, y + bob - cy); ctx.lineTo(x + cx, y + bob + cy); ctx.stroke();
+        }
+      } else if (gem.type !== 'gem') {
+        ctx.fillStyle = '#0b0818'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(gem.type === 'rewind' ? '⟲' : '◌', x, y + bob + 1);
+      }
+      ctx.strokeStyle = urgent ? (Math.floor(t * 10) % 2 ? this.ghostCol : '#fff') : hexA(col, 0.8);
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x, y + bob, C.GEM_R + 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke();
+      if (frac > 0.5) {
+        ctx.strokeStyle = hexA('#ffffff', 0.25); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(x, y + bob, C.GEM_R + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (frac - 0.5) * 2); ctx.stroke();
+      }
+    },
+
+    drawGate(sim, gt) {
+      const ctx = this.ctx, t = this.t, R = C.GATE_R;
+      const age = (sim.step - gt.born) / C.HZ, left = (gt.born + gt.life - sim.step) / gt.life;
+      const grow = 0.5 + 0.5 * easeOut(Math.min(1, age / 0.35));
+      ctx.globalAlpha = left * gt.life < 1.5 * C.HZ ? 0.4 + 0.6 * Math.abs(Math.cos(t * 8)) : 1;
+      ctx.globalCompositeOperation = 'lighter';
+      this.drawGlow('#ffffff', gt.x, gt.y, 46 * grow);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.translate(gt.x, gt.y);
+      ctx.lineCap = 'round';
+      ctx.rotate(t * 1.1);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.setLineDash([9, 6]);
+      ctx.beginPath(); ctx.arc(0, 0, R * grow, 0, Math.PI * 2); ctx.stroke();
+      ctx.rotate(-t * 2.4);
+      ctx.strokeStyle = hexA(chapterCol(sim.chapter + 1), 0.9); ctx.lineWidth = 2; ctx.setLineDash([4, 7]);
+      ctx.beginPath(); ctx.arc(0, 0, (R - 7) * grow, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      ctx.strokeStyle = hexA('#ffffff', 0.55); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(gt.x, gt.y, R + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left); ctx.stroke();
+      this.drawLabel('CH ' + (sim.chapter + 1), '#ffffff', 900, 10, gt.x, gt.y);
+      ctx.globalAlpha = 1;
+    },
+
+    drawShard(sim, sh) {
+      const ctx = this.ctx, t = this.t;
+      const age = (sim.step - sh.born) / C.HZ, left = (sh.born + sh.life - sim.step) / C.HZ;
+      const grow = easeOut(Math.min(1, age / 0.25));
+      ctx.globalAlpha = left < 0.8 ? 0.35 + 0.65 * Math.abs(Math.cos(t * 10)) : 1;
+      ctx.globalCompositeOperation = 'lighter';
+      this.drawGlow(SHARD, sh.x, sh.y, 24 * grow + 2);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.translate(sh.x, sh.y); ctx.rotate(-t * 2.2);
+      const r = C.SHARD_R * grow;
+      ctx.fillStyle = SHARD;
+      ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.6, 0); ctx.lineTo(0, r); ctx.lineTo(-r * 0.6, 0); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    },
+
+    darkSprite(px) {
+      if (this.darkCv && this.darkCv.width === px) return this.darkCv;
+      const c = document.createElement('canvas'); c.width = c.height = px;
+      const g = c.getContext('2d'), h = px / 2, grad = g.createRadialGradient(h, h, px * 0.15, h, h, h);
+      grad.addColorStop(0, 'rgba(5,4,11,0)'); grad.addColorStop(1, DARK);
+      g.fillStyle = grad; g.fillRect(0, 0, px, px);
+      return (this.darkCv = c);
+    },
+
+    drawDark(sim, glowCol) {
+      const ctx = this.ctx, hx = sim.hx, hy = sim.hy, m = ctx.getTransform(), R = 200;
+      const px = Math.max(16, Math.round(2 * R * m.a)), side = px / m.a;
+      const x0 = (Math.round((sim.x - R) * m.a + m.e) - m.e) / m.a, y0 = (Math.round((sim.y - R) * m.d + m.f) - m.f) / m.d;
+      const x1 = x0 + side, y1 = y0 + side;
+      const cx0 = Math.max(0, x0), cx1 = Math.min(C.W, x1), cy0 = Math.max(0, y0), cy1 = Math.min(C.H, y1);
+      ctx.fillStyle = DARK;
+      if (cy0 > 0) ctx.fillRect(0, 0, C.W, cy0);
+      if (cy1 < C.H) ctx.fillRect(0, cy1, C.W, C.H - cy1);
+      if (cx0 > 0) ctx.fillRect(0, cy0, cx0, cy1 - cy0);
+      if (cx1 < C.W) ctx.fillRect(cx1, cy0, C.W - cx1, cy1 - cy0);
+      const sp = this.darkSprite(px);
+      ctx.drawImage(sp, (cx0 - x0) * m.a, (cy0 - y0) * m.a, (cx1 - cx0) * m.a, (cy1 - cy0) * m.a, cx0, cy0, cx1 - cx0, cy1 - cy0);
+      ctx.strokeStyle = 'rgba(150,130,255,0.3)'; ctx.lineWidth = 2;
+      roundRect(ctx, 0, 0, C.W, C.H, 18); ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const gh of sim.ghosts) {
+        const k = sim.gIdx(gh);
+        this.drawGlow(glowCol, hx[k], hy[k], 16);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      for (const gh of sim.ghosts) {
+        const k = sim.gIdx(gh);
+        ctx.beginPath(); ctx.arc(hx[k], hy[k], 3, 0, Math.PI * 2); ctx.fill();
+      }
+    },
+
+    drawKill(sim, kill) {
+      const ctx = this.ctx, hx = sim.hx, hy = sim.hy, k = kill.k;
+      const a = Math.min(1, kill.age / 0.25);
+      ctx.globalAlpha = 0.45 * a;
+      ctx.fillStyle = '#05040b';
+      roundRect(ctx, 0, 0, C.W, C.H, 18); ctx.fill();
+      ctx.globalAlpha = a;
+      const start = Math.max(kill.base, k - 90);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = hexA(this.ghostCol, 0.9); ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(hx[start], hy[start]);
+      for (let j = start + 2; j <= k; j += 2) ctx.lineTo(hx[j], hy[j]);
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter';
+      this.drawGlow(this.ghostCol, hx[k], hy[k], 30);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR + 6 + Math.sin(this.t * 10) * 2, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    },
+
+    drawKillLabel(sim, kill) {
+      const ctx = this.ctx, k = kill.k, hx = sim.hx[k], hy = sim.hy[k];
+      const x = Math.max(80, Math.min(C.W - 80, hx)), y = hy < 90 ? hy + 46 : hy - 62;
+      ctx.globalAlpha = Math.min(1, kill.age / 0.25);
+      ctx.fillStyle = 'rgba(5,4,11,0.78)';
+      roundRect(ctx, x - 70, y - 12, 140, 38, 10); ctx.fill();
+      this.drawLabel(kill.title, this.ghostCol, 900, 13, x, y);
+      this.drawLabel(kill.text, '#f2efff', 700, 12, x, y + 16);
+      ctx.globalAlpha = 1;
     },
 
     drawTimers(sim, phasing) {
@@ -360,7 +502,7 @@
 
     drawCallout(sim, c) {
       const at = c.at;
-      if (at !== sim.trap && at !== sim.gem) { this.callout = null; return; }
+      if (at !== sim.trap && at !== sim.gem && at !== sim.gate && !(sim.gem && at === sim.gem.alt) && !sim.shards.includes(at)) { this.callout = null; return; }
       const a = Math.min(1, c.life / 0.35, (c.max - c.life) / 0.2);
       const x = Math.max(72, Math.min(C.W - 72, at.x));
       if (c.below === undefined) {
@@ -472,5 +614,5 @@
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
   }
 
-  window.PS = Object.assign(window.PS || {}, { Render: R, GHOST, GEM_COL, TRAP_COL, FRIEND });
+  window.PS = Object.assign(window.PS || {}, { Render: R, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, chapterCol });
 })();

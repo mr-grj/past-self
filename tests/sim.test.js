@@ -78,7 +78,7 @@ console.log('ghost replay ok');
 const d = new Sim(3);
 for (let i = 0; i < 5; i++) d.update(0);
 d.gem = null;
-d.ghosts = [{ spawn: d.step - C.GRACE - 1, off: 0, near: false }];
+d.ghosts = [{ spawn: d.step - C.GRACE - 1, off: 0, near: false, base: 0, pi: 0 }];
 const idx = d.gIdx(d.ghosts[0]);
 d.hx[idx + 1] = d.x; d.hy[idx + 1] = d.y - 3;
 d.update(0);
@@ -102,7 +102,7 @@ console.log('collision/revive ok');
 
 {
   for (let seed = 1; seed <= 400; seed++) {
-    const s = new Sim(seed);
+    const s = new Sim(seed, 3, ['', 'rush', 'dark', 'short'][seed % 4]);
     let sum = 0, chain = 0, ghosts = 0;
     while (s.alive && s.time < 300) {
       s.update(s.botTurn());
@@ -111,8 +111,8 @@ console.log('collision/revive ok');
           chain = e.fast ? chain + 1 : 0;
           assert.strictEqual(e.pts, 10 * Math.min(1 + chain, C.MAX_MULT), 'gem points follow the multiplier');
           sum += e.pts; if (e.gemType === 'gem') ghosts++;
-        } else if (e.type === 'graze') sum += e.pts;
-        else if (e.type === 'skim') sum += e.pts;
+        } else if (e.type === 'graze' || e.type === 'skim' || e.type === 'gate' || e.type === 'shard') sum += e.pts;
+        else if (e.type === 'fade') ghosts--;
         else if (e.type === 'expire') { ghosts++; chain = 0; }
         else if (e.type === 'ghost' && e.cause === 'echo') ghosts++;
         else if (e.type === 'rewind') ghosts--;
@@ -126,6 +126,7 @@ console.log('collision/revive ok');
 }
 
 require('./rules2.test.js');
+require('./rules3.test.js');
 
 assert.strictEqual(dailyNumber('2026-12-01'), 1);
 assert.strictEqual(Replay.dayFromNumber(12), '2026-12-12');

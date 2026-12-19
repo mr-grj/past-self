@@ -49,7 +49,7 @@
   function encode(meta, rec) {
     const w = new Writer();
     const rules = meta.rules || (meta.daily ? PS.rulesFor(dayFromNumber(meta.dailyNumber)) : PS.RULES);
-    if (rules !== 1 && rules !== 2) throw new Error('unknown rules');
+    if (!(rules >= 1 && rules <= PS.RULES)) throw new Error('unknown rules');
     w.u8(rules);
     w.u8((meta.daily ? 1 : 0) | (meta.haunt && !meta.daily ? 2 : 0));
     w.u32(meta.seed >>> 0);
@@ -64,7 +64,7 @@
     if (typeof str !== 'string' || str.length > MAX_CODE || !/^[A-Za-z0-9_-]+$/.test(str)) throw new Error('bad replay');
     const r = new Reader(b64urlDecode(str));
     const rules = r.u8();
-    if (rules !== 1 && rules !== 2) throw new Error('unknown replay version');
+    if (!(rules >= 1 && rules <= PS.RULES)) throw new Error('unknown replay version');
     const flags = r.u8();
     const rep = { rules, daily: !!(flags & 1), haunt: !(flags & 1) && !!(flags & 2), seed: r.u32(), dailyNumber: r.varint() };
     rep.skin = r.str(); rep.ghost = r.str(); rep.name = r.str();
@@ -80,6 +80,7 @@
     }
     rep.runs = inputs; rep.steps = total;
     if (rep.daily) rep.day = dayFromNumber(rep.dailyNumber);
+    rep.twist = rep.daily && rules > 2 ? PS.twistFor(rep.day) : '';
     return rep;
   }
 
@@ -87,7 +88,7 @@
 
   class Player {
     constructor(rep, track) {
-      this.rep = rep; this.sim = new PS.Sim(rep.seed, rep.rules);
+      this.rep = rep; this.sim = new PS.Sim(rep.seed, rep.rules, rep.twist);
       if (track) this.sim.haunt = track;
       this.ri = 0; this.left = rep.runs.length ? rep.runs[0][1] : 0;
     }
@@ -168,6 +169,27 @@
     return trackOf(p.sim, null);
   }
 
+  const round10 = (v) => Math.round(v / 10) * 10;
+  async function par(day, pause) {
+    const seed = PS.dailySeed(day), rules = PS.rulesFor(day), twist = PS.twistFor(day), scores = [];
+    let n = 0;
+    for (let k = 0; k < 12; k++) {
+      const rnd = PS.mulberry32(k * 7919 + 13), s = new PS.Sim(seed, rules, twist);
+      let wild = 0, wt = 0;
+      while (s.time < 300) {
+        if (!s.alive && (s.revived || !s.revive())) break;
+        if (k && s.step % 12 === 0 && rnd() < 0.04) { wild = 6 + Math.floor(rnd() * 10); wt = Math.floor(rnd() * 3) - 1; }
+        s.update(wild-- > 0 ? wt : s.botTurn());
+        s.events.length = 0;
+        if (pause && ++n % 200 === 0) await pause();
+      }
+      scores.push(s.score);
+    }
+    scores.sort((a, b) => a - b);
+    const silver = Math.min(1500, Math.max(500, round10(scores[8])));
+    return [round10(silver * 0.45), silver, silver * 2];
+  }
+
   function encodeHaunt(friendCode, code) { return friendCode + '.' + code; }
   function decodeHaunt(str) {
     if (typeof str !== 'string' || str.length > MAX_CODE * 2 + 1) throw new Error('bad haunt');
@@ -178,7 +200,7 @@
     return { friend, mine, friendCode: parts[0], code: parts[1] };
   }
 
-  const api = { Recorder, encode, decode, verify, verifyAsync, Player, dayFromNumber, track, trackSync, encodeHaunt, decodeHaunt, MAX_CODE, HAUNT_STEPS };
+  const api = { Recorder, encode, decode, verify, verifyAsync, Player, dayFromNumber, track, trackSync, encodeHaunt, decodeHaunt, par, MAX_CODE, HAUNT_STEPS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, { Replay: api });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -102,9 +102,11 @@
       <button id="btn-daily" class="btn big daily mode">
         <span class="mode-title">DAILY CHALLENGE <span id="daily-num" class="num"></span></span>
         <small id="daily-sub">Same level for everyone today</small>
+        <span id="daily-medals" class="medals hidden" aria-label="Medal targets"></span>
       </button>
       <div class="row">
         <button id="btn-shop" class="btn small">SKINS</button>
+        <button id="btn-records" class="btn small">RECORDS</button>
         <button id="btn-board" class="btn small hidden">LEADERBOARD</button>
         <button id="btn-tip" class="btn small hidden">♥ TIP</button>
       </div>
@@ -140,10 +142,11 @@
       <div id="over-score" class="score">0</div>
       <div id="over-best" class="best-line"></div>
       <div id="over-era" class="best-line eraup hidden"></div>
+      <div id="over-medal" class="medal-line hidden"></div>
       <div class="stats">
         <div><b id="st-gems">0</b><small>gems</small></div>
         <div><b id="st-chain">×1</b><small>chain</small></div>
-        <div><b id="st-ghosts">0</b><small>ghosts</small></div>
+        <div><b id="st-chapter">1</b><small>chapter</small></div>
         <div><b id="st-time">0s</b><small>time</small></div>
         <div class="st-coins"><b id="st-coins">+0</b><small>coins</small></div>
       </div>
@@ -230,9 +233,27 @@
       <div class="tabs" id="shop-tabs">
         <button data-tab="trail" class="on">YOU</button>
         <button data-tab="ghost">YOUR PAST</button>
+        <button data-tab="rift">RIFT</button>
       </div>
       <div id="shop-season" class="season hidden"></div>
+      <p id="shop-note" class="shop-note hidden">The rift is where your past selves step out</p>
       <div id="shop-grid" class="scroll"></div>
+    </div>
+  </section>
+
+  <section id="records" class="screen hidden">
+    <div class="panel fixed">
+      <div class="panel-head">
+        <button id="btn-records-back" class="chip" aria-label="Back">←</button>
+        <h2>RECORDS</h2>
+        <span id="records-count" class="rec-count"></span>
+      </div>
+      <div class="tabs" id="records-tabs">
+        <button data-tab="runs" class="on">BEST RUNS</button>
+        <button data-tab="log">LOGBOOK</button>
+      </div>
+      <p id="records-empty" class="board-status hidden">Your five best runs land here, ready to watch and share.</p>
+      <ol id="records-list" class="scroll records-list"></ol>
     </div>
   </section>
 

@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const { serve } = require('./serve.js');
 const FX = require('./fixtures.js')();
+const { twistFor } = require('../../src/sim.js');
+const TODAY_TWIST = twistFor(FX.day);
 const REPO = path.join(__dirname, '../..');
 const PORT = +(process.env.UI_PORT || 18180);
 const BASE = `http://127.0.0.1:${PORT}/`;
@@ -267,7 +269,8 @@ test('race your best on the daily', async (cfg) => {
   await vis(p, '#menu');
   await p.click('#btn-daily');
   await vis(p, '#hint');
-  check(!(await p.locator('#hint-extra').isVisible()), 'race hint only shows once');
+  if (TODAY_TWIST) check(/^Today's twist: /.test(await txt(p, '#hint-extra')), 'race hint only shows once, the twist stays');
+  else check(!(await p.locator('#hint-extra').isVisible()), 'race hint only shows once');
   await p.goto(BASE + '?bot=1&daily=1&ff=8&mocklb=12&lat=20');
   await vis(p, '#pace');
   await until(p, () => /ahead|behind|Level/.test(document.getElementById('pace').textContent));
@@ -280,7 +283,9 @@ test('no race without a best, and none in normal runs', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await p.click('#btn-daily');
   await vis(p, '#hint');
-  check(!(await p.locator('#pace').isVisible()) && !(await p.locator('#hint-extra').isVisible()), 'clean with no best yet');
+  check(!(await p.locator('#pace').isVisible()), 'no pace pill with no best yet');
+  if (TODAY_TWIST) check(/^Today's twist: /.test(await txt(p, '#hint-extra')), 'only the twist of the day is explained');
+  else check(!(await p.locator('#hint-extra').isVisible()), 'clean with no best yet');
   return p;
 });
 
@@ -439,7 +444,7 @@ test('board and skins panels keep one size across tabs and states', async (cfg) 
 async function tapDraw(p) {
   await p.evaluate(() => {
     const R = PS.Render, d = R.draw;
-    R.draw = function (sim, skin, o) { window.__sim = sim; window.__best = !!(o && o.best); return d.apply(this, arguments); };
+    R.draw = function (sim, skin, o) { window.__sim = sim; window.__best = !!(o && o.best); window.__opts = o ? Object.assign({}, o) : {}; return d.apply(this, arguments); };
   });
 }
 const heading = (p) => p.evaluate(() => window.__sim.h);
@@ -816,10 +821,12 @@ test('field guide: beside the board on wide screens, in pause on phones', async 
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await vis(p, '#menu');
   const rows = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi')].map((li) => [li.dataset.id, li.querySelector('b').textContent, li.classList.contains('unknown')]));
-  check(rows.length === 6, 'six items');
+  check(rows.length === 9, 'nine items');
   check(rows.slice(0, 3).every((r) => !r[2]) && rows.slice(3).every((r) => r[1] === '???' && r[2]), 'new items start undiscovered: ' + JSON.stringify(rows));
   const hints = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi.unknown small')].map((e) => e.textContent));
-  check(hints.join('|') === 'Can appear after 5 gems|Can appear after 6 gems|Can appear after 6 gems', 'hints say what is possible, not promised: ' + hints);
+  check(hints.join('|') === 'Can appear after 5 gems|Can appear after 2 gems|Can appear in chapter 3|Can appear after 8 gems|Can appear after 6 gems|Can appear after 6 gems', 'hints say what is possible, not promised: ' + hints);
+  const cut = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi-t small')].filter((e) => e.scrollWidth > e.clientWidth + 1).length);
+  check(cfg !== 'desktop' || cut === 0, 'no guide text is cut off: ' + cut);
   if (cfg === 'desktop') {
     await vis(p, '#rail #guide');
     const box = await p.evaluate(() => { const g = document.getElementById('guide').getBoundingClientRect(), s = document.getElementById('side').getBoundingClientRect(); return { gap: s.top - g.bottom, left: g.left === s.left, w: g.width }; });
@@ -831,7 +838,7 @@ test('field guide: beside the board on wide screens, in pause on phones', async 
   await p.click('#btn-pause');
   await vis(p, '#pause');
   check((await p.locator('#pause .pause-guide').isVisible()) === (cfg === 'phone'), 'pause shows the guide only when there is no rail');
-  check((await p.locator('#pause-guide-list .gi').count()) === 6, 'pause guide lists all items');
+  check((await p.locator('#pause-guide-list .gi').count()) === 9, 'pause guide lists all items');
   await noOverflow(p);
   await shot(p, 'pause-guide');
   return p;
@@ -863,18 +870,166 @@ for (const [force, name, trap] of [['stasis', 'STASIS', false], ['haste', 'HASTE
 }
 
 test('a run with new items replays and verifies', async (cfg) => {
-  const p = await open(cfg, Object.assign({}, base, { seen: { stasis: true, haste: true, echo: true } }), '?bot=1&seed=24&ff=400&go=over&mocklb=12&lat=20');
+  const p = await open(cfg, Object.assign({}, base, { seen: { stasis: true, haste: true, echo: true, gate: true, shard: true, fork: true } }), `?bot=1&seed=${FX.rich.seed}&ff=400&go=over&mocklb=12&lat=20`);
   await vis(p, '#over');
+  check((await txt(p, '#st-chapter')) === String(FX.rich.chapter), 'chapter stat: ' + (await txt(p, '#st-chapter')));
   await p.click('#btn-watch');
+  await vis(p, '#watchbar');
+  await tapDraw(p);
+  await until(p, () => window.__sim && window.__sim.rules === 3, null, 4000);
+  await p.click('#btn-speed'); await p.click('#btn-speed');
+  await vis(p, '#watchend', 40000);
+  check(/verified/.test(await txt(p, '#we-sub')), 'rules 3 replay verified: ' + (await txt(p, '#we-sub')));
+  check(await p.evaluate((fx) => window.__sim.gates >= 1 && window.__sim.shardsGot === fx.shards && window.__sim.score === fx.score, FX.rich), 'the replay passed a gate and took the same shards');
+  return p;
+}, { timeout: 60000 });
+
+test('rules 2 replay links still play and verify', async (cfg) => {
+  const p = await open(cfg, base, '?mocklb=12&lat=20#w=' + FX.rules2.code);
   await vis(p, '#watchbar');
   await tapDraw(p);
   await until(p, () => window.__sim && window.__sim.rules === 2, null, 4000);
   await p.click('#btn-speed'); await p.click('#btn-speed');
   await vis(p, '#watchend', 40000);
-  check(/verified/.test(await txt(p, '#we-sub')), 'rules 2 replay verified: ' + (await txt(p, '#we-sub')));
-  check(await p.evaluate(() => window.__sim.freezes >= 1 && window.__sim.skims >= 1), 'the replay included a stasis and a skim');
+  check((await txt(p, '#we-score')).replace(/\D/g, '') === String(FX.rules2.score), 'rules 2 score reproduced');
+  check(/verified/.test(await txt(p, '#we-sub')), 'rules 2 replay verified');
   return p;
 }, { timeout: 60000 });
+
+for (const [force, name] of [['gate', 'GATE'], ['fork', 'FORK'], ['shard', 'SHARD']]) {
+  test(`${force}: first meeting explains it and the guide learns it`, async (cfg) => {
+    const p = await open(cfg, Object.assign({}, base, { seen: {} }), `?bot=1&seed=77&ff=2&force=${force}&mocklb=12&lat=20`);
+    await tapDraw(p);
+    await until(p, () => !!window.__sim, null, 4000);
+    await until(p, (f) => JSON.parse(localStorage.getItem('pastself.v1')).seen[f] === true, force, 15000);
+    const row = await p.evaluate((f) => { const li = document.querySelector(`#guide-list [data-id="${f}"]`); return [li.querySelector('b').textContent, li.classList.contains('unknown')]; }, force);
+    check(row[0] === name && !row[1], 'guide row discovered: ' + row);
+    check(await p.evaluate((n) => !!PS.Render.callout && PS.Render.callout.name === n, name), 'callout on the field');
+    await shot(p, `${force}-callout`);
+    if (force === 'gate') {
+      await until(p, () => window.__sim.chapter === 2, null, 15000);
+      await until(p, () => document.getElementById('hud-mode').textContent === 'CHAPTER 2', null, 2000);
+      const moved = await p.evaluate(() => { const s = window.__sim; return [s.ox, s.oy, s.hx[s.base], s.hy[s.base], s.base > 0]; });
+      check(moved[4] && Math.abs(moved[0] - moved[2]) < 0.01 && Math.abs(moved[1] - moved[3]) < 0.01, 'rift moved to the gate pass: ' + moved);
+      await shot(p, 'gate-passed');
+    } else if (force === 'fork') {
+      check(await p.evaluate(() => { const g = window.__sim.gem; return !!g.alt && Math.hypot(g.x - g.alt.x, g.y - g.alt.y) >= 199; }), 'two gems apart');
+      const gems = await p.evaluate(() => window.__sim.gems);
+      await until(p, (n) => window.__sim.gems > n, gems, 15000);
+    } else {
+      await until(p, () => window.__sim.shardsGot >= 1, null, 15000);
+    }
+    return p;
+  }, { timeout: 60000 });
+}
+
+test('kill-cam shows the move that got you, and a tap skips it', async (cfg) => {
+  const p = await open(cfg, base, `?bot=1&seed=197&ff=${Math.max(0, Math.floor(FX.seed197.time) - 2)}&mocklb=12&lat=20`);
+  await tapDraw(p);
+  await p.evaluate(() => { const R = PS.Render, t = R.drawKill; R.drawKill = function (sim, kill) { window.__kill = { title: kill.title, text: kill.text, at: performance.now() }; return t.apply(this, arguments); }; });
+  await until(p, () => !!window.__kill, null, 20000);
+  const k = await p.evaluate(() => window.__kill);
+  check(k.title === `PAST YOU #${FX.seed197.killer}`, 'kill-cam names the killer: ' + k.title);
+  check(/^your move at \d+\.\ds$/.test(k.text), 'kill-cam names the moment: ' + k.text);
+  await sleep(250);
+  await shot(p, 'kill-cam');
+  await sleep(200);
+  const t0 = Date.now();
+  if (cfg === 'phone') await p.touchscreen.tap(200, 500); else await p.keyboard.press('Space');
+  await p.locator('#continue:not(.hidden), #over:not(.hidden)').first().waitFor({ timeout: 3000 });
+  check(Date.now() - t0 < 800, 'a tap skips the kill-cam: ' + (Date.now() - t0) + 'ms');
+  return p;
+}, { timeout: 60000 });
+
+test('daily medals: targets on the button, a medal on the over screen', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { name: 'Me' }), '?mocklb=12&lat=20');
+  await vis(p, '#daily-medals', 10000);
+  const par = (await save(p)).daily.par;
+  check(par.length === 3 && par[0] < par[1] && par[1] < par[2], 'targets computed and saved: ' + par);
+  const shown = await p.evaluate(() => [...document.querySelectorAll('#daily-medals .md')].map((e) => e.textContent.replace(/\D/g, '')));
+  check(shown.join() === par.join(), 'button shows the three targets');
+  if (TODAY_TWIST) check(/^Twist: /.test(await txt(p, '#daily-sub')), 'button names the twist');
+  await noOverflow(p);
+  await shot(p, 'menu-medals');
+  await p.goto(BASE + '?bot=1&daily=1&ff=300&go=over&mocklb=12&lat=20');
+  await vis(p, '#over-medal', 10000);
+  const sv = await save(p), score = sv.daily.best, m = par.filter((v) => score >= v).length;
+  check(sv.daily.medal === m, `medal saved: ${sv.daily.medal} for ${score} vs ${par}`);
+  const line = await txt(p, '#over-medal');
+  check(m === 3 ? /Top medal today/.test(line) : new RegExp(`more for (bronze|silver|gold)`).test(line), 'medal line: ' + line);
+  await sleep(900);
+  await noOverflow(p);
+  await shot(p, 'over-medal');
+  return p;
+}, { timeout: 60000 });
+
+test('records: best runs are kept, watchable, and the logbook fills in', async (cfg) => {
+  const p = await open(cfg, base, '?bot=1&seed=197&ff=300&go=over&mocklb=12&lat=20');
+  await vis(p, '#over');
+  const sv = await save(p);
+  check(sv.hall.length === 1 && sv.hall[0].score === FX.seed197.score, 'run kept in the hall');
+  await p.click('#btn-over-menu');
+  await vis(p, '#menu');
+  await p.click('#btn-records');
+  await vis(p, '#records');
+  check((await txt(p, '#records-count')) === '1/5', 'count');
+  check((await p.locator('.hall-row').count()) === 1, 'one run listed');
+  check(new RegExp(FX.seed197.score.toLocaleString('en-US')).test(await txt(p, '.hall-row')), 'score shown');
+  await sleep(350);
+  await tapTarget(p, '.hall-share');
+  await noOverflow(p);
+  await shot(p, 'records-runs');
+  await p.click('.hall-row');
+  await vis(p, '#watchbar');
+  await p.click('#btn-watch-exit');
+  await vis(p, '#records');
+  await p.click('#records-tabs [data-tab=log]');
+  await sleep(450);
+  check((await p.locator('#records-list .log').count()) === 12, 'twelve logbook entries');
+  const got = await p.locator('#records-list .log.got').count();
+  check((await txt(p, '#records-count')) === `${got}/12`, 'logbook count');
+  await noOverflow(p);
+  await shot(p, 'records-logbook');
+  await p.click('#btn-records-back');
+  await vis(p, '#menu');
+  return p;
+});
+
+test('rift skins: buy one and your rift wears it', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { coins: 900 }), '?mocklb=12&lat=20');
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=rift]');
+  await vis(p, '#shop-note');
+  const before = (await save(p)).coins;
+  await p.locator('.skin', { hasText: 'Aurora' }).click();
+  await p.locator('.toast', { hasText: 'Unlocked' }).waitFor();
+  const sv = await save(p);
+  check(sv.rift === 'aurora' && sv.rifts.includes('aurora') && sv.coins === before - 400, 'bought and equipped');
+  await noOverflow(p);
+  await shot(p, 'shop-rift');
+  await p.click('#btn-shop-back');
+  await tapDraw(p);
+  await p.click('#btn-play');
+  await vis(p, '#hint');
+  await until(p, () => window.__opts && window.__opts.rift === '#5cffb0', null, 3000);
+  return p;
+});
+
+test('lights out twist darkens the field but keeps ghosts and gems visible', async (cfg) => {
+  const p = await open(cfg, base, '?bot=1&daily=1&twist=dark&ff=6&mocklb=12&lat=20');
+  await tapDraw(p);
+  await until(p, () => window.__opts && window.__opts.dark === true && window.__sim.twist === 'dark', null, 5000);
+  await sleep(300);
+  await shot(p, 'twist-dark');
+  await p.goto(BASE + '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  await tapDraw(p);
+  await p.click('#btn-play');
+  await vis(p, '#hint');
+  await sleep(200);
+  check(await p.evaluate(() => window.__opts.dark === false && window.__sim.twist === ''), 'normal runs never get a twist');
+  return p;
+});
 
 test('replay links from before the new items still play and verify', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20#w=' + FX.rules1.code);

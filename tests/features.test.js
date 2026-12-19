@@ -23,6 +23,11 @@ const run = (o) => Object.assign({ score: 100, gems: 5, grazes: 0, time: 30, bes
   const h2 = F.hauntFingerprint(PS, Replay, { rules: 2 });
   assert.strictEqual(h2, F.EXPECTED_HAUNT_R2, `rules 2 haunt fingerprint ${h2} must equal ${F.EXPECTED_HAUNT_R2}`);
   console.log(`rules 2 fingerprint ok (${f2}, haunt ${h2})`);
+  const f3 = F.fingerprint(PS, Replay, { rules: 3 });
+  assert.strictEqual(f3, F.EXPECTED_R3, `rules 3 fingerprint ${f3} must equal ${F.EXPECTED_R3}`);
+  const h3 = F.hauntFingerprint(PS, Replay, { rules: 3 });
+  assert.strictEqual(h3, F.EXPECTED_HAUNT_R3, `rules 3 haunt fingerprint ${h3} must equal ${F.EXPECTED_HAUNT_R3}`);
+  console.log(`rules 3 fingerprint ok (${f3}, haunt ${h3})`);
 }
 
 {
@@ -57,7 +62,8 @@ const run = (o) => Object.assign({ score: 100, gems: 5, grazes: 0, time: 30, bes
   const coins = Save.data.coins;
   let r = Save.applyRun(run({ score: 0, gems: 0, time: 40, nemesisN: 5, nemesisSpawnSec: 20 }), false);
   assert.strictEqual(r.nemesisBonus, NEMESIS_BONUS, 'bonus when the nemesis appeared, you outlasted it 10s and it never got you');
-  assert.strictEqual(Save.data.coins, coins + NEMESIS_BONUS + r.completed.reduce((a, m) => a + m.reward, 0));
+  assert.deepStrictEqual(r.logged.map((e) => e.name), ['Old grudge'], 'outlasting the nemesis is a logbook entry');
+  assert.strictEqual(Save.data.coins, coins + NEMESIS_BONUS + r.completed.reduce((a, m) => a + m.reward, 0) + r.logged.reduce((a, e) => a + e.reward, 0));
   assert.strictEqual(Save.applyRun(run({ time: 40, nemesisN: 5, nemesisSpawnSec: 20, killers: [5] }), false).nemesisBonus, 0, 'no bonus if it caught you');
   assert.strictEqual(Save.applyRun(run({ time: 20 + NEMESIS_SEC - 0.5, nemesisN: 5, nemesisSpawnSec: 20 }), false).nemesisBonus, 0, 'no bonus under 10s');
   assert.strictEqual(Save.applyRun(run({ time: 40, nemesisN: 5, nemesisSpawnSec: -1 }), false).nemesisBonus, 0, 'no bonus if it never appeared');
@@ -263,11 +269,56 @@ const pause = () => Promise.resolve();
     assert.strictEqual(St.MISSIONS[skimT].text(1), 'Skim past a trap without touching it');
     assert.strictEqual(St.MISSIONS[skimT].text(3), 'Skim past 3 traps in one run');
     const ids = St.ITEMS.map((i) => i.id).join();
-    assert.strictEqual(ids, 'gem,rewind,phase,stasis,haste,echo');
+    assert.strictEqual(ids, 'gem,rewind,phase,stasis,shard,fork,gate,haste,echo');
     assert(St.ITEMS.every((i) => /^#[0-9a-f]{6}$/.test(i.color) && i.text.length <= 28 && !/\u2014/.test(i.text)), 'item copy is short and has no em dashes');
+    assert(St.ITEMS.every((i) => !i.fresh || /^(after \d+ gems|in chapter \d+)$/.test(i.from)), 'undiscovered items say when they can appear');
     const sql = require('fs').readFileSync(require('path').join(__dirname, '../supabase/schema.sql'), 'utf8');
-    assert(sql.includes(`when p_day >= date '${PS.RULES2_DAY}' then 2`), 'server and client switch rules on the same day');
+    assert(sql.includes(`when p_day >= date '${PS.RULES3_DAY}' then 3 when p_day >= date '${PS.RULES2_DAY}' then 2`), 'server and client switch rules on the same days');
     console.log('items, seen flags and new missions ok');
+  }
+
+  {
+    const d = fresh({ hall: [{ score: 50, gems: 2, time: 9, at: 1, code: 'AAAA' }, { score: 'x', code: 'AAAA' }, { score: 70, code: '<script>' }, { score: 90, code: 'A'.repeat(30000) }],
+      log: { gate: true, nope: true, gold: 'yes' }, rifts: ['echo', 'solar', 'fake'], rift: 'fake', daily: { day: St.today(), par: [300, 200, 100], medal: 9 } });
+    assert(d.hall.length === 1 && d.hall[0].score === 50 && d.hall[0].chapter === 1, 'hall keeps only clean entries');
+    assert.deepStrictEqual(Object.keys(d.log), ['gate'], 'logbook keeps known, true entries');
+    assert(d.rifts.join() === 'echo,solar' && d.rift === 'echo', 'rifts sanitized');
+    assert(d.daily.par.length === 0 && d.daily.medal === 3, 'bad medal targets dropped, medal clamped');
+
+    fresh();
+    for (let i = 1; i <= 7; i++) Save.applyRun(run({ score: i * 100, replay: 'R' + i, chapter: i % 3 + 1 }), false, '');
+    assert.deepStrictEqual(Save.data.hall.map((h) => h.score), [700, 600, 500, 400, 300], 'hall keeps the five best runs');
+    let r = Save.applyRun(run({ score: 450, replay: 'R8' }), false, '');
+    assert.strictEqual(r.hallRank, 4, 'a new entry reports its place');
+    r = Save.applyRun(run({ score: 10, replay: 'R9' }), false, '');
+    assert.strictEqual(r.hallRank, 0, 'weak runs do not enter');
+    r = Save.applyRun(run({ score: 5000, replay: 'H' }), false, '', { haunt: true });
+    assert(r.hallRank === 0 && Save.data.hall[0].score === 700, 'haunt runs never enter the hall');
+
+    fresh();
+    const coins = Save.data.coins;
+    r = Save.applyRun(run({ score: 1200, chapter: 2, shards: 9, replay: 'X' }), false, '');
+    const names = r.logged.map((e) => e.name).sort();
+    assert.deepStrictEqual(names, ['Four digits', 'Gatecrasher', 'Scavenger'], 'logbook entries earned: ' + names);
+    const paid = r.logged.reduce((a, e) => a + e.reward, 0);
+    assert.strictEqual(Save.data.coins, coins + r.coins + paid + r.completed.reduce((a, m) => a + m.reward, 0), 'logbook pays coins');
+    r = Save.applyRun(run({ score: 1200, chapter: 2, shards: 9, replay: 'Y' }), false, '');
+    assert.strictEqual(r.logged.length, 0, 'each entry pays once');
+    assert(St.LOG.every((e) => e.text.length <= 32 && !/\u2014/.test(e.text + e.name)), 'logbook copy is short');
+
+    fresh();
+    const day = St.today();
+    Save.data.daily.par = [100, 300, 600];
+    r = Save.applyRun(run({ score: 350, replay: 'D' }), true, day);
+    assert(r.medal === 2 && r.medalUp && Save.data.daily.medal === 2, 'silver for beating the silver target');
+    r = Save.applyRun(run({ score: 120, replay: 'E' }), true, day);
+    assert(r.medal === 1 && !r.medalUp && Save.data.daily.medal === 2, 'the best medal of the day sticks');
+    r = Save.applyRun(run({ score: 700, replay: 'F' }), true, day);
+    assert(r.medal === 3 && r.logged.some((e) => e.name === 'Gold standard'), 'gold earns its logbook entry');
+    assert.strictEqual(St.medalFor(50, []), 0, 'no targets, no medal');
+    const chapT = St.MISSIONS.findIndex((m) => m.stat === 'chapter'), shardT = St.MISSIONS.findIndex((m) => m.stat === 'shards');
+    assert(chapT > 10 && shardT > 10, 'new missions appended');
+    console.log('hall, logbook, medals and rifts ok');
   }
 
   console.log('FEATURE TESTS PASSED');

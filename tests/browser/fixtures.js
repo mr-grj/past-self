@@ -1,13 +1,13 @@
 const path = require('path');
 const PS = require(path.join(__dirname, '../../src/sim.js'));
 const Replay = require(path.join(__dirname, '../../src/replay.js'));
-const { Sim, mulberry32, dailySeed, dailyNumber, dayKey, rulesFor, C } = PS;
+const { Sim, mulberry32, dailySeed, dailyNumber, dayKey, rulesFor, twistFor, C } = PS;
 module.exports = function fixtures() {
 const day = dayKey();
 const enc = (o, rec) => Replay.encode(Object.assign({ daily: false, dailyNumber: 0, skin: 'comet', ghost: 'crimson', name: 'Alex' }, o), rec);
-function botRun(seed, perturb, maxSec, rules) {
+function botRun(seed, perturb, maxSec, rules, twist) {
   const rnd = mulberry32(perturb * 7919 + 13);
-  const s = new Sim(seed, rules), rec = new Replay.Recorder();
+  const s = new Sim(seed, rules, twist), rec = new Replay.Recorder();
   let wild = 0, wt = 0;
   const kills = [], spawns = {};
   while (s.alive && s.time < (maxSec || 300)) {
@@ -21,7 +21,7 @@ function botRun(seed, perturb, maxSec, rules) {
 const out = { day };
 {
   let best = null;
-  for (let i = 1; i < 30; i++) { const r = botRun(dailySeed(day), i, 300, rulesFor(day)); if (r.s.score > 0 && (!best || r.s.score > best.s.score) && r.s.time < 90) best = r; }
+  for (let i = 1; i < 30; i++) { const r = botRun(dailySeed(day), i, 300, rulesFor(day), twistFor(day)); if (r.s.score > 0 && (!best || r.s.score > best.s.score) && r.s.time < 90) best = r; }
   out.todayBest = { code: enc({ daily: true, seed: best.s.seed, dailyNumber: dailyNumber(day), name: 'Me', score: best.s.score }, best.rec), score: best.s.score, time: best.s.time };
   out.friendDaily = { code: enc({ daily: true, seed: best.s.seed, dailyNumber: dailyNumber(day), score: best.s.score }, best.rec), time: best.s.time };
 }
@@ -64,6 +64,15 @@ const out = { day };
   const s = new Sim(4040, 1), rec = new Replay.Recorder();
   while (s.alive && s.time < 300) { const t = s.botTurn(); rec.push(t); s.update(t); }
   out.rules1 = { code: enc({ rules: 1, seed: 4040, score: s.score, name: 'Oldie' }, rec), score: s.score };
+}
+{
+  const s = new Sim(4041, 2), rec = new Replay.Recorder();
+  while (s.alive && s.time < 300) { const t = s.botTurn(); rec.push(t); s.update(t); }
+  out.rules2 = { code: enc({ rules: 2, seed: 4041, score: s.score, name: 'Twoie' }, rec), score: s.score };
+}
+for (let seed = 1; seed < 400 && !out.rich; seed++) {
+  const r = botRun(seed, 0, 120);
+  if (r.s.gates >= 1 && r.s.shardsGot >= 1 && r.s.time < 60) out.rich = { seed, chapter: r.s.chapter, shards: r.s.shardsGot, score: r.s.score };
 }
 return out;
 };

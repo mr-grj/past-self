@@ -5,7 +5,7 @@ const Replay = require('../src/replay.js');
 const drain = (s) => s.drainEvents();
 const events = (s, type) => s.events.filter((e) => e.type === type);
 function warm(seed, steps, rules) {
-  const s = new Sim(seed, rules);
+  const s = new Sim(seed, rules || 2);
   s.phaseUntil = Infinity;
   for (let i = 0; i < steps; i++) { s.update(i % 240 < 120 ? 1 : 0); s.trap = null; }
   assert(s.alive && s.step === steps, 'warm-up survives');
@@ -17,12 +17,13 @@ function grab(s, type) {
   s.update(0);
 }
 
-assert.strictEqual(RULES, 2);
+assert.strictEqual(RULES, 3);
 assert.strictEqual(rulesFor('2026-12-12'), 1);
 assert.strictEqual(rulesFor(RULES2_DAY), 2);
-assert.strictEqual(new Sim(1).rules, 2, 'new runs use the latest rules');
+assert.strictEqual(new Sim(1).rules, RULES, 'new runs use the latest rules');
 assert.strictEqual(new Sim(1, 1).rules, 1);
-assert.strictEqual(new Sim(1, 7).rules, 2, 'unknown rules fall back to the latest');
+assert.strictEqual(new Sim(1, 2).rules, 2);
+assert.strictEqual(new Sim(1, 7).rules, RULES, 'unknown rules fall back to the latest');
 console.log('rules selection ok');
 
 {
@@ -160,7 +161,7 @@ console.log('rules selection ok');
 {
   let spawns = 0, hits = 0;
   for (let seed = 1; seed <= 400; seed++) {
-    const s = new Sim(seed);
+    const s = new Sim(seed, 2);
     while (s.alive && s.time < 200) {
       const tp = s.trap; s.trap = null; const t = s.botTurn(); s.trap = tp;
       s.update(t);
@@ -182,7 +183,7 @@ console.log('rules selection ok');
 {
   let hits = 0, deaths = 0;
   for (let seed = 1; seed <= 200; seed++) {
-    const s = new Sim(seed);
+    const s = new Sim(seed, 2);
     while (s.alive && s.time < 200) { s.update(s.botTurn()); for (const e of drain(s)) if (e.type === 'trap') hits++; }
     deaths++;
   }
@@ -195,7 +196,7 @@ console.log('rules selection ok');
   let checked = 0;
   for (let seed = 1; seed < 3000 && Object.values(want).some((v) => v < 2); seed++) {
     const rec = new Replay.Recorder();
-    const s = new Sim(seed);
+    const s = new Sim(seed, 2);
     const kinds = new Set();
     let revived = false;
     while (s.time < 600) {
@@ -238,13 +239,13 @@ console.log('rules selection ok');
   assert.strictEqual(Replay.decode(Replay.encode(meta, new Replay.Recorder())).rules, 2, 'daily encode defaults to the rules of its day');
   const oldMeta = Object.assign({}, meta, { seed: dailySeed(old), dailyNumber: dailyNumber(old) });
   assert.strictEqual(Replay.decode(Replay.encode(oldMeta, new Replay.Recorder())).rules, 1);
-  const bytes = Buffer.from(Replay.encode(meta, new Replay.Recorder()), 'base64url'); bytes[0] = 3;
+  const bytes = Buffer.from(Replay.encode(meta, new Replay.Recorder()), 'base64url'); bytes[0] = 9;
   assert.throws(() => Replay.decode(bytes.toString('base64url')), /version/, 'unknown versions refused');
   console.log('daily rules cutover ok');
 }
 
 {
-  const s = new Sim(5), t = new Sim(5);
+  const s = new Sim(5, 2), t = new Sim(5, 2);
   const log = [];
   while (s.alive && s.time < 300) { const x = s.botTurn(); log.push(x); s.update(x); }
   for (const x of log) t.update(x);

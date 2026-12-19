@@ -178,7 +178,7 @@ $$;
 
 create or replace function private.rules_for(p_day date) returns int
 language sql immutable set search_path = '' as $$
-  select case when p_day >= date '2026-12-18' then 2 else 1 end
+  select case when p_day >= date '2026-12-19' then 3 when p_day >= date '2026-12-18' then 2 else 1 end
 $$;
 
 create or replace function private.check_replay(p_day date, p_score int, p_gems int, p_replay text) returns real
