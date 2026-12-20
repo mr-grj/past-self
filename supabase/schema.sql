@@ -141,7 +141,7 @@ begin
   if p_replay is null or p_replay !~ '^[A-Za-z0-9_-]+$' or length(p_replay) % 4 = 1 then raise exception 'bad replay'; end if;
   b := decode(rpad(translate(p_replay, '-_', '+/'), (length(p_replay) + 3) / 4 * 4, '='), 'base64');
   n := length(b);
-  if n < 6 or get_byte(b, 0) not in (1, 2) then raise exception 'bad replay'; end if;
+  if n < 6 or get_byte(b, 0) not in (1, 2, 3) then raise exception 'bad replay'; end if;
   daily := (get_byte(b, 1) & 1) = 1;
   seed := get_byte(b, 2)::bigint | (get_byte(b, 3)::bigint << 8) | (get_byte(b, 4)::bigint << 16) | (get_byte(b, 5)::bigint << 24);
   i := 6;

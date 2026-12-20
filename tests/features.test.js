@@ -274,6 +274,8 @@ const pause = () => Promise.resolve();
     assert(St.ITEMS.every((i) => !i.fresh || /^(after \d+ gems|in chapter \d+)$/.test(i.from)), 'undiscovered items say when they can appear');
     const sql = require('fs').readFileSync(require('path').join(__dirname, '../supabase/schema.sql'), 'utf8');
     assert(sql.includes(`when p_day >= date '${PS.RULES3_DAY}' then 3 when p_day >= date '${PS.RULES2_DAY}' then 2`), 'server and client switch rules on the same days');
+    const parsed = (sql.match(/get_byte\(b, 0\) not in \(([\d, ]+)\)/) || [])[1];
+    assert(parsed === Array.from({ length: PS.RULES }, (_, i) => i + 1).join(', '), 'the server parses replays of every rules version: ' + parsed);
     console.log('items, seen flags and new missions ok');
   }
 

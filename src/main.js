@@ -393,6 +393,11 @@
     d.seen.lb = true; Save.save();
     return rank;
   }
+  function resendDaily() {
+    const d = Save.data;
+    if (!d.name || !d.daily.best || d.daily.sent === `${d.daily.best}|${d.name}`) return;
+    submitDaily().then(() => Side.refresh()).catch((e) => console.warn(e));
+  }
   function showNameForm(prefill) {
     $('lb-status').classList.add('hidden');
     $('name-form').classList.remove('hidden');
@@ -1583,6 +1588,7 @@
     requestAnimationFrame(frame);
     setTimeout(warmRace, 1200);
     setTimeout(warmPar, 700);
+    setTimeout(resendDaily, 1500);
     if (G.bot && !link) startRun(flag('daily') === '1');
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
       navigator.serviceWorker.register('sw.js').catch(() => {});

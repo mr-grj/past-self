@@ -279,6 +279,15 @@ test('race your best on the daily', async (cfg) => {
   return p;
 });
 
+test('a best the server missed is sent again on the next visit', async (cfg) => {
+  const sv = Object.assign({}, base, { name: 'Me', seen: { lb: true }, daily: { day: today, best: FX.todayBest.score, tries: 1, replay: FX.todayBest.code, sent: '' } });
+  const p = await open(cfg, sv, '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  await until(p, (sig) => JSON.parse(localStorage.getItem('pastself.v1')).daily.sent === sig, `${FX.todayBest.score}|Me`, 8000);
+  if (cfg === 'desktop') await p.locator('#side-body .sr.me .nm', { hasText: /^Me$/ }).waitFor({ timeout: 8000 });
+  return p;
+});
+
 test('no race without a best, and none in normal runs', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await p.click('#btn-daily');
