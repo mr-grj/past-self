@@ -286,7 +286,7 @@ body.watching #toasts { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 72
 .gi svg { width: 14px; height: 14px; display: block; overflow: visible; }
 .gi-t { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
 .gi-t b { flex: none; width: 52px; font-size: 10px; font-weight: 900; letter-spacing: 0.7px; color: var(--c); }
-.gi-t small { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 700; }
+.gi-t small { min-width: 0; white-space: normal; line-height: 1.25; font-size: 11px; font-weight: 700; }
 .gi.unknown { opacity: 0.5; }
 .gi.unknown .gi-t b { color: var(--dim); }
 .gi.on { background: color-mix(in srgb, var(--c) 13%, transparent); }
