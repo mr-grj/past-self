@@ -249,7 +249,7 @@
         li.className = 'hall';
         li.innerHTML = `<button class="lb-row hall-row${i < 3 ? ` r${i + 1}` : ''}" aria-label="Watch your ${r.score} point run"><span class="rk">${i + 1}</span>` +
           `<span class="hall-main"><b>${r.score.toLocaleString()}</b><small>${r.gems} gems · ${r.time.toFixed(1)}s${r.chapter > 1 ? ` · ch ${r.chapter}` : ''} · ${r.daily ? `daily #${r.daily}` : fmtDay(r.at)}</small></span><span class="pl" aria-hidden="true">▶</span></button>` +
-          '<button class="chip hall-share" aria-label="Share this run">Share</button>';
+          '<button class="btn sec ico hall-share" aria-label="Share this run"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3.5M8.2 7.3 12 3.5l3.8 3.8"/><path d="M8.5 10.5H7a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5a2 2 0 0 0-2-2h-1.5"/></svg></button>';
         li.firstChild.onclick = () => {
           Sfx.init(); Sfx.click();
           try { startWatch(Replay.decode(r.code), 'records', { code: r.code }); } catch (e) { toast('Replay unavailable'); }
@@ -786,6 +786,8 @@
       G.state = 'continue'; G.contTimer = 5;
       $('cont-score').textContent = s.score.toLocaleString();
       $('cont-best').textContent = s.score > Save.data.best ? 'New best run' : `${(Save.data.best - s.score + 1).toLocaleString()} points from your best`;
+      $('continue').classList.add('locked');
+      setTimeout(() => $('continue').classList.remove('locked'), 550);
       show('continue');
     } else finishRun();
   }
@@ -1364,6 +1366,7 @@
     const KEYL = ['ArrowLeft', 'KeyA'], KEYR = ['ArrowRight', 'KeyD'];
     window.addEventListener('keydown', (e) => {
       if (e.target && e.target.tagName === 'INPUT') return;
+      if ((e.code === 'Enter' || e.code === 'Space') && e.target && e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible') && e.target.getClientRects().length) return;
       if (settingsOpen()) { if (e.code === 'Escape') { e.preventDefault(); Sfx.click(); closeSettings(); } return; }
       if (KEYL.includes(e.code)) { G.keys.left = true; anyInput(); e.preventDefault(); }
       else if (KEYR.includes(e.code)) { G.keys.right = true; anyInput(); e.preventDefault(); }

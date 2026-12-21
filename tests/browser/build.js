@@ -163,6 +163,12 @@ test('mobile layouts: portrait, landscape and tablet play and show the game over
     const vp = p.viewportSize();
     check(again.y + again.height <= vp.height + 1, `${dev}: PLAY AGAIN on screen`);
     if (SHOOT) await p.screenshot({ path: path.join(SHOTS, `mobile-${dev}-over.png`) });
+    await p.goto(url(overQ.replace('go=over', 'go=continue')));
+    await vis(p, '#continue', 15000);
+    await noOverflow(p);
+    const skip = await p.locator('#btn-skip').boundingBox();
+    check(skip.y + skip.height <= vp.height + 1, `${dev}: NO THANKS on screen`);
+    if (SHOOT) await p.screenshot({ path: path.join(SHOTS, `mobile-${dev}-continue.png`) });
     if (p.errors.length) throw new Error(dev + ': ' + p.errors.join(' | '));
     await p.context().close();
   }

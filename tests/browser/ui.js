@@ -88,6 +88,15 @@ async function tapTarget(page, sel) {
   }, sel);
   check(ok.hits.every(Boolean), `${sel} tap target under 44px (${ok.size.map(Math.round).join('x')}, ${ok.hits})`);
 }
+async function rowFits(page, primary, row) {
+  const r = await page.evaluate(([a, b]) => {
+    const p = document.querySelector(a).getBoundingClientRect(), q = document.querySelector(b).getBoundingClientRect();
+    const cut = [...document.querySelectorAll(b + ' .btn span')].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+    return { dl: Math.round(Math.abs(p.left - q.left)), dr: Math.round(Math.abs(p.right - q.right)), cut };
+  }, [primary, row]);
+  check(r.dl <= 1 && r.dr <= 1, `${row} lines up with ${primary} (off by ${r.dl}, ${r.dr})`);
+  check(!r.cut.length, 'labels cut off: ' + r.cut.join(', '));
+}
 
 const T = [];
 function test(name, fn, opts) { T.push({ name, fn, opts: opts || {} }); }
@@ -105,7 +114,60 @@ test('menu renders with era card, missions and no nemesis yet', async (cfg) => {
   check((await p.locator('.m-nem').count()) === 0, 'no nemesis line before any deaths');
   if (cfg === 'desktop') await vis(p, '#side'); else check(!(await p.locator('#side').isVisible()), 'no side board on phone');
   await noOverflow(p);
+  await rowFits(p, '#btn-play', '#menu .acts');
+  for (const id of ['#btn-shop', '#btn-records']) await tapTarget(p, id);
   await shot(p, 'menu-fossil');
+  return p;
+});
+
+test('every secondary action is a full-width button row under its primary', async (cfg) => {
+  const p = await open(cfg, base, '?bot=1&ff=300&go=continue&seed=197&mocklb=12&lat=20');
+  await vis(p, '#continue');
+  const hitsSkip = () => p.evaluate(() => {
+    const b = document.getElementById('btn-skip'), r = b.getBoundingClientRect();
+    return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  });
+  check(!(await hitsSkip()), 'a stray tap right as continue opens cannot hit no thanks');
+  await sleep(650);
+  check(await hitsSkip(), 'no thanks takes taps once the screen settles');
+  await tapTarget(p, '#btn-skip');
+  await rowFits(p, '#btn-revive', '#continue .acts');
+  await noOverflow(p);
+  await shot(p, 'continue-actions');
+  await p.click('#btn-skip');
+  await vis(p, '#over');
+  await sleep(900);
+  for (const id of ['#btn-share', '#btn-watch', '#btn-over-menu']) await tapTarget(p, id);
+  await rowFits(p, '#btn-again', '#over .acts');
+  await noOverflow(p);
+  await shot(p, 'over-actions');
+  const keys = cfg === 'desktop' && BROWSER !== 'webkit';
+  const tabTo = async (id) => { for (let i = 0; i < 60 && (await p.evaluate(() => document.activeElement.id)) !== id; i++) await p.keyboard.press('Tab'); };
+  if (keys) {
+    await tabTo('btn-over-menu');
+    await p.keyboard.press('Enter');
+    await vis(p, '#menu');
+  }
+  await p.goto(BASE + '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  if (keys) { await tabTo('btn-play'); await p.keyboard.press('Enter'); } else await p.click('#btn-play');
+  await vis(p, '#hint');
+  await startInput(p);
+  await hidden(p, '#hint');
+  await p.click('#btn-pause');
+  await vis(p, '#pause');
+  await sleep(400);
+  for (const id of ['#btn-pause-settings', '#btn-pause-menu']) await tapTarget(p, id);
+  await rowFits(p, '#btn-resume', '#pause .acts');
+  check((await txt(p, '#btn-pause-menu')) === 'QUIT RUN', 'quit says what happens to the run');
+  await noOverflow(p);
+  await shot(p, 'pause-actions');
+  await p.click('#btn-pause-menu');
+  await vis(p, '#menu');
+  await p.evaluate(() => document.getElementById('btn-tip').classList.remove('hidden'));
+  await sleep(100);
+  await rowFits(p, '#btn-play', '#menu .acts');
+  await tapTarget(p, '#btn-tip');
   return p;
 });
 
@@ -367,6 +429,10 @@ test('daily with mock leaderboard, board and replays', async (cfg) => {
   for (let i = 0; i < 2; i++) await p.click('#btn-speed');
   await vis(p, '#watchend', 90000);
   await vis(p, '#btn-we-haunt');
+  await sleep(350);
+  await rowFits(p, '#btn-we-play', '#watchend .acts');
+  for (const id of ['#btn-we-again', '#btn-we-menu']) await tapTarget(p, id);
+  await noOverflow(p);
   await p.click('#btn-we-menu');
   await vis(p, '#board');
   await p.click('#btn-board-back');
