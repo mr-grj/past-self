@@ -21,7 +21,8 @@ html, body {
   overscroll-behavior: none;
 }
 canvas { position: fixed; inset: 0; display: block; }
-#bg { pointer-events: none; }
+#bg { pointer-events: none; transition: opacity 0.25s ease-out; }
+body.bare #bg { opacity: 0; transition: none; }
 .hidden { display: none !important; }
 button { font-family: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 

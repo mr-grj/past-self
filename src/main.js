@@ -58,10 +58,16 @@
     if (!el) return;
     if (reset) el.classList.remove(...FIT);
     for (const c of FIT) {
-      if (el.scrollHeight <= el.clientHeight) return;
+      if (el.scrollHeight <= el.clientHeight) break;
       el.classList.add(c);
     }
+    if (el.id === 'menu') {
+      const m = el.firstElementChild.getBoundingClientRect(), x = Render.ox, y = Render.oy, w = C.W * Render.scale, h = C.H * Render.scale;
+      G.bare = m.top < y - 1 || m.bottom > y + h + 1 || m.left < x - 1 || m.right > x + w + 1;
+      bareArena();
+    }
   }
+  function bareArena() { document.body.classList.toggle('bare', !!G.bare && attractState()); }
   function show(id) {
     if (id) $('hint').classList.add('hidden');
     SCREENS.forEach((s) => $(s).classList.toggle('hidden', s !== id));
@@ -74,6 +80,7 @@
     $('pace').classList.toggle('hidden', !(G.sim && !G.watch && (G.race || G.haunt) && (!id || id === 'pause' || id === 'continue')));
     Side.sync();
     fit(true);
+    bareArena();
   }
   function toast(html, ms) {
     const el = document.createElement('div');

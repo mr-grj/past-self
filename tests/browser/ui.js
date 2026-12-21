@@ -1343,6 +1343,14 @@ test('menu, settings and game over fit the window at every size without scrollin
     const seen = await p.evaluate(() => ['#btn-play', '#btn-daily', '#btn-shop', '#btn-records', '.missions'].map((s) => { const e = document.querySelector(s); return !!e.offsetParent; }));
     check(seen.slice(0, 4).every(Boolean), `play, daily, skins and records always show at ${w}x${h}`);
     if (missions) check(seen[4], `missions stay visible at ${w}x${h}`);
+    const arena = await p.evaluate(() => {
+      const m = document.querySelector('.menu-body').getBoundingClientRect(), cs = getComputedStyle(document.documentElement), n = (k) => parseFloat(cs.getPropertyValue(k));
+      const inside = m.top >= n('--ay') - 1 && m.bottom <= n('--ay') + n('--ah') + 1 && m.left >= n('--ax') - 1 && m.right <= n('--ax') + n('--aw') + 1;
+      return { inside, shown: !document.body.classList.contains('bare') };
+    });
+    check(arena.inside === arena.shown, `the arena frame shows only when the menu sits inside it at ${w}x${h}: ` + JSON.stringify(arena));
+    await sleep(300);
+    check((await p.evaluate(() => getComputedStyle(document.getElementById('bg')).opacity)) === (arena.shown ? '1' : '0'), `the frame has faded to match at ${w}x${h}`);
     await noOverflow(p);
     await shot(p, `fit-menu-${w}x${h}`);
   }
@@ -1370,6 +1378,7 @@ test('menu, settings and game over fit the window at every size without scrollin
   await p.setViewportSize(CONFIGS[cfg].viewport);
   await sleep(150);
   check(await p.evaluate(() => !/fit\d/.test(document.getElementById('over').className)), 'a roomy window drops the compact layout again');
+  check(await p.evaluate(() => !document.body.classList.contains('bare')), 'the arena frame is always there after a run');
   return p;
 }, { timeout: 90000 });
 test('replay links from before the new items still play and verify', async (cfg) => {
