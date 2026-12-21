@@ -1313,6 +1313,65 @@ test('lights out twist darkens the field but keeps ghosts and gems visible', asy
   return p;
 });
 
+const FIT_SIZES = {
+  desktop: [[1440, 900, 1], [1366, 768, 1], [1280, 800, 1], [1280, 720, 1], [1180, 820, 1], [1024, 600, 1], [980, 560, 0], [800, 450, 1]],
+  phone: [[390, 844, 1], [375, 667, 1], [360, 640, 1], [320, 568, 0], [844, 390, 1], [667, 375, 1]],
+};
+async function fitsWindow(p, label) {
+  const r = await p.evaluate(() => {
+    const sc = document.querySelector('.screen:not(.hidden)');
+    const out = { id: sc.id, over: sc.scrollHeight - sc.clientHeight, cut: [] };
+    for (const el of sc.querySelectorAll('button, h1, h2, .missions, .era, .stats, .set-note')) {
+      const b = el.getBoundingClientRect();
+      if (b.width && b.height && (b.top < -1 || b.bottom > innerHeight + 1)) out.cut.push(el.id || el.className);
+    }
+    const tb = document.getElementById('topbar');
+    if (sc.id === 'menu' && !tb.classList.contains('hidden')) out.underBar = document.querySelector('.menu-body').getBoundingClientRect().top < tb.getBoundingClientRect().bottom - 1;
+    return out;
+  });
+  check(r.over <= 0 && !r.cut.length && !r.underBar, `${r.id} fits ${label} without scrolling: ` + JSON.stringify(r));
+}
+test('menu, settings and game over fit the window at every size without scrolling', async (cfg) => {
+  const heavy = Object.assign({}, base, { name: 'Me', coins: 1939, best: 1061, games: 220, lifeSec: 3900, era: 3, deaths: { 1: [37, 100] } });
+  const p = await open(cfg, heavy, '?mocklb=12&me=2&lat=20');
+  await vis(p, '#menu');
+  await vis(p, '.m-nem');
+  for (const [w, h, missions] of FIT_SIZES[cfg]) {
+    await p.setViewportSize({ width: w, height: h });
+    await sleep(150);
+    await fitsWindow(p, `${w}x${h}`);
+    const seen = await p.evaluate(() => ['#btn-play', '#btn-daily', '#btn-shop', '#btn-records', '.missions'].map((s) => { const e = document.querySelector(s); return !!e.offsetParent; }));
+    check(seen.slice(0, 4).every(Boolean), `play, daily, skins and records always show at ${w}x${h}`);
+    if (missions) check(seen[4], `missions stay visible at ${w}x${h}`);
+    await noOverflow(p);
+    await shot(p, `fit-menu-${w}x${h}`);
+  }
+  await p.setViewportSize(CONFIGS[cfg].viewport);
+  await p.click('#btn-settings');
+  await vis(p, '#settings');
+  for (const [w, h] of FIT_SIZES[cfg]) {
+    await p.setViewportSize({ width: w, height: h });
+    await sleep(120);
+    await fitsWindow(p, `${w}x${h}`);
+    await shot(p, `fit-settings-${w}x${h}`);
+  }
+  await p.setViewportSize(CONFIGS[cfg].viewport);
+  await p.goto(BASE + '?bot=1&daily=1&ff=25&go=over&mocklb=12&me=2&lat=20');
+  await vis(p, '#over', 10000);
+  await vis(p, '#lb-status', 10000);
+  await sleep(900);
+  for (const [w, h] of FIT_SIZES[cfg]) {
+    await p.setViewportSize({ width: w, height: h });
+    await sleep(150);
+    await fitsWindow(p, `${w}x${h}`);
+    await noOverflow(p);
+    await shot(p, `fit-over-${w}x${h}`);
+  }
+  await p.setViewportSize(CONFIGS[cfg].viewport);
+  await sleep(150);
+  check(await p.evaluate(() => !/fit\d/.test(document.getElementById('over').className)), 'a roomy window drops the compact layout again');
+  return p;
+}, { timeout: 90000 });
 test('replay links from before the new items still play and verify', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20#w=' + FX.rules1.code);
   await vis(p, '#watchbar');

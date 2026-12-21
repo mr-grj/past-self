@@ -52,6 +52,16 @@
   const DYING = 1.4, SKIP_AFTER = 0.35;
   const attractState = () => ['menu', 'shop', 'board', 'settings', 'records'].includes(G.state);
   const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend', 'settings', 'records'];
+  const FIT = ['fit1', 'fit2', 'fit3', 'fit4', 'fit5'];
+  function fit(reset) {
+    const el = SCREENS.map($).find((s) => !s.classList.contains('hidden'));
+    if (!el) return;
+    if (reset) el.classList.remove(...FIT);
+    for (const c of FIT) {
+      if (el.scrollHeight <= el.clientHeight) return;
+      el.classList.add(c);
+    }
+  }
   function show(id) {
     if (id) $('hint').classList.add('hidden');
     SCREENS.forEach((s) => $(s).classList.toggle('hidden', s !== id));
@@ -63,6 +73,7 @@
     $('btn-pause').classList.toggle('hidden', G.state === 'watch' || G.state === 'watchend');
     $('pace').classList.toggle('hidden', !(G.sim && !G.watch && (G.race || G.haunt) && (!id || id === 'pause' || id === 'continue')));
     Side.sync();
+    fit(true);
   }
   function toast(html, ms) {
     const el = document.createElement('div');
@@ -71,7 +82,8 @@
     setTimeout(() => el.classList.add('out'), ms || 2600);
     setTimeout(() => el.remove(), (ms || 2600) + 500);
   }
-  function bump(el) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+  const BUMP = [{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], BUMP_T = { duration: 220, easing: 'ease-out' };
+  function bump(el) { if (el.animate) el.animate(BUMP, BUMP_T); }
   function setLook(skin, ghostColor) {
     G.skin = skin; G.ghostCol = ghostColor;
     document.documentElement.style.setProperty('--ghost', ghostColor);
@@ -509,6 +521,7 @@
       Render.sideW = wide ? SIDE_W : 0;
       Render.resize();
       this.sync();
+      fit(true);
     },
     sync() {
       $('rail').classList.toggle('hidden', !this.railed);
@@ -1649,7 +1662,7 @@
   }
 
   async function boot() {
-    Render.init($('game'));
+    Render.init($('game'), $('bg'));
     Render.draw(null, SKINS[0], {});
     if (DEV && /[?&]mocklb=/.test(location.search)) await loadScript('src/dev.js').catch((e) => console.warn(e));
     Save.load();
@@ -1659,6 +1672,11 @@
     Guide.render();
     bindInput();
     bindButtons();
+    if (window.ResizeObserver) {
+      let pending = 0;
+      const ro = new ResizeObserver(() => { if (!pending) pending = requestAnimationFrame(() => { pending = 0; fit(false); }); });
+      SCREENS.forEach((s) => ro.observe($(s).firstElementChild));
+    }
     const link = hashLink();
     const firstVisit = !link && !G.bot && !Save.data.tutorialDone && Save.data.games === 0;
     if (link && link.rep) { renderMenu(); openLink(link); }

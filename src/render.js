@@ -37,8 +37,9 @@
       if (this.canvas) this.buildBg();
     },
 
-    init(canvas) {
+    init(canvas, bgCanvas) {
       this.canvas = canvas; this.ctx = canvas.getContext('2d');
+      this.bgCanvas = bgCanvas;
       this.resize();
     },
 
@@ -53,8 +54,10 @@
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = window.innerWidth, h = window.innerHeight;
       this.dpr = dpr; this.w = w; this.h = h;
-      this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr);
-      this.canvas.style.width = w + 'px'; this.canvas.style.height = h + 'px';
+      for (const cv of [this.canvas, this.bgCanvas]) {
+        cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+        cv.style.width = w + 'px'; cv.style.height = h + 'px';
+      }
       const sa = this.safeArea();
       const top = 56 + sa.t, pad = 10, bottom = pad + sa.b, left = pad + sa.l, right = pad + sa.r, side = this.sideW || 0;
       this.scale = Math.min((w - left - right - side) / C.W, (h - top - bottom) / C.H);
@@ -70,10 +73,10 @@
     },
 
     buildBg() {
-      const c = document.createElement('canvas');
-      c.width = this.canvas.width; c.height = this.canvas.height;
+      const c = this.bgCanvas;
       const g = c.getContext('2d');
-      g.scale(this.dpr, this.dpr);
+      g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      g.clearRect(0, 0, this.w, this.h);
       const grad = g.createRadialGradient(this.w / 2, this.h / 2, 0, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
       const [center, grid, edge] = this.eraBg;
       grad.addColorStop(0, center); grad.addColorStop(1, '#05040b');
@@ -98,7 +101,6 @@
       }
       g.strokeStyle = edge; g.lineWidth = 2;
       roundRect(g, 0, 0, C.W, C.H, 18); g.stroke();
-      this.bg = c;
     },
 
     glowSprite(color) {
@@ -180,7 +182,7 @@
       this.ghostCol = opts.ghost || GHOST;
       const ctx = this.ctx, s = this.scale;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.drawImage(this.bg, 0, 0, this.w, this.h);
+      ctx.clearRect(0, 0, this.w, this.h);
       const sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
       ctx.translate(this.ox + sx, this.oy + sy);
       ctx.scale(s, s);

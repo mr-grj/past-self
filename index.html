@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <canvas id="bg" aria-hidden="true"></canvas>
   <canvas id="game"></canvas>
 
   <div id="hud" class="bar hidden">
@@ -93,6 +94,7 @@
 
   <section id="menu" class="screen hidden">
     <div class="menu-body">
+      <div class="menu-a">
       <h1 class="logo">PAST<span>SELF</span></h1>
       <p class="tag">Every gem summons your past self. <b>Don't touch it.</b></p>
       <button id="btn-play" class="btn big mode">
@@ -110,6 +112,8 @@
         <button id="btn-board" class="btn sec hidden"><svg class="ic t-board" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.3h17"/><path d="M5 20.3v-6h4.5v6M9.5 20.3V8.5h5v11.8M14.5 20.3v-8.3H19v8.3"/><path class="f" d="m12 2.6.8 1.6 1.7.25-1.25 1.2.3 1.7L12 6.55l-1.55.8.3-1.7-1.25-1.2 1.7-.25z"/></svg><span>LEADERBOARD</span></button>
         <button id="btn-tip" class="btn sec hidden"><svg class="ic t-tip" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></svg><span>TIP</span></button>
       </nav>
+      </div>
+      <div class="menu-b">
       <div id="era" class="era" aria-label="Your era">
         <div class="era-top"><span class="era-tag">ERA</span><b id="era-name">Fossil</b><span id="era-next" class="era-next"></span></div>
         <div class="bar-p era-bar"><i id="era-bar"></i></div>
@@ -120,6 +124,7 @@
         <ul id="missions-list"></ul>
       </div>
       <button id="btn-privacy" class="link menu-foot hidden">Privacy</button>
+      </div>
     </div>
   </section>
 
@@ -282,7 +287,7 @@
         <span></span>
       </div>
       <div id="set-list" class="set-list"></div>
-      <p id="set-privacy" class="set-note"></p>
+      <p id="set-privacy" class="set-note scroll"></p>
     </div>
   </section>
 
