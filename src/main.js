@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const PS = window.PS;
-  const { Sim, C, RULES, rulesFor, twistFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, RIFTS, ITEMS, LOG, MEDALS, TWISTS, Sfx, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, chapterCol, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE } = PS;
+  const { Sim, C, RULES, rulesFor, twistFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, RIFTS, ITEMS, LOG, MEDALS, TWISTS, Sfx, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, chapterCol, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE } = PS;
   const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
   const cfg = window.PS_CONFIG || {};
   const $ = (id) => document.getElementById(id);
@@ -26,6 +26,7 @@
   const REPEAT_KILL = [(k) => `Again. That's ${k} times.`, (k) => `It knows your moves. ${k} kills now.`, (k) => `${k} times now. It's getting personal.`, (k) => `Old habits. That's ${k} times.`];
   const NEMESIS_KILL = [(k) => `Your nemesis strikes again. That's ${k} times.`, (k) => `Of course it was. ${k} kills and counting.`, (k) => `Your nemesis, again. ${k} times now.`];
   const HAUNT_KILL = ['Their past, your problem.', 'Revenge is one tap away.', 'Haunted by someone else\'s past.'];
+  const WALL_KILL = ['After a volt, the walls bite. Stay in the middle.', 'Red walls mean hands off.', 'The wall had the last word.', 'Shocking, really.'];
   const FIRST_EXPLAIN = 'That was you, replaying your own path from the start. Every gem adds another.';
   const fmtDur = (sec) => {
     sec = Math.max(0, Math.round(sec));
@@ -477,7 +478,10 @@
     tick(sim) {
       const live = !!(sim && sim.alive);
       const on = live ? [sim.gem && sim.gem.type !== 'gem' ? sim.gem.type : '', sim.trap ? sim.trap.type : '', sim.gate ? 'gate' : '', sim.shards.length ? 'shard' : '', sim.gem && sim.gem.alt ? 'fork' : ''] : [];
-      const act = live ? { phase: sim.phasing && sim.phaseLen ? (sim.phaseUntil - sim.step) / sim.phaseLen : 0, stasis: sim.frozen ? (sim.stasisUntil - sim.step) / (C.STASIS_TIME * C.HZ) : 0, haste: sim.hasted ? (sim.hasteUntil - sim.step) / (C.HASTE_TIME * C.HZ) : 0 } : {};
+      const act = live ? {
+        phase: sim.phasing && sim.phaseLen ? (sim.phaseUntil - sim.step) / sim.phaseLen : 0, stasis: sim.frozen ? (sim.stasisUntil - sim.step) / (C.STASIS_TIME * C.HZ) : 0, haste: sim.hasted ? (sim.hasteUntil - sim.step) / (C.HASTE_TIME * C.HZ) : 0,
+        warp: sim.warping ? (sim.warpUntil - sim.step) / (C.WARP_TIME * C.HZ) : 0, volt: sim.voltOn ? (sim.voltUntil - sim.step) / ((C.VOLT_ARM + C.VOLT_TIME) * C.HZ) : 0, spare: sim.spares > 0 ? 1 : 0,
+      } : {};
       const key = on.join() + '|' + Object.keys(act).filter((k) => act[k] > 0).join();
       if (key !== this.key) {
         this.key = key;
@@ -666,7 +670,7 @@
   function forceItem(sim) {
     const f = G.force, fresh = sim.gem && sim.gem.type === 'gem' && sim.gem.born === sim.step;
     if (!sim.alive || sim.gems < 1) return;
-    if (['rewind', 'phase', 'stasis'].includes(f) && fresh && sim.gems % 2) {
+    if (['rewind', 'phase', 'stasis', 'warp', 'spare'].includes(f) && fresh && sim.gems % 2) {
       sim.gem.type = f;
       for (const e of sim.events) if (e.type === 'gemSpawn') e.gemType = f;
     }
@@ -692,7 +696,8 @@
     G.daily = !haunt && !!daily;
     G.runDay = dayKey();
     const seed = haunt ? haunt.rep.seed : flag('seed') ? +flag('seed') >>> 0 : G.daily ? dailySeed(G.runDay) : (Math.random() * 2 ** 32) >>> 0;
-    const rules = flag('rules') === '1' ? 1 : G.daily ? rulesFor(G.runDay) : RULES;
+    const fr = +flag('rules');
+    const rules = fr >= 1 && fr < RULES ? fr : G.daily ? rulesFor(G.runDay) : RULES;
     G.sim = new Sim(seed, rules, G.daily ? flag('twist') || twistFor(G.runDay) : '');
     if (haunt) G.sim.haunt = haunt.track;
     G.rec = new Replay.Recorder();
@@ -754,7 +759,8 @@
     G.state = 'dying'; G.slow = DYING;
   }
   function skipDeath() { if (G.state === 'dying' && G.slow < DYING - SKIP_AFTER) afterDeath(); }
-  function killCam(sim, n) {
+  function killCam(sim, n, wall) {
+    if (wall) return { k: sim.step, x: sim.x, y: sim.y, wall: true, age: 0, title: 'LIVE WALL', text: 'walls were live' };
     const g = n > 0 && sim.ghosts.find((x) => x.n === n);
     if (!g) return null;
     const k = sim.gIdx(g);
@@ -782,8 +788,11 @@
   }
   function afterDeath() {
     const s = G.sim;
-    if (!s.revived && s.gems >= C.REVIVE_GEMS) {
+    if (s.canRevive) {
       G.state = 'continue'; G.contTimer = 5;
+      const spare = s.revived;
+      $('btn-revive').classList.toggle('spare', spare);
+      $('revive-sub').textContent = spare ? 'uses your spare · clears nearby ghosts' : s.spares ? 'clears nearby ghosts · spare kept' : 'clears nearby ghosts';
       $('cont-score').textContent = s.score.toLocaleString();
       $('cont-best').textContent = s.score > Save.data.best ? 'New best run' : `${(Save.data.best - s.score + 1).toLocaleString()} points from your best`;
       $('continue').classList.add('locked');
@@ -814,8 +823,8 @@
   function overTitle() {
     const s = G.sim, kill = G.lastKill || {}, n = kill.ghost || 0;
     const wasNem = !!(G.nem && G.nem.n === n);
-    const killed = n ? `KILLED BY ${wasNem ? 'YOUR NEMESIS' : 'PAST YOU'} #${n}` : 'YOUR PAST CAUGHT UP';
-    if (!G.haunt) return [killed, n ? (Save.data.games === 1 && !G.daily ? FIRST_EXPLAIN : killLine(n, wasNem)) : '', ''];
+    const killed = kill.wall ? 'THE WALLS WERE LIVE' : n ? `KILLED BY ${wasNem ? 'YOUR NEMESIS' : 'PAST YOU'} #${n}` : 'YOUR PAST CAUGHT UP';
+    if (!G.haunt) return [killed, kill.wall ? pick(WALL_KILL) : n ? (Save.data.games === 1 && !G.daily ? FIRST_EXPLAIN : killLine(n, wasNem)) : '', ''];
     const tr = G.haunt.track, who = hName(true), t = s.time.toFixed(1);
     if (kill.haunt) return [`${who.toUpperCase()} GOT YOU AT ${t}S`, pick(HAUNT_KILL), `${who} got me at ${t}s`];
     if (s.step > tr.end) return [`YOU OUTLIVED ${who.toUpperCase()}`, `${who} lasted ${tr.time.toFixed(1)}s. You lasted ${t}s.` + (n ? ` Past You #${n} got you after.` : ''), `I outlived ${who}: ${tr.time.toFixed(1)}s vs my ${t}s`];
@@ -847,7 +856,7 @@
     G.run = {
       score: s.score, gems: s.gems, grazes: s.grazes, time: s.time,
       bestChain: s.bestChain, ghosts: s.maxGhosts, rewinds: s.rewinds, skims: s.skims, freezes: s.freezes, replay: G.replayCode,
-      chapter: s.chapter, shards: s.shardsGot, dailyNumber: G.daily ? dailyNumber(G.runDay) : 0,
+      chapter: s.chapter, shards: s.shardsGot, wraps: s.wraps, spares: s.sparesGot, dailyNumber: G.daily ? dailyNumber(G.runDay) : 0,
       killers: G.killers.slice(), nemesisN: G.nem ? G.nem.n : 0, nemesisSpawnSec: G.nemSpawn >= 0 ? G.nemSpawn / C.HZ : -1,
     };
     const res = Save.applyRun(G.run, G.daily, G.runDay, { haunt: !!G.haunt });
@@ -948,7 +957,7 @@
     const haunt = rep.haunt ? extra.haunt : null;
     if (rep.haunt && !haunt) { toast('That replay link is broken'); goMenu(); return; }
     const skin = byId(SKINS, rep.skin), ghost = byId(GHOSTS, rep.ghost);
-    G.watch = { rep, player: new Replay.Player(rep, haunt && haunt.track), speed: 1, hold: 0.6, revivePause: false, endIn: -1, from, code: extra.code || '', haunt, lastKill: null };
+    G.watch = { rep, player: new Replay.Player(rep, haunt && haunt.track), speed: 1, hold: 0.6, revivePause: -1, endIn: -1, from, code: extra.code || '', haunt, lastKill: null };
     G.sim = G.watch.player.sim;
     G.haunt = null; G.race = null; G.kill = null;
     G.state = 'watch'; G.acc = 0;
@@ -1004,7 +1013,7 @@
     if (w.hold > 0) { w.hold -= dt; return; }
     if (!s.alive || p.done) {
       if (p.done) { w.endIn = 1.2; return; }
-      if (!w.revivePause) { w.revivePause = true; w.hold = 1.2; Render.float(s.x, s.y - 40, 'REVIVE', '#5cffb0', 18, 1); return; }
+      if (w.revivePause !== s.step) { w.revivePause = s.step; w.hold = 1.2; Render.float(s.x, s.y - 40, s.revived ? 'SPARE REVIVE' : 'REVIVE', s.revived ? '#ffffff' : '#5cffb0', 18, 1); return; }
     }
     G.acc += dt * w.speed;
     while (G.acc >= C.DT) {
@@ -1152,22 +1161,57 @@
           Render.burst(e.x, e.y, skinCol, 5, 120, 0.3, 3);
           if (sfx) sfx.bounce();
           break;
-        case 'death':
-          if (own) { G.lastKill = { ghost: e.ghost || 0, haunt: !!e.haunt }; if (e.ghost > 0) G.killers.push(e.ghost); }
-          else if (watching && G.watch) G.watch.lastKill = { ghost: e.ghost || 0, haunt: !!e.haunt };
-          if ((own || watching) && !silent) G.kill = killCam(sim, e.ghost);
+        case 'death': {
+          if (own) { G.lastKill = { ghost: e.ghost || 0, haunt: !!e.haunt, wall: !!e.wall }; if (e.ghost > 0) G.killers.push(e.ghost); }
+          else if (watching && G.watch) G.watch.lastKill = { ghost: e.ghost || 0, haunt: !!e.haunt, wall: !!e.wall };
+          if ((own || watching) && !silent) G.kill = killCam(sim, e.ghost, e.wall);
+          const hit = e.wall ? VOLT : GH;
           Render.burst(e.x, e.y, skinCol, 50, 420, 1.1, 6);
-          Render.burst(e.x, e.y, GH, 30, 300, 0.9, 5);
+          Render.burst(e.x, e.y, hit, 30, 300, 0.9, 5);
           Render.ring(e.x, e.y, '#ffffff', 5, 140, 0.6, 5);
-          if (!silent) { Render.kick(22); Render.flashScreen(GH, 0.35); }
-          if (sfx) { sfx.death(); if (!watching) vibrate(70); }
+          if (!silent) { Render.kick(22); Render.flashScreen(hit, 0.35); }
+          if (sfx) { if (e.wall) sfx.zap(); sfx.death(); if (!watching) vibrate(70); }
           break;
+        }
         case 'revive':
           G.kill = null;
           e.removed.forEach((p) => { Render.burst(p.x, p.y, '#c77dff', 16, 220, 0.7, 4); });
-          Render.ring(e.x, e.y, '#5cffb0', 10, C.REVIVE_CLEAR, 0.7, 5);
+          Render.ring(e.x, e.y, e.spare ? GEM_COL.spare : '#5cffb0', 10, C.REVIVE_CLEAR, 0.7, 5);
           Render.flashScreen('#ffffff', 0.4);
+          if (e.spare && !silent) Render.float(e.x, e.y + 44, 'SPARE USED', GEM_COL.spare, 16, 1.2);
           if (sfx) sfx.revive();
+          break;
+        case 'warp':
+          Render.flashScreen(WARP, 0.14);
+          Render.float(e.x, e.y + 44, 'WARP · WALLS OPEN', WARP, 17, 1.1);
+          if (sfx) { sfx.warp(); if (!watching) vibrate(12); }
+          break;
+        case 'warpOff':
+          if (!silent) Render.float(e.x, e.y + 40, e.live ? 'WALLS LIVE AGAIN' : 'WALLS CLOSED', e.live ? VOLT : '#9a92c8', 13, 0.9);
+          if (sfx) sfx.warpOff();
+          break;
+        case 'wrap':
+          Render.ring(e.fromX, e.fromY, WARP, 4, 34, 0.35, 3);
+          Render.ring(e.x, e.y, WARP, 34, 4, 0.35, 3);
+          Render.burst(e.x, e.y, WARP, 10, 160, 0.4, 3);
+          if (sfx) sfx.wrap();
+          break;
+        case 'spare':
+          Render.flashScreen('#ffffff', 0.22);
+          Render.burst(e.x, e.y, GEM_COL.spare, 30, 300, 0.9, 4);
+          Render.float(e.x, e.y + 44, 'SPARE REVIVE', GEM_COL.spare, 18, 1.4);
+          if (sfx) { sfx.spare(); if (!watching) vibrate(25); }
+          break;
+        case 'volt':
+          if (!silent) Render.float(e.x, e.y + 44, 'HANDS OFF THE WALLS', VOLT, 15, 1.3);
+          break;
+        case 'voltLive':
+          if (!silent) Render.flashScreen(VOLT, 0.12);
+          if (sfx) { sfx.voltLive(); if (!watching) vibrate(15); }
+          break;
+        case 'voltOff':
+          if (!silent) Render.float(e.x, e.y + 40, 'WALLS SAFE', '#9a92c8', 13, 0.9);
+          if (sfx) sfx.voltOff();
           break;
         case 'gemSpawn':
           Render.ring(e.x, e.y, GEM_COL[e.gemType], 40, 12, 0.35, 2);
@@ -1187,9 +1231,9 @@
           const col = TRAP_COL[e.trapType];
           Render.burst(e.x, e.y, col, 26, 280, 0.7, 5);
           Render.ring(e.x, e.y, col, 8, 80, 0.5, 4);
-          Render.float(e.x, e.y - 30, e.trapType === 'haste' ? 'HASTE' : 'ECHO ×2', col, 19, 1.1);
+          Render.float(e.x, e.y - 30, e.trapType === 'haste' ? 'HASTE' : e.trapType === 'volt' ? 'VOLT' : 'ECHO ×2', col, 19, 1.1);
           if (!silent) { Render.kick(9); Render.flashScreen(col, 0.18); }
-          if (sfx) { if (e.trapType === 'haste') sfx.haste(); else sfx.echo(); if (!watching) vibrate(30); }
+          if (sfx) { if (e.trapType === 'haste') sfx.haste(); else if (e.trapType === 'volt') sfx.volt(); else sfx.echo(); if (!watching) vibrate(30); }
           break;
         }
         case 'skim': {
@@ -1486,7 +1530,13 @@
   let hudEl = null;
   function updateHud() {
     const s = G.sim; if (!s) return;
-    const h = hudEl || (hudEl = { score: $('hud-score'), mult: $('hud-mult'), ghosts: $('hud-ghosts'), label: $('hud-ghosts-label'), time: $('hud-time'), mode: $('hud-mode') });
+    const h = hudEl || (hudEl = { score: $('hud-score'), mult: $('hud-mult'), ghosts: $('hud-ghosts'), label: $('hud-ghosts-label'), time: $('hud-time'), mode: $('hud-mode'), spare: $('hud-spare') });
+    if (G.hud.spare !== s.spares) {
+      const had = G.hud.spare || 0;
+      G.hud.spare = s.spares;
+      h.spare.classList.toggle('hidden', !s.spares);
+      if (s.spares > had) bump(h.spare);
+    }
     if (setText('score', h.score, s.score.toLocaleString())) bump(h.score);
     if (setText('mult', h.mult, '×' + s.mult)) {
       h.mult.classList.toggle('off', s.mult < 2);

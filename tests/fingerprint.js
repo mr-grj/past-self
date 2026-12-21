@@ -6,7 +6,9 @@
   const EXPECTED_HAUNT_R2 = 'bc70d5a6';
   const EXPECTED_R3 = '23dc805d';
   const EXPECTED_HAUNT_R3 = '24d68609';
-  const DAYS = { 1: ['2026-12-12'], 2: ['2026-12-18'], 3: ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26'] };
+  const EXPECTED_R4 = '04d06c1a';
+  const EXPECTED_HAUNT_R4 = 'da17f406';
+  const DAYS = { 1: ['2026-12-12'], 2: ['2026-12-18'], 3: ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26'], 4: ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'] };
 
   function fingerprint(PS, Replay, opts) {
     const { Sim, mulberry32, dailySeed, dailyNumber, twistFor } = PS;
@@ -22,6 +24,7 @@
     const state = (s) => {
       num(s.x); num(s.y); u32(s.h); u32(s.step); num(s.score); u32(s.gems); u32(s.chain); u32(s.bestChain);
       if (rules > 2) { u32(s.chapter); u32(s.base); u32(s.shardsGot); u32(s.shards.length); u32(s.faded); if (s.gate) { num(s.gate.x); num(s.gate.y); } if (s.gem && s.gem.alt) { num(s.gem.alt.x); num(s.gem.alt.y); } }
+      if (rules > 3) { u32(s.warpUntil); u32(s.voltAt); u32(s.voltUntil); u32(s.wraps); u32(s.volts); u32(s.spares); u32(s.sparesUsed); }
       u32(s.grazes); u32(s.rewinds); u32(s.expired); u32(s.maxGhosts); u32(s.phaseUntil); byte(s.alive ? 1 : 0); byte(s.revived ? 1 : 0);
       u32(s.ghosts.length);
       for (const g of s.ghosts) { u32(g.spawn); byte(g.near ? 1 : 0); }
@@ -46,12 +49,16 @@
       const s = new Sim(seed, rules, daily ? twistFor(day) : ''), rec = new Replay.Recorder();
       let hold = 0, ht = 0;
       while (s.time < maxSec) {
-        if (!s.alive) { if (s.revived || !s.revive()) break; events(s); state(s); }
+        if (!s.alive) { if (!s.revive()) break; events(s); state(s); }
         let t;
         if (mode === 0) t = s.botTurn();
         else if (mode === 1) {
           if (hold <= 0) { hold = 1 + Math.floor(rnd() * 60); ht = Math.floor(rnd() * 3) - 1; }
           hold--; t = ht;
+        } else if (rules > 3 && s.trap && s.trap.type === 'volt') {
+          const n = PS.C.N_DIR, want = Math.round((Math.atan2(s.trap.y - s.y, s.trap.x - s.x) / (2 * Math.PI)) * n + n) % n;
+          const diff = (((want - s.h) % n) + n + n / 2) % n - n / 2;
+          t = diff > 0 ? 1 : diff < 0 ? -1 : 0;
         } else {
           if (s.step % 12 === 0 && rnd() < 0.15) { hold = 12 + Math.floor(rnd() * 30); ht = Math.floor(rnd() * 3) - 1; }
           t = hold-- > 0 ? ht : s.botTurn();
@@ -110,11 +117,11 @@
   }
 
   function all(PS, Replay) {
-    return [1, 2, 3].map((rules) => fingerprint(PS, Replay, { rules }) + '/' + hauntFingerprint(PS, Replay, { rules })).join('/');
+    return [1, 2, 3, 4].map((rules) => fingerprint(PS, Replay, { rules }) + '/' + hauntFingerprint(PS, Replay, { rules })).join('/');
   }
-  const EXPECTED_ALL = [EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2, EXPECTED_R3, EXPECTED_HAUNT_R3].join('/');
+  const EXPECTED_ALL = [EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2, EXPECTED_R3, EXPECTED_HAUNT_R3, EXPECTED_R4, EXPECTED_HAUNT_R4].join('/');
 
-  const api = { fingerprint, hauntFingerprint, all, EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2, EXPECTED_R3, EXPECTED_HAUNT_R3, EXPECTED_ALL };
+  const api = { fingerprint, hauntFingerprint, all, EXPECTED, EXPECTED_HAUNT, EXPECTED_R2, EXPECTED_HAUNT_R2, EXPECTED_R3, EXPECTED_HAUNT_R3, EXPECTED_R4, EXPECTED_HAUNT_R4, EXPECTED_ALL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PSFingerprint = api;
 })(typeof window !== 'undefined' ? window : globalThis);

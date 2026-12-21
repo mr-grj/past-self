@@ -47,10 +47,21 @@
     FORK_D: 200,
     RUSH_GEMS: 20,
     FADE_TIME: 20,
+    WARP_GEMS: 7,
+    WARP_TIME: 5,
+    VOLT_GEMS: 10,
+    VOLT_ARM: 0.6,
+    VOLT_TIME: 4,
+    VOLT_EDGE: 130,
+    VOLT_CLEAR: 100,
+    WALL_GRACE: 24,
+    SPARE_GEMS: 15,
+    SPARE_P: 0.01,
   };
-  const RULES = 3;
+  const RULES = 4;
   const RULES2_DAY = '2026-12-18';
   const RULES3_DAY = '2026-12-19';
+  const RULES4_DAY = '2026-12-27';
   const TWIST_DAYS = ['', 'rush', '', 'dark', '', 'short', ''];
 
   const PI = 3.141592653589793;
@@ -91,7 +102,7 @@
 
   function rulesFor(day) {
     const d = typeof day === 'string' ? day : dayKey(day);
-    return d >= RULES3_DAY ? 3 : d >= RULES2_DAY ? 2 : 1;
+    return d >= RULES4_DAY ? 4 : d >= RULES3_DAY ? 3 : d >= RULES2_DAY ? 2 : 1;
   }
   function twistFor(day) { return rulesFor(day) > 2 ? TWIST_DAYS[dailyNumber(day) % 7] : ''; }
 
@@ -105,7 +116,7 @@
   class Sim {
     constructor(seed, rules, twist) {
       this.seed = seed >>> 0;
-      this.rules = rules === 1 || rules === 2 ? rules : RULES;
+      this.rules = Number.isInteger(rules) && rules >= 1 && rules <= RULES ? rules : RULES;
       this.twist = this.rules > 2 && TWIST_DAYS.includes(twist) ? twist : '';
       this.rng = mulberry32(this.seed);
       this.step = 0;
@@ -124,6 +135,8 @@
       this.trap = null; this.skims = 0; this.freezes = 0; this.trapHits = 0;
       this.chapter = 1; this.gate = null; this.nextGate = C.GATE_GEMS; this.base = 0; this.gates = 0;
       this.shards = []; this.picks = []; this.shardsGot = 0; this.lastShard = -1e9; this.faded = 0;
+      this.warpUntil = 0; this.voltAt = 0; this.voltUntil = 0; this.wraps = 0; this.warpsGot = 0; this.volts = 0;
+      this.spares = 0; this.sparesGot = 0; this.sparesUsed = 0; this.spareSeen = false;
       this.alive = true; this.revived = false;
       this.spawned = 0; this.lastGhostAt = -1e9;
       this.haunt = null; this.hauntNear = false;
@@ -137,6 +150,11 @@
     get phasing() { return this.step < this.phaseUntil; }
     get frozen() { return this.step < this.stasisUntil; }
     get hasted() { return this.step < this.hasteUntil && !this.frozen; }
+    get warping() { return this.step < this.warpUntil; }
+    get voltOn() { return this.step < this.voltUntil; }
+    get wallsLive() { return this.step >= this.voltAt && this.step < this.voltUntil && this.step >= this.warpUntil + C.WALL_GRACE; }
+    get canRevive() { return !this.alive && this.gems >= C.REVIVE_GEMS && (!this.revived || this.spares > 0); }
+    edgeD(x, y) { return Math.min(x, C.W - x, y, C.H - y); }
     get angle() { return (2 * Math.PI * this.h) / N_DIR; }
     fuseSteps() { return Math.round(Math.max(C.FUSE_MIN, C.FUSE_START - this.gems * 0.08) * C.HZ); }
 
@@ -163,7 +181,11 @@
         } else if (r < 0.11) type = 'rewind';
         else if (r < 0.18) type = 'phase';
         else if (r < 0.26 && this.gems >= C.STASIS_GEMS) type = 'stasis';
+        else if (this.rules > 3 && r < 0.31 && this.gems >= C.WARP_GEMS) type = 'warp';
+        else if (this.rules > 3 && r >= 1 - C.SPARE_P && this.gems >= C.SPARE_GEMS && !this.spareSeen) type = 'spare';
       }
+      if (type === 'spare') this.spareSeen = true;
+      const edgy = this.rules > 3 && this.voltOn;
       let best = null, bestScore = -Infinity;
       for (let i = 0; i < 24; i++) {
         const gx = 45 + this.rng() * (C.W - 90);
@@ -178,6 +200,7 @@
         const hz = this.haunt;
         if (hz && this.step <= hz.end && d2(gx, gy, hz.hx[this.step], hz.hy[this.step]) < 70 * 70) s -= 150;
         if (this.trap && d2(gx, gy, this.trap.x, this.trap.y) < 90 * 90) s -= 300;
+        if (edgy && this.edgeD(gx, gy) < C.VOLT_CLEAR) s -= 300;
         if (s > bestScore) { bestScore = s; best = [gx, gy]; }
       }
       this.gem = { x: best[0], y: best[1], born: this.step, fuse: this.fuseSteps(), type };
@@ -200,6 +223,7 @@
           const k = this.gIdx(g);
           if (d2(gx, gy, this.hx[k], this.hy[k]) < 70 * 70) s -= 150;
         }
+        if (this.rules > 3 && this.voltOn && this.edgeD(gx, gy) < C.VOLT_CLEAR) s -= 300;
         if (s > bestScore) { bestScore = s; best = [gx, gy]; }
       }
       if (best) gem.alt = { x: best[0], y: best[1] };
@@ -221,6 +245,7 @@
           const k = this.gIdx(g);
           if (d2(tx, ty, this.hx[k], this.hy[k]) < 70 * 70) s -= 150;
         }
+        if (this.rules > 3 && this.voltOn && this.edgeD(tx, ty) < C.VOLT_CLEAR) s -= 300;
         if (s > bestScore) { bestScore = s; best = [tx, ty]; }
       }
       this.gate = { x: best[0], y: best[1], born: this.step, life: Math.round(C.GATE_LIFE * C.HZ) };
@@ -230,7 +255,10 @@
     rollTrap() {
       const r = this.rng();
       if (this.trap || this.gems < C.TRAP_GEMS) return;
-      if (r < Math.min(0.35, 0.22 + (this.gems - C.TRAP_GEMS) * 0.005)) this.spawnTrap(this.rng() < 0.5 ? 'haste' : 'echo');
+      if (!(r < Math.min(0.35, 0.22 + (this.gems - C.TRAP_GEMS) * 0.005))) return;
+      const t = this.rng();
+      if (this.rules > 3 && this.gems >= C.VOLT_GEMS && !this.voltOn) this.spawnTrap(t < 0.3 ? 'volt' : t < 0.65 ? 'haste' : 'echo');
+      else this.spawnTrap(t < 0.5 ? 'haste' : 'echo');
     }
 
     spawnTrap(type) {
@@ -240,6 +268,7 @@
         const tx = 45 + this.rng() * (C.W - 90);
         const ty = 70 + this.rng() * (C.H - 120);
         if (d2(tx, ty, this.x, this.y) < 140 * 140 || d2(tx, ty, gem.x, gem.y) < 70 * 70) continue;
+        if (type === 'volt' && this.edgeD(tx, ty) < C.VOLT_EDGE) continue;
         let s = -Math.abs(Math.sqrt(segD2(tx, ty, this.x, this.y, gem.x, gem.y)) - 34);
         if (d2(tx, ty, this.ox, this.oy) < 90 * 90) s -= 200;
         for (const g of this.ghosts) {
@@ -281,17 +310,30 @@
       const v = this.speed * C.DT;
       this.x += COS[this.h] * v;
       this.y += SIN[this.h] * v;
-      let bounced = false;
+      let bounced = false, wall = false;
       const half = N_DIR / 2;
-      if (this.x < C.PR) { this.x = 2 * C.PR - this.x; this.h = (half - this.h + N_DIR) % N_DIR; bounced = true; }
-      else if (this.x > C.W - C.PR) { this.x = 2 * (C.W - C.PR) - this.x; this.h = (half - this.h + N_DIR) % N_DIR; bounced = true; }
-      if (this.y < C.PR) { this.y = 2 * C.PR - this.y; this.h = (N_DIR - this.h) % N_DIR; bounced = true; }
-      else if (this.y > C.H - C.PR) { this.y = 2 * (C.H - C.PR) - this.y; this.h = (N_DIR - this.h) % N_DIR; bounced = true; }
+      if (this.rules > 3 && this.warping) this.wrap();
+      else if (this.rules > 3 && this.wallsLive && this.edgeD(this.x, this.y) < C.PR) {
+        wall = true;
+        this.x = Math.max(C.PR, Math.min(C.W - C.PR, this.x));
+        this.y = Math.max(C.PR, Math.min(C.H - C.PR, this.y));
+      } else {
+        if (this.x < C.PR) { this.x = 2 * C.PR - this.x; this.h = (half - this.h + N_DIR) % N_DIR; bounced = true; }
+        else if (this.x > C.W - C.PR) { this.x = 2 * (C.W - C.PR) - this.x; this.h = (half - this.h + N_DIR) % N_DIR; bounced = true; }
+        if (this.y < C.PR) { this.y = 2 * C.PR - this.y; this.h = (N_DIR - this.h) % N_DIR; bounced = true; }
+        else if (this.y > C.H - C.PR) { this.y = 2 * (C.H - C.PR) - this.y; this.h = (N_DIR - this.h) % N_DIR; bounced = true; }
+      }
       if (bounced) this.emit('bounce', { x: this.x, y: this.y });
 
       this.step++;
       if (this.step >= this.cap) this.grow();
       this.hx[this.step] = this.x; this.hy[this.step] = this.y;
+      if (wall) {
+        this.alive = false;
+        this.emit('death', { x: this.x, y: this.y, ghost: 0, wall: true });
+        return;
+      }
+      if (this.rules > 3) this.wallTimers();
 
       const hit2 = (C.PR + C.GR) * (C.PR + C.GR);
       const graze2 = C.GRAZE_D * C.GRAZE_D;
@@ -344,6 +386,13 @@
             this.phaseLen = Math.round(C.PHASE_TIME * C.HZ);
             this.phaseUntil = this.step + this.phaseLen;
             this.emit('phase', { x: this.x, y: this.y });
+          } else if (gem.type === 'warp') {
+            this.warpsGot++;
+            this.warpUntil = this.step + Math.round(C.WARP_TIME * C.HZ);
+            this.emit('warp', { x: this.x, y: this.y });
+          } else if (gem.type === 'spare') {
+            this.spares++; this.sparesGot++;
+            this.emit('spare', { x: this.x, y: this.y, count: this.spares });
           } else if (gem.type === 'stasis') {
             this.freezes++;
             this.stasisUntil = this.step + Math.round(C.STASIS_TIME * C.HZ);
@@ -362,6 +411,22 @@
           this.spawnGem();
         }
       }
+    }
+
+    wrap() {
+      const fx = this.x, fy = this.y;
+      if (this.x < 0) this.x += C.W; else if (this.x >= C.W) this.x -= C.W;
+      if (this.y < 0) this.y += C.H; else if (this.y >= C.H) this.y -= C.H;
+      if (this.x === fx && this.y === fy) return;
+      this.wraps++;
+      this.emit('wrap', { x: this.x, y: this.y, fromX: fx, fromY: fy });
+    }
+
+    wallTimers() {
+      const k = this.step;
+      if (this.voltUntil && k === this.voltAt) this.emit('voltLive', { x: this.x, y: this.y });
+      if (this.voltUntil && k === this.voltUntil) this.emit('voltOff', { x: this.x, y: this.y });
+      if (this.warpUntil && k === this.warpUntil) this.emit('warpOff', { x: this.x, y: this.y, live: this.step < this.voltUntil });
     }
 
     gateStep() {
@@ -441,6 +506,11 @@
         if (tp.type === 'haste') {
           this.hasteUntil = this.step + Math.round(C.HASTE_TIME * C.HZ);
           this.emit('haste', { x: this.x, y: this.y });
+        } else if (tp.type === 'volt') {
+          this.volts++;
+          this.voltAt = this.step + Math.round(C.VOLT_ARM * C.HZ);
+          this.voltUntil = this.voltAt + Math.round(C.VOLT_TIME * C.HZ);
+          this.emit('volt', { x: this.x, y: this.y });
         } else {
           this.spawnGhost('echo');
           this.spawnGhost('echo', C.ECHO_GAP);
@@ -499,7 +569,10 @@
     }
 
     revive() {
-      if (this.alive || this.revived || this.gems < C.REVIVE_GEMS) return false;
+      if (!this.canRevive) return false;
+      const spare = this.revived;
+      if (spare) { this.spares--; this.sparesUsed++; }
+      this.voltAt = 0; this.voltUntil = 0;
       const removed = [], r2 = C.REVIVE_CLEAR * C.REVIVE_CLEAR;
       this.ghosts = this.ghosts.filter((g) => {
         const k = this.gIdx(g);
@@ -511,7 +584,7 @@
       this.phaseLen = Math.round(2.5 * C.HZ);
       this.phaseUntil = this.step + this.phaseLen;
       this.hasteUntil = 0;
-      this.emit('revive', { x: this.x, y: this.y, removed });
+      this.emit('revive', { x: this.x, y: this.y, removed, spare, left: this.spares });
       return true;
     }
 
@@ -531,7 +604,17 @@
         for (let s = 1; s <= look; s++) {
           h = (h + turn + N_DIR) % N_DIR;
           x += COS[h] * v; y += SIN[h] * v;
-          if (x < 20 || x > C.W - 20 || y < 20 || y > C.H - 20) danger += 3;
+          if (this.rules > 3) {
+            const at = this.step + s;
+            if (at < this.warpUntil) {
+              if (x < 0) x += C.W; else if (x >= C.W) x -= C.W;
+              if (y < 0) y += C.H; else if (y >= C.H) y -= C.H;
+            } else if (at >= this.voltAt && at < this.voltUntil + 6) {
+              const m = this.edgeD(x, y);
+              if (m < C.PR + 3) { danger += 120 * (1.6 - s / look); break; }
+              if (m < 70) danger += (70 - m) * 0.35;
+            } else if (x < 20 || x > C.W - 20 || y < 20 || y > C.H - 20) danger += 3;
+          } else if (x < 20 || x > C.W - 20 || y < 20 || y > C.H - 20) danger += 3;
           if (s % stride) continue;
           const adv = this.ahead(s);
           for (const g of this.ghosts) {
@@ -563,7 +646,7 @@
     }
   }
 
-  const api = { Sim, C, RULES, RULES2_DAY, RULES3_DAY, TWIST_DAYS, rulesFor, twistFor, mulberry32, dayKey, dailySeed, dailyNumber };
+  const api = { Sim, C, RULES, RULES2_DAY, RULES3_DAY, RULES4_DAY, TWIST_DAYS, rulesFor, twistFor, mulberry32, dayKey, dailySeed, dailyNumber };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

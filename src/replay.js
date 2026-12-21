@@ -177,7 +177,7 @@
       const rnd = PS.mulberry32(k * 7919 + 13), s = new PS.Sim(seed, rules, twist);
       let wild = 0, wt = 0;
       while (s.time < 300) {
-        if (!s.alive && (s.revived || !s.revive())) break;
+        if (!s.alive && !s.revive()) break;
         if (k && s.step % 12 === 0 && rnd() < 0.04) { wild = 6 + Math.floor(rnd() * 10); wt = Math.floor(rnd() * 3) - 1; }
         s.update(wild-- > 0 ? wt : s.botTurn());
         s.events.length = 0;

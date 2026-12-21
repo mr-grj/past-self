@@ -69,6 +69,8 @@
     { id: 'gold',     name: 'Gold standard', text: 'Win a daily gold medal',        reward: 200, test: (r) => r.medal >= 3 },
     { id: 'regular',  name: 'Regular',       text: 'Play 7 days in a row',          reward: 150, test: (r, x, d) => d.streak.count >= 7 },
     { id: 'timelord', name: 'Time Lord',     text: 'Reach the final era',           reward: 300, test: (r, x, d) => d.era >= ERAS.length - 1 },
+    { id: 'wormhole', name: 'Wormhole',      text: 'Fly through a wall',            reward: 50,  test: (r) => r.wraps >= 1 },
+    { id: 'spare',    name: 'Spare self',    text: 'Find a spare revive',           reward: 100, test: (r) => r.spares >= 1 },
   ];
 
   const MEDALS = ['', 'Bronze', 'Silver', 'Gold'];
@@ -86,11 +88,14 @@
     { id: 'rewind', kind: 'grab',  name: 'REWIND', color: '#c77dff', text: 'Erases the nearest ghost' },
     { id: 'phase',  kind: 'grab',  name: 'PHASE',  color: '#5cffb0', text: 'Pass through ghosts, 3.5s' },
     { id: 'stasis', kind: 'grab',  name: 'STASIS', color: '#7aa2ff', text: 'Freezes your past for 3s', fresh: true, from: 'after 5 gems' },
+    { id: 'warp',   kind: 'grab',  name: 'WARP',   color: '#c6ff4a', text: 'Fly through walls, 5s', fresh: true, from: 'after 7 gems' },
+    { id: 'spare',  kind: 'grab',  name: 'SPARE',  color: '#ffffff', text: 'One more revive. Very rare', fresh: true, from: 'after 15 gems' },
     { id: 'shard',  kind: 'grab',  name: 'SHARD',  color: '#ffb547', text: 'Your past drops these', fresh: true, from: 'after 2 gems' },
     { id: 'fork',   kind: 'grab',  name: 'FORK',   color: '#ffe45c', text: 'Two gems: take either', fresh: true, from: 'in chapter 3' },
     { id: 'gate',   kind: 'gate',  name: 'GATE',   color: '#ffffff', text: 'Fly in. Ghosts start here', fresh: true, from: 'after 8 gems' },
     { id: 'haste',  kind: 'avoid', name: 'HASTE',  color: '#ff8a3d', text: 'Your past rushes you, 3s', fresh: true, from: 'after 6 gems' },
     { id: 'echo',   kind: 'avoid', name: 'ECHO',   color: '#ff5cd6', text: 'Two extra past yous', fresh: true, from: 'after 6 gems' },
+    { id: 'volt',   kind: 'avoid', name: 'VOLT',   color: '#ff3b30', text: 'Walls kill you for 4s', fresh: true, from: 'after 10 gems' },
   ];
 
   const ERAS = [
@@ -206,7 +211,7 @@
     if (isObj(raw.streak)) d.streak = { last: text(raw.streak.last, 10), count: int(raw.streak.count, 1e5) };
     d.deaths = cleanDeaths(raw.deaths);
     if (isObj(raw.form)) d.form = { normal: cleanForm(raw.form.normal), daily: cleanForm(raw.form.daily) };
-    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis', 'lb', 'stasis', 'haste', 'echo', 'shard', 'fork', 'gate', 'killcam']) if (raw.seen[k] === true) d.seen[k] = true;
+    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis', 'lb', 'stasis', 'haste', 'echo', 'shard', 'fork', 'gate', 'killcam', 'warp', 'spare', 'volt']) if (raw.seen[k] === true) d.seen[k] = true;
     if (raw.v === 2) {
       d.lifeSec = int(raw.lifeSec, 1e9);
       d.era = Math.min(int(raw.era), ERAS.length - 1);
@@ -335,7 +340,7 @@
       const coins = Math.floor(run.score / 8) + run.gems + nemesisBonus;
       d.coins += coins;
       const logged = [];
-      const runStats = Object.assign({ chapter: 1, shards: 0, skims: 0 }, run, { medal });
+      const runStats = Object.assign({ chapter: 1, shards: 0, skims: 0, wraps: 0, spares: 0 }, run, { medal });
       for (const e of LOG) {
         if (d.log[e.id] || !e.test(runStats, { nemesisBonus }, d)) continue;
         d.log[e.id] = true; d.coins += e.reward;

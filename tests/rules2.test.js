@@ -17,12 +17,14 @@ function grab(s, type) {
   s.update(0);
 }
 
-assert.strictEqual(RULES, 3);
+assert.strictEqual(RULES, 4);
 assert.strictEqual(rulesFor('2026-12-12'), 1);
 assert.strictEqual(rulesFor(RULES2_DAY), 2);
 assert.strictEqual(new Sim(1).rules, RULES, 'new runs use the latest rules');
 assert.strictEqual(new Sim(1, 1).rules, 1);
 assert.strictEqual(new Sim(1, 2).rules, 2);
+assert.strictEqual(new Sim(1, 3).rules, 3, 'rules 3 stays rules 3 once a newer version exists');
+assert.strictEqual(new Sim(1, 2.5).rules, RULES);
 assert.strictEqual(new Sim(1, 7).rules, RULES, 'unknown rules fall back to the latest');
 console.log('rules selection ok');
 

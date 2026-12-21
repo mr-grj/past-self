@@ -76,6 +76,14 @@
     coin() { tone(midi(88), 0.08, 'square', 0.06); tone(midi(95), 0.14, 'square', 0.06, 0.07); },
     best() { [0, 4, 7, 12, 16].forEach((s, i) => tone(midi(72 + s), 0.35, 'triangle', 0.16, i * 0.08)); },
     era() { [0, 7, 12, 16, 19, 24].forEach((s, i) => { tone(midi(60 + s), 0.5, 'triangle', 0.14, i * 0.1); tone(midi(72 + s), 0.3, 'sine', 0.06, i * 0.1 + 0.03); }); },
+    warp() { tone(midi(67), 0.35, 'sine', 0.12, 0, midi(91)); tone(midi(79), 0.3, 'triangle', 0.07, 0.08, midi(98)); noise(0.3, 0.08, 1200, 5000, 2); },
+    warpOff() { tone(midi(84), 0.22, 'sine', 0.07, 0, midi(72)); },
+    wrap() { noise(0.16, 0.18, 5000, 900, 2.5); tone(midi(86), 0.1, 'sine', 0.06, 0.03, midi(93)); },
+    spare() { [0, 4, 7, 12, 16, 19].forEach((s, i) => tone(midi(76 + s), 0.3, 'triangle', 0.12, i * 0.05)); tone(midi(100), 0.5, 'sine', 0.06, 0.3); },
+    volt() { tone(70, 0.45, 'sawtooth', 0.14, 0, 55); noise(0.35, 0.22, 7000, 1500, 3); tone(midi(70), 0.12, 'square', 0.05, 0.1, midi(58)); },
+    voltLive() { tone(110, 0.3, 'square', 0.07, 0, 98); noise(0.25, 0.16, 6000, 3000, 4); },
+    voltOff() { tone(midi(72), 0.2, 'sine', 0.06, 0, midi(64)); },
+    zap() { noise(0.25, 0.35, 8000, 2000, 3); tone(140, 0.25, 'square', 0.1, 0, 60); },
     nemesis() { tone(midi(57), 0.35, 'sawtooth', 0.07, 0, midi(52)); tone(midi(64), 0.3, 'triangle', 0.08, 0.12, midi(58)); },
   };
   window.PS = Object.assign(window.PS || {}, { Sfx });

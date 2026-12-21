@@ -8,7 +8,7 @@ Past Self ships as one ad-free web game. GitHub Pages serves the repository root
 | --- | --- |
 | `npm ci && npx playwright install chromium firefox webkit` | One-time setup. Playwright is the only dependency, dev-only, never shipped. |
 | `npm start` / `docker compose up` | Serve the repo on port 8080 for development. |
-| `npm test` | Node: simulation, features, determinism fingerprint, package contents. About 5s. |
+| `npm test` | Node: simulation, features, determinism fingerprint, package contents. About 13s. |
 | `npm run test:browser` | Builds the web package, then runs the browser suites on Chromium. This is what CI runs. |
 | `npm run test:browser:all` | The same suites on Chromium, Firefox and WebKit. |
 | `npm run build` | `dist/past-self-web.zip`: the same game as GitHub Pages, ready to host anywhere. |
@@ -31,7 +31,7 @@ The build is byte-for-byte reproducible (fixed timestamps, sorted entries). It s
 - `tests/*.test.js` (Node, no dependencies) run in `npm test`.
 - `tests/browser/` (Playwright, development only; the build refuses to package `tests/`):
   - `fingerprint.js`: the determinism hash in Node and every browser.
-  - `ui.js`: gameplay, screens, leaderboard, replays, haunt, field guide, gates, forks, shards, kill-cam, medals, twists, records, rift skins and settings, on phone and desktop, served from the repo itself.
+  - `ui.js`: gameplay, screens, leaderboard, replays, haunt, field guide, gates, forks, shards, warp, volt, spare revives, kill-cam, medals, twists, records, rift skins and settings, on phone and desktop, served from the repo itself.
   - `build.js`: the packaged `dist/past-self-web.zip`, unzipped and served from its own origin. It covers the first visit, ten window sizes from 800x450 to 1920x1080, portrait and landscape phones and a tablet, 30/60/144/165 Hz, safe areas, a 6x CPU throttle, the privacy notice, and the PWA offline and update path.
 - Screenshots and the unpacked build go to `dist/test-output/`, which is gitignored.
 - CI (`.github/workflows/test.yml`): `npm test` and `npm run test:browser` on every push and pull request.
@@ -61,7 +61,7 @@ All of these flags work only on localhost. `src/dev.js` (the mocks) is never pac
 - Per-IP rate limits: 30 submits and 600 replay downloads per minute.
 - `my_rank`.
 - An hourly `private.prune()` that deletes leaderboard rows older than 7 days, rate-limit rows older than an hour, and quota rows older than yesterday.
-- Rules by day: replays carry a rules number (1 is the original game, 2 adds stasis, haste, echo and skims, 3 adds time gates and chapters, shards, forks and daily twists). A daily run must use the rules of its day: rules 1 before 2026-12-18, rules 2 on 2026-12-18, rules 3 from 2026-12-19 (`private.rules_for`). The same dates are `RULES2_DAY` and `RULES3_DAY` in `src/sim.js`, and `npm test` fails if they differ. Deploy the client and apply this schema on or before the cutover day. If the release slips, move the date in both places first. After the cutover, the server refuses daily runs from cached old clients, so every board is played under one set of rules. Twists need nothing on the server: they come from the daily number, and the replay's daily number and day already pin them.
+- Rules by day: replays carry a rules number (1 is the original game, 2 adds stasis, haste, echo and skims, 3 adds time gates and chapters, shards, forks and daily twists, 4 adds warp gems, volt traps and rare spare revives). A daily run must use the rules of its day: rules 1 before 2026-12-18, rules 2 on 2026-12-18, rules 3 from 2026-12-19 to 2026-12-26, rules 4 from 2026-12-27 (`private.rules_for`). The same dates are `RULES2_DAY`, `RULES3_DAY` and `RULES4_DAY` in `src/sim.js`, and `npm test` fails if they differ. Deploy the client and apply this schema on or before the cutover day. If the release slips, move the date in both places first. After the cutover, the server refuses daily runs from cached old clients, so every board is played under one set of rules. Twists need nothing on the server: they come from the daily number, and the replay's daily number and day already pin them.
 
 Old clients keep working: every existing function keeps its signature, and `my_daily` stays. The new client falls back to `my_daily` until `my_rank` exists, so the order of deploys does not matter.
 

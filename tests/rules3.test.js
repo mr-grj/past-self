@@ -21,7 +21,7 @@ function passGate(s) {
   s.update(0);
 }
 
-assert.strictEqual(RULES, 3);
+assert.strictEqual(RULES, 4);
 assert.strictEqual(rulesFor(RULES3_DAY), 3);
 assert.strictEqual(rulesFor('2026-12-18'), 2);
 assert.strictEqual(twistFor('2026-12-18'), '', 'no twists before rules 3');
@@ -220,7 +220,7 @@ console.log('rules 3 selection and twist calendar ok');
     }
     gates += s.gates; shards += s.shardsGot;
     maxRate = Math.max(maxRate, s.score / Math.max(1, s.time));
-    const rep = Replay.decode(Replay.encode({ daily, seed: s.seed, dailyNumber: daily ? dailyNumber(day) : 0, skin: '', ghost: '', name: 'R3', score: s.score }, rec));
+    const rep = Replay.decode(Replay.encode({ rules: 3, daily, seed: s.seed, dailyNumber: daily ? dailyNumber(day) : 0, skin: '', ghost: '', name: 'R3', score: s.score }, rec));
     assert.strictEqual(rep.rules, 3);
     assert.strictEqual(rep.twist, daily ? twistFor(day) : '');
     const v = Replay.verify(rep);

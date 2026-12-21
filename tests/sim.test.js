@@ -127,6 +127,7 @@ console.log('collision/revive ok');
 
 require('./rules2.test.js');
 require('./rules3.test.js');
+require('./rules4.test.js');
 
 assert.strictEqual(dailyNumber('2026-12-01'), 1);
 assert.strictEqual(Replay.dayFromNumber(12), '2026-12-12');

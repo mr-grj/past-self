@@ -948,16 +948,30 @@ test('field guide: beside the board on wide screens, in pause on phones', async 
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await vis(p, '#menu');
   const rows = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi')].map((li) => [li.dataset.id, li.querySelector('b').textContent, li.classList.contains('unknown')]));
-  check(rows.length === 9, 'nine items');
+  check(rows.length === 12, 'twelve items');
   check(rows.slice(0, 3).every((r) => !r[2]) && rows.slice(3).every((r) => r[1] === '???' && r[2]), 'new items start undiscovered: ' + JSON.stringify(rows));
   const hints = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi.unknown small')].map((e) => e.textContent));
-  check(hints.join('|') === 'Can appear after 5 gems|Can appear after 2 gems|Can appear in chapter 3|Can appear after 8 gems|Can appear after 6 gems|Can appear after 6 gems', 'hints say what is possible, not promised: ' + hints);
+  check(hints.join('|') === 'Can appear after 5 gems|Can appear after 7 gems|Can appear after 15 gems|Can appear after 2 gems|Can appear in chapter 3|Can appear after 8 gems|Can appear after 6 gems|Can appear after 6 gems|Can appear after 10 gems', 'hints say what is possible, not promised: ' + hints);
   const cut = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi-t small')].filter((e) => e.scrollWidth > e.clientWidth + 1).length);
   check(cfg !== 'desktop' || cut === 0, 'no guide text is cut off: ' + cut);
   if (cfg === 'desktop') {
     await vis(p, '#rail #guide');
     const box = await p.evaluate(() => { const g = document.getElementById('guide').getBoundingClientRect(), s = document.getElementById('side').getBoundingClientRect(); return { gap: s.top - g.bottom, left: g.left === s.left, w: g.width }; });
     check(box.left && box.gap >= 8 && box.gap <= 16, 'guide sits above the board: ' + JSON.stringify(box));
+    await until(p, () => document.querySelectorAll('#side-body .sr').length >= 5, null, 8000);
+    for (const [w, h] of [[1440, 900], [1280, 720], [1024, 600], [980, 560]]) {
+      await p.setViewportSize({ width: w, height: h });
+      await sleep(120);
+      const fit = await p.evaluate(() => {
+        const g = document.getElementById('guide').getBoundingClientRect(), s = document.getElementById('side'), sb = s.getBoundingClientRect(), body = document.getElementById('side-body').getBoundingClientRect();
+        const list = document.getElementById('guide-list');
+        return { guideBottom: Math.round(g.bottom), sideBottom: Math.round(sb.bottom), vh: innerHeight, scrolls: list.scrollHeight > list.clientHeight + 1, rows: [...document.querySelectorAll('#side-body .sr')].filter((r) => r.getBoundingClientRect().bottom <= body.bottom + 0.5).length, side: getComputedStyle(s).display };
+      });
+      check(!fit.scrolls && fit.guideBottom <= fit.vh && fit.sideBottom <= fit.vh, `guide fits without scrolling at ${w}x${h}: ` + JSON.stringify(fit));
+      check(fit.side === 'none' || fit.rows >= 3, `the board keeps at least three rows at ${w}x${h}: ` + JSON.stringify(fit));
+      await shot(p, `rail-${w}x${h}`);
+    }
+    await p.setViewportSize(CONFIGS.desktop.viewport);
   } else check(!(await p.locator('#rail').isVisible()), 'no rail on phones');
   await p.click('#btn-play');
   await vis(p, '#hint');
@@ -965,7 +979,7 @@ test('field guide: beside the board on wide screens, in pause on phones', async 
   await p.click('#btn-pause');
   await vis(p, '#pause');
   check((await p.locator('#pause .pause-guide').isVisible()) === (cfg === 'phone'), 'pause shows the guide only when there is no rail');
-  check((await p.locator('#pause-guide-list .gi').count()) === 9, 'pause guide lists all items');
+  check((await p.locator('#pause-guide-list .gi').count()) === 12, 'pause guide lists all items');
   await noOverflow(p);
   await shot(p, 'pause-guide');
   return p;
@@ -1003,10 +1017,10 @@ test('a run with new items replays and verifies', async (cfg) => {
   await p.click('#btn-watch');
   await vis(p, '#watchbar');
   await tapDraw(p);
-  await until(p, () => window.__sim && window.__sim.rules === 3, null, 4000);
+  await until(p, () => window.__sim && window.__sim.rules === PS.RULES, null, 4000);
   await p.click('#btn-speed'); await p.click('#btn-speed');
   await vis(p, '#watchend', 40000);
-  check(/verified/.test(await txt(p, '#we-sub')), 'rules 3 replay verified: ' + (await txt(p, '#we-sub')));
+  check(/verified/.test(await txt(p, '#we-sub')), 'latest rules replay verified: ' + (await txt(p, '#we-sub')));
   check(await p.evaluate((fx) => window.__sim.gates >= 1 && window.__sim.shardsGot === fx.shards && window.__sim.score === fx.score, FX.rich), 'the replay passed a gate and took the same shards');
   return p;
 }, { timeout: 60000 });
@@ -1049,6 +1063,147 @@ for (const [force, name] of [['gate', 'GATE'], ['fork', 'FORK'], ['shard', 'SHAR
     return p;
   }, { timeout: 60000 });
 }
+
+test('rules 3 replay links still play and verify', async (cfg) => {
+  const p = await open(cfg, base, '?mocklb=12&lat=20#w=' + FX.rules3.code);
+  await vis(p, '#watchbar');
+  await tapDraw(p);
+  await until(p, () => window.__sim && window.__sim.rules === 3, null, 4000);
+  await p.click('#btn-speed'); await p.click('#btn-speed');
+  await vis(p, '#watchend', 40000);
+  check((await txt(p, '#we-score')).replace(/\D/g, '') === String(FX.rules3.score), 'rules 3 score reproduced');
+  check(/verified/.test(await txt(p, '#we-sub')), 'rules 3 replay verified');
+  check(await p.evaluate(() => window.__sim.wraps === 0 && window.__sim.volts === 0), 'no rules 4 items in a rules 3 replay');
+  return p;
+}, { timeout: 60000 });
+
+const learnt = async (p, id, name) => {
+  await until(p, (f) => JSON.parse(localStorage.getItem('pastself.v1')).seen[f] === true, id, 20000);
+  const row = await p.evaluate((f) => { const li = document.querySelector(`#guide-list [data-id="${f}"]`); return [li.querySelector('b').textContent, li.classList.contains('unknown')]; }, id);
+  check(row[0] === name && !row[1], 'guide row discovered: ' + row);
+  check(await p.evaluate((n) => !!PS.Render.callout && PS.Render.callout.name === n, name), 'callout on the field');
+};
+const guideBar = async (p, id) => {
+  await until(p, (f) => document.querySelector(`#guide-list [data-id="${f}"]`).classList.contains('act'), id, 2000);
+  await sleep(300);
+  return p.evaluate((f) => +getComputedStyle(document.querySelector(`#guide-list [data-id="${f}"] .gi-bar i`)).transform.split(',')[0].replace('matrix(', ''), id);
+};
+
+test('warp: walls open, you come out the other side, and your ghost follows', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { seen: {} }), '?bot=1&seed=77&ff=2&force=warp&mocklb=12&lat=20');
+  await tapDraw(p);
+  await until(p, () => !!window.__sim, null, 4000);
+  await learnt(p, 'warp', 'WARP');
+  await shot(p, 'warp-callout');
+  await until(p, () => window.__sim.warping, null, 20000);
+  if (cfg === 'desktop') { const w = await guideBar(p, 'warp'); check(w > 0 && w < 1, 'warp countdown bar running: ' + w); }
+  await p.evaluate(() => { const s = window.__sim; s.x = 40; s.y = 450; s.h = PS.C.N_DIR / 2; s.ghosts = []; s.trap = null; });
+  await until(p, () => window.__sim.wraps >= 1 && window.__sim.x > PS.C.W - 120, null, 3000);
+  check(await p.evaluate(() => window.__sim.alive), 'still alive after flying through a wall');
+  await shot(p, 'warp-through');
+  await p.evaluate(() => { const s = window.__sim; let at = -1; for (let j = s.step; j > 0; j--) if (Math.abs(s.hx[j] - s.hx[j - 1]) > 300) { at = j; break; } s.ghosts.push({ spawn: s.step - (at - 50), off: 0, near: false, n: 99, base: 0, pi: 0 }); s.phaseUntil = s.step + 400; });
+  let calls = 0;
+  await p.evaluate(() => { const R = PS.Render, d = R.drawExits; window.__exits = 0; R.drawExits = function () { window.__exits++; return d.apply(this, arguments); }; });
+  await until(p, () => window.__exits > 3, null, 2000);
+  calls = await p.evaluate(() => window.__exits);
+  check(calls > 3, 'exit markers drawn for a ghost about to hop');
+  await shot(p, 'warp-ghost-exit');
+  await until(p, () => { const s = window.__sim, g = s.ghosts.find((x) => x.n === 99); if (!g) return false; const k = s.gIdx(g); return Math.abs(s.hx[k] - s.hx[k - 1]) > 300 || s.hx[k] > PS.C.W - 100; }, null, 3000);
+  return p;
+}, { timeout: 60000 });
+
+test('volt: warning, live walls, a wall death named on the over screen', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { seen: {} }), '?bot=1&seed=77&ff=2&force=volt&mocklb=12&lat=20');
+  await tapDraw(p);
+  await until(p, () => !!window.__sim, null, 4000);
+  await learnt(p, 'volt', 'VOLT');
+  await shot(p, 'volt-callout');
+  await p.evaluate(() => { const s = window.__sim; s.ghosts = []; s.trap.x = s.x + Math.cos(s.angle) * 30; s.trap.y = s.y + Math.sin(s.angle) * 30; });
+  await until(p, () => window.__sim.voltOn, null, 15000);
+  check(await p.evaluate(() => !window.__sim.wallsLive), 'walls warn before they go live');
+  await shot(p, 'volt-arming');
+  await until(p, () => window.__sim.wallsLive, null, 3000);
+  if (cfg === 'desktop') { const w = await guideBar(p, 'volt'); check(w > 0 && w < 1, 'volt countdown bar running: ' + w); }
+  await p.evaluate(() => { const s = window.__sim; s.x = 300; s.y = 450; });
+  await sleep(250);
+  await shot(p, 'volt-live');
+  await p.evaluate(() => { const R = PS.Render, t = R.drawKill; R.drawKill = function (sim, kill) { window.__kill = { title: kill.title, wall: kill.wall }; return t.apply(this, arguments); }; });
+  await p.evaluate(() => { const s = window.__sim; s.gems = 1; s.voltUntil = s.step + 600; s.x = 10; s.y = 450; s.h = PS.C.N_DIR / 2; });
+  await until(p, () => !window.__sim.alive, null, 3000);
+  await until(p, () => !!window.__kill, null, 3000);
+  check(await p.evaluate(() => window.__kill.wall && window.__kill.title === 'LIVE WALL'), 'kill-cam names the wall');
+  await sleep(250);
+  await shot(p, 'volt-killcam');
+  await vis(p, '#over', 6000);
+  check((await txt(p, '#over-title')) === 'THE WALLS WERE LIVE', 'over title names the walls: ' + (await txt(p, '#over-title')));
+  check((await txt(p, '#over-sub')).length > 5, 'over screen has a line about it');
+  check(!(await save(p)).deaths || !Object.keys((await save(p)).deaths).length, 'a wall death never feeds the nemesis');
+  await noOverflow(p);
+  await shot(p, 'volt-over');
+  return p;
+}, { timeout: 60000 });
+
+test('volt: phase does not save you, revive turns the walls off', async (cfg) => {
+  const p = await open(cfg, base, '?bot=1&seed=77&ff=4&force=volt&mocklb=12&lat=20');
+  await tapDraw(p);
+  await until(p, () => window.__sim && window.__sim.trap, null, 6000);
+  await p.evaluate(() => { const s = window.__sim; s.gems = 5; s.trap.x = s.x; s.trap.y = s.y; });
+  await until(p, () => window.__sim.voltOn, null, 3000);
+  await until(p, () => window.__sim.wallsLive, null, 3000);
+  await p.evaluate(() => { const s = window.__sim; s.phaseUntil = s.step + 600; s.phaseLen = 600; s.x = 10; s.y = 450; s.h = PS.C.N_DIR / 2; });
+  await vis(p, '#continue', 6000);
+  check((await txt(p, '#revive-sub')) === 'clears nearby ghosts', 'free revive text');
+  await p.click('#btn-revive');
+  await until(p, () => window.__sim.alive && !window.__sim.voltOn, null, 3000);
+  await startInput(p);
+  await sleep(500);
+  check(await p.evaluate(() => window.__sim.alive), 'you survive the wall you died on');
+  return p;
+}, { timeout: 60000 });
+
+test('spare: rare gem, HUD marker, a second revive, then no third', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { seen: {} }), '?bot=1&seed=77&ff=2&force=spare&mocklb=12&lat=20');
+  await tapDraw(p);
+  await until(p, () => !!window.__sim, null, 4000);
+  await learnt(p, 'spare', 'SPARE');
+  await shot(p, 'spare-callout');
+  await until(p, () => window.__sim.spares >= 1, null, 20000);
+  await vis(p, '#hud-spare');
+  await shot(p, 'spare-hud');
+  if (cfg === 'desktop') { const w = await guideBar(p, 'spare'); check(w === 1, 'the guide marks the spare you hold: ' + w); }
+  await p.evaluate(() => { const s = window.__sim; s.gems = Math.max(s.gems, 4); s.revived = true; s.spares = 1; s.voltAt = s.step; s.voltUntil = s.step + 600; s.x = 10; s.y = 450; s.h = PS.C.N_DIR / 2; });
+  await vis(p, '#continue', 6000);
+  check(await p.evaluate(() => document.getElementById('btn-revive').classList.contains('spare')), 'revive button shows it uses the spare');
+  check(/uses your spare/.test(await txt(p, '#revive-sub')), 'revive text: ' + (await txt(p, '#revive-sub')));
+  await sleep(650);
+  await noOverflow(p);
+  await tapTarget(p, '#btn-revive');
+  await shot(p, 'spare-continue');
+  await p.click('#btn-revive');
+  await until(p, () => window.__sim.alive && window.__sim.spares === 0, null, 3000);
+  await hidden(p, '#hud-spare');
+  await startInput(p);
+  await p.evaluate(() => { const s = window.__sim; s.spares = 0; s.voltAt = s.step; s.voltUntil = s.step + 600; s.x = 10; s.y = 450; s.h = PS.C.N_DIR / 2; });
+  await vis(p, '#over', 8000);
+  check(await p.locator('#continue').isHidden(), 'no third revive');
+  return p;
+}, { timeout: 60000 });
+
+test('a replay with a spare revive and wall hops plays and verifies', async (cfg) => {
+  const p = await open(cfg, base, '?mocklb=12&lat=20#w=' + FX.spare.code);
+  await vis(p, '#watchbar');
+  await tapDraw(p);
+  await until(p, () => window.__sim && window.__sim.rules === 4, null, 4000);
+  await p.evaluate(() => { const f = PS.Render.float; window.__floats = []; PS.Render.float = function (x, y, text) { window.__floats.push(text); return f.apply(this, arguments); }; });
+  await p.click('#btn-speed'); await p.click('#btn-speed');
+  await vis(p, '#watchend', 50000);
+  check((await txt(p, '#we-score')).replace(/\D/g, '') === String(FX.spare.score), 'score reproduced');
+  check(/verified/.test(await txt(p, '#we-sub')), 'replay verified: ' + (await txt(p, '#we-sub')));
+  const fl = await p.evaluate(() => window.__floats);
+  check(fl.includes('REVIVE') && fl.includes('SPARE REVIVE'), 'both revives are paused and labelled: ' + fl.filter((t) => /REVIVE/.test(t)));
+  check(await p.evaluate((n) => window.__sim.sparesUsed === n, FX.spare.used), 'the spare was spent in the replay');
+  return p;
+}, { timeout: 70000 });
 
 test('kill-cam shows the move that got you, and a tap skips it', async (cfg) => {
   const p = await open(cfg, base, `?bot=1&seed=197&ff=${Math.max(0, Math.floor(FX.seed197.time) - 2)}&mocklb=12&lat=20`);
@@ -1112,9 +1267,9 @@ test('records: best runs are kept, watchable, and the logbook fills in', async (
   await vis(p, '#records');
   await p.click('#records-tabs [data-tab=log]');
   await sleep(450);
-  check((await p.locator('#records-list .log').count()) === 12, 'twelve logbook entries');
+  check((await p.locator('#records-list .log').count()) === 14, 'fourteen logbook entries');
   const got = await p.locator('#records-list .log.got').count();
-  check((await txt(p, '#records-count')) === `${got}/12`, 'logbook count');
+  check((await txt(p, '#records-count')) === `${got}/14`, 'logbook count');
   await noOverflow(p);
   await shot(p, 'records-logbook');
   await p.click('#btn-records-back');

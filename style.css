@@ -64,6 +64,8 @@ button.chip { padding: 0 10px; }
 .ghosts b { display: inline-block; font-size: 18px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
 .ghosts small { font-size: 10px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; line-height: 1; opacity: 0.8; padding-top: 1px; }
 .gdot { width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px 3px var(--ghost); }
+.hud-spare { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding: 3px 6px 3px 5px; border-radius: 999px; background: rgba(255,255,255,0.12); color: #fff; font-size: 9px; font-weight: 900; letter-spacing: 1px; line-height: 1; }
+.hud-spare i { width: 6px; height: 6px; background: #fff; transform: rotate(45deg); box-shadow: 0 0 6px #fff; }
 .hud-r { display: flex; align-items: center; gap: 12px; }
 #hud-time { font-weight: 800; color: var(--dim); font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
 #btn-pause { pointer-events: auto; }
@@ -128,6 +130,7 @@ b.y { color: var(--yellow); } b.r { color: var(--ghost); }
 @media (hover: hover) { .btn:hover, .unlock:hover { filter: brightness(1.08); } }
 .btn.big { width: 100%; padding: 16px; font-size: 24px; color: #07060f; background: linear-gradient(180deg, #7ff6ff, #2fd3e6); box-shadow: 0 5px 0 #1a8a97, 0 0 26px rgba(92,242,255,0.3); }
 .btn.big.green { background: linear-gradient(180deg, #8dffc9, #2ee68e); box-shadow: 0 5px 0 #1a9459, 0 0 26px rgba(92,255,176,0.3); }
+.btn.big.green.spare { background: linear-gradient(180deg, #ffffff, #cfd8ff); box-shadow: 0 5px 0 #8a93c8, 0 0 26px rgba(255,255,255,0.35); }
 .btn.big small { font-size: 12px; letter-spacing: 0.3px; opacity: 0.7; font-weight: 700; }
 .btn.mode { gap: 3px; padding: 13px 16px 12px; }
 .btn.mode .mode-title { line-height: 1.05; }
@@ -327,6 +330,13 @@ body.watching #toasts { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 72
 @keyframes giNew { 0%, 40% { background: color-mix(in srgb, var(--c) 30%, transparent); } }
 .guide-foot { margin: 5px 6px 0; font-size: 10.5px; font-weight: 700; color: var(--dim); opacity: 0.8; }
 .pause-guide { width: 100%; margin: 2px 0 4px; }
+@media (max-height: 760px) {
+  .rail { gap: 10px; }
+  .rail .guide { padding: 8px 10px 6px; }
+  .rail .guide-head { padding-bottom: 4px; }
+  .rail .gi { padding-top: 1px; padding-bottom: 1px; }
+  .rail .guide-foot { display: none; }
+}
 body.wide .pause-guide { display: none; }
 .side-head { display: flex; justify-content: space-between; align-items: center; padding: 0 4px 10px; }
 .side-title { font-size: 12px; font-weight: 900; letter-spacing: 1.5px; color: var(--violet); }

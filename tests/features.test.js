@@ -28,6 +28,11 @@ const run = (o) => Object.assign({ score: 100, gems: 5, grazes: 0, time: 30, bes
   const h3 = F.hauntFingerprint(PS, Replay, { rules: 3 });
   assert.strictEqual(h3, F.EXPECTED_HAUNT_R3, `rules 3 haunt fingerprint ${h3} must equal ${F.EXPECTED_HAUNT_R3}`);
   console.log(`rules 3 fingerprint ok (${f3}, haunt ${h3})`);
+  const f4 = F.fingerprint(PS, Replay, { rules: 4 });
+  assert.strictEqual(f4, F.EXPECTED_R4, `rules 4 fingerprint ${f4} must equal ${F.EXPECTED_R4}`);
+  const h4 = F.hauntFingerprint(PS, Replay, { rules: 4 });
+  assert.strictEqual(h4, F.EXPECTED_HAUNT_R4, `rules 4 haunt fingerprint ${h4} must equal ${F.EXPECTED_HAUNT_R4}`);
+  console.log(`rules 4 fingerprint ok (${f4}, haunt ${h4})`);
 }
 
 {
@@ -269,11 +274,11 @@ const pause = () => Promise.resolve();
     assert.strictEqual(St.MISSIONS[skimT].text(1), 'Skim past a trap without touching it');
     assert.strictEqual(St.MISSIONS[skimT].text(3), 'Skim past 3 traps in one run');
     const ids = St.ITEMS.map((i) => i.id).join();
-    assert.strictEqual(ids, 'gem,rewind,phase,stasis,shard,fork,gate,haste,echo');
+    assert.strictEqual(ids, 'gem,rewind,phase,stasis,warp,spare,shard,fork,gate,haste,echo,volt');
     assert(St.ITEMS.every((i) => /^#[0-9a-f]{6}$/.test(i.color) && i.text.length <= 28 && !/\u2014/.test(i.text)), 'item copy is short and has no em dashes');
     assert(St.ITEMS.every((i) => !i.fresh || /^(after \d+ gems|in chapter \d+)$/.test(i.from)), 'undiscovered items say when they can appear');
     const sql = require('fs').readFileSync(require('path').join(__dirname, '../supabase/schema.sql'), 'utf8');
-    assert(sql.includes(`when p_day >= date '${PS.RULES3_DAY}' then 3 when p_day >= date '${PS.RULES2_DAY}' then 2`), 'server and client switch rules on the same days');
+    assert(sql.includes(`when p_day >= date '${PS.RULES4_DAY}' then 4 when p_day >= date '${PS.RULES3_DAY}' then 3 when p_day >= date '${PS.RULES2_DAY}' then 2`), 'server and client switch rules on the same days');
     const parsed = (sql.match(/get_byte\(b, 0\) not in \(([\d, ]+)\)/) || [])[1];
     assert(parsed === Array.from({ length: PS.RULES }, (_, i) => i + 1).join(', '), 'the server parses replays of every rules version: ' + parsed);
     console.log('items, seen flags and new missions ok');
@@ -307,6 +312,11 @@ const pause = () => Promise.resolve();
     r = Save.applyRun(run({ score: 1200, chapter: 2, shards: 9, replay: 'Y' }), false, '');
     assert.strictEqual(r.logged.length, 0, 'each entry pays once');
     assert(St.LOG.every((e) => e.text.length <= 32 && !/\u2014/.test(e.text + e.name)), 'logbook copy is short');
+    r = Save.applyRun(run({ wraps: 0, spares: 0, replay: 'Z' }), false, '');
+    assert(!r.logged.length, 'no wall hop, no spare, no entry');
+    r = Save.applyRun(run({ wraps: 2, spares: 1, replay: 'Z2' }), false, '');
+    assert.deepStrictEqual(r.logged.map((e) => e.name).sort(), ['Spare self', 'Wormhole'], 'rules 4 feats are logged');
+    assert(Save.applyRun(run({ replay: 'Z3' }), false, '').logged.length === 0, 'old run objects without the new stats still work');
 
     fresh();
     const day = St.today();

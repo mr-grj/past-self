@@ -5,7 +5,18 @@
   const colours = (kind) => Object.fromEntries(ITEMS.filter((i) => i.kind === kind).map((i) => [i.id, i.color]));
   const GEM_COL = colours('grab');
   const TRAP_COL = colours('avoid');
-  const ICE = GEM_COL.stasis, RUSH = TRAP_COL.haste;
+  const ICE = GEM_COL.stasis, RUSH = TRAP_COL.haste, WARP = GEM_COL.warp, VOLT = TRAP_COL.volt;
+  const JUMP = 200;
+  const jumped = (hx, hy, a, b) => Math.abs(hx[a] - hx[b]) > JUMP || Math.abs(hy[a] - hy[b]) > JUMP;
+  function trace(ctx, hx, hy, from, to, stride) {
+    ctx.moveTo(hx[from], hy[from]);
+    let prev = from;
+    for (let j = from + stride; j <= to; j += stride) {
+      if (jumped(hx, hy, prev, j)) ctx.moveTo(hx[j], hy[j]); else ctx.lineTo(hx[j], hy[j]);
+      prev = j;
+    }
+    if (prev !== to && to > from) { if (jumped(hx, hy, prev, to)) ctx.moveTo(hx[to], hy[to]); else ctx.lineTo(hx[to], hy[to]); }
+  }
   const FRIEND = '#b48cff';
   const SHARD = ITEMS.find((i) => i.id === 'shard').color;
   const DARK = 'rgba(5,4,11,0.94)';
@@ -212,14 +223,13 @@
         const end = Math.min(k + 70, sim.step);
         ctx.strokeStyle = hasted ? hexA(RUSH, 0.34) : hexA(gcol, 0.16);
         ctx.setLineDash([3, 7]);
-        ctx.beginPath(); ctx.moveTo(hx[k], hy[k]);
-        for (let j = k + 5; j <= end; j += 5) ctx.lineTo(hx[j], hy[j]);
+        ctx.beginPath(); trace(ctx, hx, hy, k, k + Math.floor((end - k) / 5) * 5, 5);
         ctx.stroke();
         const dx = hx[k] - sim.x, dy = hy[k] - sim.y;
         if (sim.alive && !opts.dark && dx * dx + dy * dy < near2 && end > k + 5) {
           ctx.strokeStyle = hexA(hasted ? RUSH : gcol, 0.5);
-          ctx.beginPath(); ctx.moveTo(hx[k], hy[k]);
-          for (let j = k + 5, e = Math.min(k + 40, end); j <= e; j += 5) ctx.lineTo(hx[j], hy[j]);
+          const e = Math.min(k + 40, end);
+          ctx.beginPath(); trace(ctx, hx, hy, k, k + Math.floor((e - k) / 5) * 5, 5);
           ctx.stroke();
         }
       }
@@ -234,9 +244,7 @@
         const start = Math.max(g.base, k - C.TAIL);
         ctx.strokeStyle = hexA(gcol, 0.55 * alpha);
         ctx.lineWidth = C.GR * 2; ctx.lineJoin = 'round';
-        ctx.beginPath(); ctx.moveTo(hx[start], hy[start]);
-        for (let j = start + 2; j <= k; j += 2) ctx.lineTo(hx[j], hy[j]);
-        ctx.lineTo(hx[k], hy[k]);
+        ctx.beginPath(); trace(ctx, hx, hy, start, k, 2);
         ctx.stroke();
         this.drawGlow(glowCol, hx[k], hy[k], 26 * alpha + 4);
         ctx.fillStyle = hexA('#ffffff', 0.85 * alpha);
@@ -260,6 +268,8 @@
       if (opts.friend) this.drawFriend(sim, opts.friend);
       if (opts.best) this.drawBest(sim, opts.best);
       if (opts.dark) this.drawDark(sim, glowCol);
+      if (sim.wraps && sim.alive) this.drawExits(sim);
+      if (sim.voltOn || sim.warping) this.drawWalls(sim);
       if (sim.trap && sim.alive) this.drawTrap(sim, sim.trap);
       if (sim.alive) for (const sh of sim.shards) this.drawShard(sim, sh);
       if (sim.gate && sim.alive) this.drawGate(sim, sim.gate);
@@ -282,6 +292,7 @@
         ctx.lineCap = 'round';
         ctx.globalCompositeOperation = 'lighter';
         for (let j = start + 1; j <= sim.step; j++) {
+          if (jumped(hx, hy, j - 1, j)) continue;
           const f = (j - start) / n;
           ctx.strokeStyle = this.skinColor(skin, j * 4);
           ctx.globalAlpha = f * (phasing ? 0.35 : 0.7);
@@ -300,6 +311,7 @@
           ctx.beginPath(); ctx.arc(sim.x, sim.y, C.PR, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
           if (phasing) { ctx.strokeStyle = hexA('#5cffb0', 0.6); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sim.x, sim.y, C.PR + 8 + Math.sin(t * 12) * 2, 0, Math.PI * 2); ctx.stroke(); }
+          if (sim.warping) this.drawPortal(sim);
           this.drawTimers(sim, phasing);
         }
         ctx.globalCompositeOperation = 'source-over';
@@ -325,6 +337,19 @@
           const a = (i * Math.PI) / 3 + Math.PI / 2, cx = Math.cos(a) * 5.5, cy = Math.sin(a) * 5.5;
           ctx.beginPath(); ctx.moveTo(x - cx, y + bob - cy); ctx.lineTo(x + cx, y + bob + cy); ctx.stroke();
         }
+      } else if (gem.type === 'warp') {
+        ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        const cy = y + bob;
+        ctx.beginPath();
+        ctx.moveTo(x - 5, cy); ctx.lineTo(x + 5, cy);
+        ctx.moveTo(x - 2.6, cy - 2.6); ctx.lineTo(x - 5, cy); ctx.lineTo(x - 2.6, cy + 2.6);
+        ctx.moveTo(x + 2.6, cy - 2.6); ctx.lineTo(x + 5, cy); ctx.lineTo(x + 2.6, cy + 2.6);
+        ctx.stroke();
+      } else if (gem.type === 'spare') {
+        ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x - 4.5, y + bob); ctx.lineTo(x + 4.5, y + bob); ctx.moveTo(x, y + bob - 4.5); ctx.lineTo(x, y + bob + 4.5); ctx.stroke();
+        ctx.strokeStyle = hexA('#ffffff', 0.35 + 0.3 * Math.sin(t * 6)); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(x, y + bob, C.GEM_R + 3 + Math.sin(t * 6) * 2, 0, Math.PI * 2); ctx.stroke();
       } else if (gem.type !== 'gem') {
         ctx.fillStyle = '#0b0818'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(gem.type === 'rewind' ? '⟲' : '◌', x, y + bob + 1);
@@ -422,11 +447,25 @@
       ctx.fillStyle = '#05040b';
       roundRect(ctx, 0, 0, C.W, C.H, 18); ctx.fill();
       ctx.globalAlpha = a;
+      if (kill.wall) {
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.strokeStyle = hexA(VOLT, 0.9); ctx.lineWidth = 4;
+        roundRect(ctx, 2, 2, C.W - 4, C.H - 4, 17); ctx.stroke();
+        const start = Math.max(0, sim.step - 60);
+        ctx.strokeStyle = hexA('#ffffff', 0.5); ctx.lineWidth = 3;
+        ctx.beginPath(); trace(ctx, hx, hy, start, sim.step, 2); ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter';
+        this.drawGlow(VOLT, kill.x, kill.y, 60);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(kill.x, kill.y, C.PR + 6 + Math.sin(this.t * 10) * 2, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+        return;
+      }
       const start = Math.max(kill.base, k - 90);
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.strokeStyle = hexA(this.ghostCol, 0.9); ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.moveTo(hx[start], hy[start]);
-      for (let j = start + 2; j <= k; j += 2) ctx.lineTo(hx[j], hy[j]);
+      ctx.beginPath(); trace(ctx, hx, hy, start, k, 2);
       ctx.stroke();
       ctx.globalCompositeOperation = 'lighter';
       this.drawGlow(this.ghostCol, hx[k], hy[k], 30);
@@ -437,12 +476,12 @@
     },
 
     drawKillLabel(sim, kill) {
-      const ctx = this.ctx, k = kill.k, hx = sim.hx[k], hy = sim.hy[k];
+      const ctx = this.ctx, k = kill.k, hx = kill.wall ? kill.x : sim.hx[k], hy = kill.wall ? kill.y : sim.hy[k];
       const x = Math.max(80, Math.min(C.W - 80, hx)), y = hy < 90 ? hy + 46 : hy - 62;
       ctx.globalAlpha = Math.min(1, kill.age / 0.25);
       ctx.fillStyle = 'rgba(5,4,11,0.78)';
       roundRect(ctx, x - 70, y - 12, 140, 38, 10); ctx.fill();
-      this.drawLabel(kill.title, this.ghostCol, 900, 13, x, y);
+      this.drawLabel(kill.title, kill.wall ? VOLT : this.ghostCol, 900, 13, x, y);
       this.drawLabel(kill.text, '#f2efff', 700, 12, x, y + 16);
       ctx.globalAlpha = 1;
     },
@@ -462,6 +501,106 @@
       if (phasing && sim.phaseLen) arc('#5cffb0', (sim.phaseUntil - sim.step) / sim.phaseLen);
       if (sim.frozen) arc(ICE, (sim.stasisUntil - sim.step) / (C.STASIS_TIME * C.HZ));
       if (sim.hasted) arc(RUSH, (sim.hasteUntil - sim.step) / (C.HASTE_TIME * C.HZ));
+      if (sim.warping) arc(WARP, (sim.warpUntil - sim.step) / (C.WARP_TIME * C.HZ));
+      if (sim.voltOn) arc(VOLT, (sim.voltUntil - sim.step) / ((C.VOLT_ARM + C.VOLT_TIME) * C.HZ));
+    },
+
+    drawWalls(sim) {
+      const ctx = this.ctx, t = this.t, W = C.W, H = C.H;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (sim.warping) {
+        const left = (sim.warpUntil - sim.step) / C.HZ;
+        const a = left < 1 ? 0.35 + 0.65 * Math.abs(Math.cos(t * 9)) : 1;
+        if (sim.voltOn) {
+          ctx.strokeStyle = hexA(VOLT, 0.35 * a); ctx.lineWidth = 2;
+          roundRect(ctx, 7, 7, W - 14, H - 14, 13); ctx.stroke();
+        }
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = hexA(WARP, 0.16); ctx.lineWidth = 12;
+        roundRect(ctx, 0, 0, W, H, 18); ctx.stroke();
+        ctx.strokeStyle = WARP; ctx.lineWidth = 3.5; ctx.setLineDash([16, 12]); ctx.lineDashOffset = -t * 60;
+        roundRect(ctx, 0, 0, W, H, 18); ctx.stroke();
+        ctx.setLineDash([]); ctx.lineDashOffset = 0;
+        ctx.globalAlpha = 1;
+        return;
+      }
+      if (!sim.alive) return;
+      const left = (sim.voltUntil - sim.step) / C.HZ;
+      if (!sim.wallsLive) {
+        const on = Math.floor(t * 14) % 2 === 0;
+        ctx.strokeStyle = hexA(VOLT, on ? 0.9 : 0.25); ctx.lineWidth = on ? 4 : 2;
+        roundRect(ctx, 0, 0, W, H, 18); ctx.stroke();
+        return;
+      }
+      const a = left < 0.8 ? 0.4 + 0.6 * Math.abs(Math.cos(t * 10)) : 1;
+      const band = 46;
+      ctx.globalAlpha = a;
+      for (const [x0, y0, x1, y1] of [[0, 0, 0, band], [0, H, 0, H - band], [0, 0, band, 0], [W, 0, W - band, 0]]) {
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, hexA(VOLT, 0.26)); g.addColorStop(1, hexA(VOLT, 0));
+        ctx.fillStyle = g;
+        if (x1 === x0) ctx.fillRect(0, Math.min(y0, y1), W, band); else ctx.fillRect(Math.min(x0, x1), 0, band, H);
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      const zig = (w, col) => {
+        ctx.strokeStyle = col; ctx.lineWidth = w;
+        ctx.beginPath();
+        const seg = 15, j = () => (Math.random() - 0.5) * 6;
+        ctx.moveTo(2, 2);
+        for (let x = seg; x < W; x += seg) ctx.lineTo(x, 2 + Math.abs(j()));
+        ctx.lineTo(W - 2, 2);
+        for (let y = seg; y < H; y += seg) ctx.lineTo(W - 2 - Math.abs(j()), y);
+        ctx.lineTo(W - 2, H - 2);
+        for (let x = W - seg; x > 0; x -= seg) ctx.lineTo(x, H - 2 - Math.abs(j()));
+        ctx.lineTo(2, H - 2);
+        for (let y = H - seg; y > 0; y -= seg) ctx.lineTo(2 + Math.abs(j()), y);
+        ctx.closePath(); ctx.stroke();
+      };
+      zig(9, hexA(VOLT, 0.22));
+      zig(3, VOLT);
+      zig(1.2, hexA('#ffffff', 0.7));
+      const m = sim.edgeD(sim.x, sim.y);
+      if (m < 110) {
+        const px = sim.x === m ? 0 : C.W - sim.x === m ? C.W : sim.x, py = sim.y === m ? 0 : C.H - sim.y === m ? C.H : sim.y;
+        this.drawGlow(VOLT, px, py, 40 + (110 - m) * 0.7);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    },
+
+    drawPortal(sim) {
+      const ctx = this.ctx, t = this.t, R = 60;
+      const near = [];
+      if (sim.x < R) near.push([C.W, sim.y, sim.x]);
+      else if (sim.x > C.W - R) near.push([0, sim.y, C.W - sim.x]);
+      if (sim.y < R) near.push([sim.x, C.H, sim.y]);
+      else if (sim.y > C.H - R) near.push([sim.x, 0, C.H - sim.y]);
+      for (const [x, y, d] of near) {
+        const a = 1 - d / R;
+        ctx.globalCompositeOperation = 'lighter';
+        this.drawGlow(WARP, x, y, 22 + 16 * a);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = hexA(WARP, 0.4 + 0.5 * a); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, 10 + Math.sin(t * 10) * 2, 0, Math.PI * 2); ctx.stroke();
+      }
+    },
+
+    drawExits(sim) {
+      const ctx = this.ctx, hx = sim.hx, hy = sim.hy, t = this.t, look = 72;
+      for (const g of sim.ghosts) {
+        const k = sim.gIdx(g), end = Math.min(k + look, sim.step);
+        for (let j = k + 1; j <= end; j++) {
+          if (!jumped(hx, hy, j - 1, j)) continue;
+          const a = 1 - (j - k) / look, x = hx[j], y = hy[j];
+          ctx.globalCompositeOperation = 'lighter';
+          this.drawGlow(this.ghostCol, x, y, 14 + 22 * a);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.strokeStyle = hexA(this.ghostCol, 0.35 + 0.6 * a); ctx.lineWidth = 2; ctx.setLineDash([3, 4]);
+          ctx.beginPath(); ctx.arc(x, y, 12 + Math.sin(t * 12) * 2, 0, Math.PI * 2); ctx.stroke();
+          ctx.setLineDash([]);
+          break;
+        }
+      }
     },
 
     drawTrap(sim, tp) {
@@ -493,6 +632,8 @@
       ctx.beginPath();
       if (tp.type === 'haste') {
         for (const dx of [-2.5, 2]) { ctx.moveTo(tp.x + dx - 2, tp.y - 3.5); ctx.lineTo(tp.x + dx + 1.5, tp.y); ctx.lineTo(tp.x + dx - 2, tp.y + 3.5); }
+      } else if (tp.type === 'volt') {
+        ctx.moveTo(tp.x + 1.5, tp.y - 5); ctx.lineTo(tp.x - 2, tp.y + 0.5); ctx.lineTo(tp.x + 2, tp.y - 0.5); ctx.lineTo(tp.x - 1.5, tp.y + 5);
       } else {
         ctx.arc(tp.x - 2, tp.y, 2.6, 0, Math.PI * 2); ctx.moveTo(tp.x + 4.6, tp.y); ctx.arc(tp.x + 2, tp.y, 2.6, 0, Math.PI * 2);
       }
@@ -536,16 +677,13 @@
       if (end > k) {
         ctx.strokeStyle = hexA(FRIEND, 0.22); ctx.lineWidth = 2;
         ctx.setLineDash([3, 7]);
-        ctx.beginPath(); ctx.moveTo(hx[k], hy[k]);
-        for (let j = k + 5; j <= end; j += 5) ctx.lineTo(hx[j], hy[j]);
+        ctx.beginPath(); trace(ctx, hx, hy, k, k + Math.floor((end - k) / 5) * 5, 5);
         ctx.stroke(); ctx.setLineDash([]);
       }
       ctx.globalCompositeOperation = 'lighter';
       const start = Math.max(0, k - C.TAIL);
       ctx.strokeStyle = hexA(FRIEND, 0.6 * alpha); ctx.lineWidth = C.GR * 2;
-      ctx.beginPath(); ctx.moveTo(hx[start], hy[start]);
-      for (let j = start + 2; j <= k; j += 2) ctx.lineTo(hx[j], hy[j]);
-      ctx.lineTo(hx[k], hy[k]); ctx.stroke();
+      ctx.beginPath(); trace(ctx, hx, hy, start, k, 2); ctx.stroke();
       this.drawGlow(FRIEND, hx[k], hy[k], 28 * alpha + 4);
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = hexA('#ffffff', 0.9 * alpha);
@@ -561,8 +699,7 @@
       ctx.lineCap = 'round';
       const start = Math.max(0, k - 24);
       ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(tr.hx[start], tr.hy[start]);
-      for (let j = start + 3; j <= k; j += 3) ctx.lineTo(tr.hx[j], tr.hy[j]);
+      ctx.beginPath(); trace(ctx, tr.hx, tr.hy, start, start + Math.floor((k - start) / 3) * 3, 3);
       ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
@@ -614,5 +751,5 @@
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
   }
 
-  window.PS = Object.assign(window.PS || {}, { Render: R, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, chapterCol });
+  window.PS = Object.assign(window.PS || {}, { Render: R, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, chapterCol });
 })();
