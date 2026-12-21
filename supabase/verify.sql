@@ -11,6 +11,9 @@ begin
 end $$;
 select 'names up to 20 characters' as check, public.name_free('TwentyCharName_XYZ12', gen_random_uuid())::text as result, 'true' as expected
 union all select 'offensive names refused', public.name_free('Sh1t_Head', gen_random_uuid())::text, 'false'
+union all select 'offensive names refused when spaced out', (public.name_free('r a p e', gen_random_uuid()) or public.name_free('ass hole', gen_random_uuid()) or public.name_free('NaziHunter', gen_random_uuid()))::text, 'false'
+union all select 'real names containing rude letters allowed', (public.name_free('Dani Garcia', gen_random_uuid()) and public.name_free('Therapist', gen_random_uuid()) and public.name_free('Nazir', gen_random_uuid())
+  and public.name_free('Fukuda', gen_random_uuid()) and public.name_free('Matsushita', gen_random_uuid()) and public.name_free('Thomas Lutz', gen_random_uuid()))::text, 'true'
 union all select 'my_rank available', (to_regprocedure('public.my_rank(date,uuid)') is not null)::text, 'true'
 union all select 'old my_daily still available', (to_regprocedure('public.my_daily(date,uuid)') is not null)::text, 'true'
 union all select 'anon cannot read the table', has_table_privilege('anon', 'public.daily_scores', 'select')::text, 'false'

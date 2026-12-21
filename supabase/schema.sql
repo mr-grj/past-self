@@ -67,16 +67,21 @@ begin
 end $$;
 
 create or replace function private.name_ok(p_name text) returns boolean
-language sql immutable set search_path = '' as $$
-  select coalesce(p_name ~ '^[A-Za-z0-9 _.-]{2,20}$', false)
-     and not exists (
-       select 1
-       from unnest(array['fuck', 'fuk', 'shit', 'cunt', 'nigg', 'niga', 'fagg', 'faggot', 'retard', 'whore', 'slut', 'bitch',
-                         'rape', 'rapist', 'nazi', 'hitler', 'porn', 'penis', 'vagina', 'pussy', 'kike', 'tranny', 'dyke',
-                         'wank', 'twat', 'bastard', 'asshole', 'jizz', 'molest', 'pedo', 'kkk', 'killyourself']) w
-       where translate(lower(p_name), '013457 _.-', 'oieast') like '%' || w || '%'
-     );
-$$;
+language plpgsql immutable set search_path = '' as $$
+declare
+  s text;
+  w text;
+begin
+  if p_name is null or p_name !~ '^[A-Za-z0-9 _.-]{2,20}$' then return false; end if;
+  s := translate(lower(regexp_replace(p_name, '([a-z])([A-Z])', '\1 \2', 'g')), '013457', 'oieast');
+  s := trim(regexp_replace(s, '[ _.-]+', ' ', 'g'));
+  s := regexp_replace(s, '(?<=(^| )[a-z]) (?=[a-z]( |$))', '', 'g');
+  foreach w in array array['fuck', 'nigg', 'fagg', 'retard', 'whore', 'slut', 'bitch', 'hitler', 'porn', 'vagina', 'pussy',
+                           'tranny', 'jizz', 'molest', 'kkk', 'killyourself', 'asshole', 'bastard'] loop
+    if s ~ w or s ~ ('(^| )' || regexp_replace(w, '(.)(?=.)', '\1 ?', 'g') || '( |$)') then return false; end if;
+  end loop;
+  return s !~ '(?<!k)shit(?![aou]|su)|fuk(?![au])|(?<![acdegt])rap(e|ist)|(?<!ashke)nazi(?![afhklmr])|(?<!tor)pedo(?![mn])|(?<!van ?)dyke|(?<!s)wank(?!h)|twat(?!er)|niga(?!m)|kike|cunt(?!hor)|penis(?!to)';
+end $$;
 
 create or replace function private.prune() returns void
 language sql volatile set search_path = '' as $$
