@@ -93,6 +93,14 @@
 
     taken(e) { return /name taken|bad name/.test((e && e.message) || ''); },
 
+    why(e) {
+      const m = (e && e.message) || '';
+      if (/too many players/.test(m)) return 'Too many new players on your network today';
+      if (/rate limited/.test(m)) return 'Leaderboard busy. Try again soon';
+      if (/day closed/.test(m)) return 'That daily has closed';
+      return 'Leaderboard offline';
+    },
+
     async nameFree(name, player) {
       try { return (await rpc('name_free', { p_name: name, p_player: player })) !== false; }
       catch (e) { return true; }
@@ -106,7 +114,8 @@
         const row = Array.isArray(r) && r[0];
         if (!row) return null;
         const score = Number(row.score) || 0;
-        if (row.rid && typeof row.replay === 'string') checked.set(row.rid, Object.assign({}, checked.get(row.rid), { replay: row.replay }));
+        const known = row.rid && checked.get(row.rid);
+        if (known && typeof row.replay === 'string') known.replay = row.replay;
         return Object.assign({}, row, { score, rank: adjustRank(day, row.rank, score) });
       }
       catch (e) { return null; }

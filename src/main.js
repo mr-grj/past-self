@@ -290,7 +290,7 @@
       startWatch(Object.assign(Replay.decode(code), { name: r.name }), from, { code });
     } catch (e) { if (G.state === st) toast('Replay unavailable'); }
   }
-  async function openBoard(dayTab) {
+  async function openBoard(dayTab, join) {
     if (!LB.enabled) return;
     G.state = 'board'; G.boardDay = dayTab || G.boardDay || 'today';
     show('board');
@@ -314,6 +314,8 @@
       return el;
     };
     try {
+      if (G.boardDay === 'today') await resendDaily();
+      if (stale()) return;
       const rows = await LB.board(day, Save.data.player, 50);
       const mine = rows.some((r) => r.is_me) ? null : await LB.mine(day, Save.data.player);
       if (stale()) return;
@@ -326,10 +328,16 @@
       });
       if (mine) { pinned.appendChild(rowEl(Object.assign(mine, { is_me: true }))); pinned.classList.remove('hidden'); }
       const played = rows.some((r) => r.is_me) || !!mine;
-      if (!rows.length) status.innerHTML = `<span>${G.boardDay === 'today' ? 'No runs yet. Be the first!' : 'No runs that day.'}</span>`;
+      const best = G.boardDay === 'today' && !played ? todayBest() : 0;
+      if (best && !Save.data.name) status.innerHTML = `<button class="link" id="btn-join">Add your name to join with ${best.toLocaleString()}</button>`;
+      else if (best) status.innerHTML = `<span>Your ${best.toLocaleString()} isn't on the board yet</span><button class="link" id="btn-resend">Retry</button>`;
+      else if (!rows.length) status.innerHTML = `<span>${G.boardDay === 'today' ? 'No runs yet. Be the first!' : 'No runs that day.'}</span>`;
       else if (!played && G.boardDay === 'today') status.innerHTML = '<span>Play today\'s challenge to get ranked</span>';
       else status.innerHTML = Save.data.name ? `<button class="link" id="btn-rename">Rename ${esc(Save.data.name)}</button>` : '';
-      const rn = $('btn-rename'); if (rn) rn.onclick = openRename;
+      const rn = $('btn-rename'); if (rn) rn.onclick = () => openRename(false);
+      const jn = $('btn-join'); if (jn) jn.onclick = () => openRename(true);
+      const rs = $('btn-resend'); if (rs) rs.onclick = () => { Sfx.click(); Save.data.daily.sent = ''; Save.save(); openBoard(); };
+      if (join && jn) openRename(true);
     } catch (e) {
       console.warn(e);
       if (stale()) return;
@@ -337,13 +345,17 @@
       status.textContent = 'Leaderboard offline. Try again later.';
     }
   }
-  function openRename() {
+  function openRename(join) {
     Sfx.click();
     $('board-status').classList.add('hidden');
     $('rename-form').classList.remove('hidden');
     const input = $('rename-input');
+    const label = join ? 'Name for the leaderboard' : 'New leaderboard name';
+    input.placeholder = label; input.setAttribute('aria-label', label);
+    $('rename-form').querySelector('button').textContent = join ? 'Join' : 'Save';
     input.value = Save.data.name || '';
     input.focus(); input.select();
+    if (join && !Save.data.seen.lb) toast($('lb-note').textContent, 4000);
   }
   function closeRename() {
     $('rename-form').classList.add('hidden');
@@ -378,10 +390,20 @@
     }
     if (G.state === 'board') openBoard();
   }
-  async function submitDaily() {
+  const sendSig = () => `${Save.data.daily.best}|${Save.data.name}`;
+  const unsent = () => { const d = Save.data; return !!(LB.enabled && d.name && d.daily.best && d.daily.replay && d.daily.sent !== sendSig()); };
+  function todayBest() { const d = Save.data.daily; return d.day === dayKey() && d.best > 0 && d.replay ? d.best : 0; }
+  let sending = null;
+  function submitDaily() {
+    const sig = sendSig();
+    if (sending && sending.sig === sig) return sending.p;
+    const p = sendDaily(sig).finally(() => { if (sending && sending.p === p) sending = null; });
+    sending = { sig, p };
+    return p;
+  }
+  async function sendDaily(sig) {
     const d = Save.data;
     if (!LB.enabled || !d.name || !d.daily.best || !d.daily.replay) return null;
-    const sig = `${d.daily.best}|${d.name}`;
     if (d.daily.sent === sig) {
       const m = await LB.mine(d.daily.day, d.player);
       if (m && m.score === d.daily.best && m.name === d.name) return m.rank;
@@ -393,26 +415,31 @@
     d.seen.lb = true; Save.save();
     return rank;
   }
-  function resendDaily() {
-    const d = Save.data;
-    if (!d.name || !d.daily.best || d.daily.sent === `${d.daily.best}|${d.name}`) return;
-    submitDaily().then(() => Side.refresh()).catch((e) => console.warn(e));
+  function dropName(n) {
+    if (!n || Save.data.name !== n) return;
+    Save.data.name = ''; Save.save();
+    toast(takenMsg(n), 4000);
+  }
+  async function resendDaily() {
+    if (!unsent()) return;
+    const n = Save.data.name;
+    try { await submitDaily(); }
+    catch (e) { if (LB.taken(e)) dropName(n); else console.warn(e); }
   }
   function showNameForm(prefill) {
     $('lb-status').classList.add('hidden');
     $('name-form').classList.remove('hidden');
     $('name-input').value = prefill && TYPED_NAME_RE.test(prefill) ? prefill : '';
   }
-  function lbLine(html) { $('lb-status').innerHTML = `<span>${html}</span><span class="arr">Board ›</span>`; }
+  function lbLine(html, arr) { $('lb-status').innerHTML = `<span>${html}</span><span class="arr">${arr || 'Board ›'}</span>`; }
   async function showDailyRank() {
     $('lb-status').innerHTML = ghostLoader('Submitting your run', true);
+    const n = Save.data.name;
     try { lbLine(`<b>#${await submitDaily()}</b> today`); Side.refresh(); }
     catch (e) {
-      if (!LB.taken(e)) { console.warn(e); lbLine('Leaderboard offline'); return; }
-      const n = Save.data.name;
-      Save.data.name = ''; Save.save();
+      if (!LB.taken(e)) { console.warn(e); lbLine(esc(LB.why(e)), 'Retry ›'); return; }
+      dropName(n);
       showNameForm(n);
-      toast(takenMsg(n), 4000);
     }
   }
 
@@ -498,6 +525,7 @@
       this.busy = true;
       const day = dayKey();
       try {
+        await resendDaily();
         const rows = await LB.board(day, Save.data.player, 50, num(cfg.lbSideVerify, 12));
         this.mine = rows.some((r) => r.is_me) ? null : await LB.mine(day, Save.data.player);
         this.rows = rows; this.day = day; this.err = false;
@@ -553,6 +581,7 @@
         return;
       }
       const { out, me, idx, all, beyond } = this.entries();
+      const join = !me && !Save.data.name && !!todayBest();
       if (this.live && me) {
         const r = typeof me.dispRank === 'number' ? me.dispRank : 999;
         if (this.liveRank && r < this.liveRank && G.state === 'play') { this.flashUntil = now + 700; Sfx.pass(); }
@@ -576,8 +605,8 @@
         const above = all[idx - 1];
         f = beyond ? `<span class="target"><b>+${(above.score - me.score + 1).toLocaleString()}</b> to reach the top ${all.length - 1}</span>`
           : above ? `<span class="target"><b>+${(above.score - me.score + 1).toLocaleString()}</b> to pass ${esc(above.name)}</span>` : '<span class="target top">You\'re #1 today</span>';
-      } else f = '<button class="side-more" id="side-more">Full leaderboard ›</button>';
-      if (foot.dataset.f !== f) { foot.dataset.f = f; foot.innerHTML = f; const m = $('side-more'); if (m) m.onclick = () => { Sfx.init(); Sfx.click(); openBoard('today'); }; }
+      } else f = `<button class="side-more" id="side-more">${join ? 'Add your name to join ›' : 'Full leaderboard ›'}</button>`;
+      if (foot.dataset.f !== f) { foot.dataset.f = f; foot.innerHTML = f; const m = $('side-more'); if (m) m.onclick = () => { Sfx.init(); Sfx.click(); openBoard('today', !Save.data.name); }; }
     },
   };
 
@@ -1588,7 +1617,7 @@
     requestAnimationFrame(frame);
     setTimeout(warmRace, 1200);
     setTimeout(warmPar, 700);
-    setTimeout(resendDaily, 1500);
+    setTimeout(() => resendDaily().then(() => Side.refresh()), 1500);
     if (G.bot && !link) startRun(flag('daily') === '1');
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
       navigator.serviceWorker.register('sw.js').catch(() => {});

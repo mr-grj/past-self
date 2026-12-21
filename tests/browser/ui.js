@@ -288,6 +288,56 @@ test('a best the server missed is sent again on the next visit', async (cfg) => 
   return p;
 });
 
+test('a player who skipped the name field joins from the board', async (cfg) => {
+  const sv = Object.assign({}, base, { daily: { day: today, best: FX.todayBest.score, tries: 1, replay: FX.todayBest.code, sent: '' } });
+  const p = await open(cfg, sv, '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  if (cfg === 'desktop') {
+    await p.locator('#side-more', { hasText: 'Add your name to join' }).waitFor({ timeout: 10000 });
+    await p.click('#side-more');
+  } else {
+    await p.click('#btn-board');
+    await vis(p, '#btn-join', 15000);
+    check((await txt(p, '#btn-join')).includes(FX.todayBest.score.toLocaleString()), 'join link names the best');
+    await p.click('#btn-join');
+  }
+  await vis(p, '#rename-form', 15000);
+  check(await p.evaluate(() => document.activeElement.id === 'rename-input'), 'name field focused');
+  check((await txt(p, '#rename-form button')) === 'Join', 'field says join, not save');
+  check(/shown publicly/.test(await txt(p, '#toasts')), 'public data notice before joining');
+  await shot(p, 'board-join');
+  await p.fill('#rename-input', 'Late Joiner');
+  await p.click('#rename-form button');
+  await p.locator('.lb-row.me .nm', { hasText: /^Late Joiner$/ }).waitFor({ timeout: 15000 });
+  await p.locator('#btn-rename', { hasText: 'Rename Late Joiner' }).waitFor({ timeout: 8000 });
+  const s = await save(p);
+  check(s.name === 'Late Joiner' && s.daily.sent === `${FX.todayBest.score}|Late Joiner`, 'name saved and best marked sent');
+  return p;
+});
+
+test('a first submit that fails is retried from the board', async (cfg) => {
+  const p = await open(cfg, base, '?bot=1&daily=1&ff=300&go=over&once=1&mocklb=12&lat=20');
+  await vis(p, '#name-form');
+  await p.evaluate(() => {
+    const dev = window.PS.Dev, rpc = dev.rpc;
+    window.__submits = 0;
+    dev.rpc = async (fn, b) => {
+      if (fn === 'submit_daily' && ++window.__submits === 1) throw new Error('submit_daily: 503 {"message":"upstream timeout"}');
+      return rpc(fn, b);
+    };
+  });
+  await p.fill('#name-input', 'Unlucky');
+  await p.click('#name-form button');
+  await p.locator('#lb-status', { hasText: 'Retry' }).waitFor({ timeout: 10000 });
+  check(/Leaderboard offline/.test(await txt(p, '#lb-status')), 'failure is shown on the results screen');
+  check((await save(p)).daily.sent === '', 'best not marked sent');
+  await p.click('#lb-status');
+  await vis(p, '#board');
+  await p.locator('#board-list .lb-row.me .nm', { hasText: /^Unlucky$/ }).waitFor({ timeout: 15000 });
+  check(await p.evaluate(() => window.__submits) === 2, 'sent once more, not repeatedly');
+  return p;
+});
+
 test('no race without a best, and none in normal runs', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await p.click('#btn-daily');
@@ -357,7 +407,9 @@ test('board renames inline and refuses taken names', async (cfg) => {
   await shot(p, 'rename-open');
   await inPanel(p, '#board', '#btn-board-play');
   await noOverflow(p);
-  await p.fill('#rename-input', 'zED');
+  const other = await p.locator('#board-list .lb-row:not(.me) .nm').first().innerText();
+  const swapped = [...other].map((c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase())).join('');
+  await p.fill('#rename-input', swapped);
   await p.click('#rename-form button');
   await p.locator('.toast', { hasText: "isn't available" }).waitFor();
   check(await p.locator('#rename-form').isVisible(), 'stays open on a taken name');
