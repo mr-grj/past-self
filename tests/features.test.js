@@ -35,6 +35,11 @@ const run = (o) => Object.assign({ score: 100, gems: 5, grazes: 0, time: 30, bes
   const h4 = F.hauntFingerprint(PS, Replay, { rules: 4 });
   assert.strictEqual(h4, F.EXPECTED_HAUNT_R4, `rules 4 haunt fingerprint ${h4} must equal ${F.EXPECTED_HAUNT_R4}`);
   console.log(`rules 4 fingerprint ok (${f4}, haunt ${h4})`);
+  const f5 = F.fingerprint(PS, Replay, { rules: 5 });
+  assert.strictEqual(f5, F.EXPECTED_R5, `rules 5 fingerprint ${f5} must equal ${F.EXPECTED_R5}`);
+  const h5 = F.hauntFingerprint(PS, Replay, { rules: 5 });
+  assert.strictEqual(h5, F.EXPECTED_HAUNT_R5, `rules 5 haunt fingerprint ${h5} must equal ${F.EXPECTED_HAUNT_R5}`);
+  console.log(`rules 5 fingerprint ok (${f5}, haunt ${h5})`);
 }
 
 {
@@ -276,11 +281,11 @@ const pause = () => Promise.resolve();
     assert.strictEqual(St.MISSIONS[skimT].text(1), 'Skim past a trap without touching it');
     assert.strictEqual(St.MISSIONS[skimT].text(3), 'Skim past 3 traps in one run');
     const ids = St.ITEMS.map((i) => i.id).join();
-    assert.strictEqual(ids, 'gem,rewind,phase,stasis,warp,spare,shard,fork,gate,haste,echo,volt');
+    assert.strictEqual(ids, 'gem,rewind,phase,stasis,hunt,warp,spare,shard,fork,gate,haste,echo,volt,blackout');
     assert(St.ITEMS.every((i) => /^#[0-9a-f]{6}$/.test(i.color) && i.text.length <= 28 && !/\u2014/.test(i.text)), 'item copy is short and has no em dashes');
     assert(St.ITEMS.every((i) => !i.fresh || /^(after \d+ gems|in chapter \d+)$/.test(i.from)), 'undiscovered items say when they can appear');
     const sql = require('fs').readFileSync(require('path').join(__dirname, '../supabase/schema.sql'), 'utf8');
-    assert(sql.includes(`when p_day >= date '${PS.RULES4_DAY}' then 4 when p_day >= date '${PS.RULES3_DAY}' then 3 when p_day >= date '${PS.RULES2_DAY}' then 2`), 'server and client switch rules on the same days');
+    assert(sql.includes(`when p_day >= date '${PS.RULES5_DAY}' then 5 when p_day >= date '${PS.RULES4_DAY}' then 4 when p_day >= date '${PS.RULES3_DAY}' then 3 when p_day >= date '${PS.RULES2_DAY}' then 2`), 'server and client switch rules on the same days');
     const parsed = (sql.match(/get_byte\(b, 0\) not in \(([\d, ]+)\)/) || [])[1];
     assert(parsed === Array.from({ length: PS.RULES }, (_, i) => i + 1).join(', '), 'the server parses replays of every rules version: ' + parsed);
     console.log('items, seen flags and new missions ok');
@@ -359,7 +364,7 @@ const pause = () => Promise.resolve();
     assert.deepStrictEqual(r.songs.map((x) => x.id), ['synthwave'], 'Bronze Age brings a new song');
     assert.strictEqual(Save.track().id, 'synthwave', 'and auto switches to it');
     assert(St.TRACKS.every((t) => t.price > 0 !== t.era >= 0 && fs.existsSync(path.join(__dirname, '..', t.file))), 'every song is either earned or bought, and exists');
-    assert(St.SHAPES.concat(St.SHIPS).every((x) => !x.log || (St.LOG.some((e) => e.id === x.log) && fs.existsSync(path.join(__dirname, '..', x.file)))), 'every shape has a feat and a sprite');
+    assert(St.SHAPES.concat(St.SHIPS).slice(1).every((x) => !x.file || ((x.era ? x.era < St.ERAS.length : St.LOG.some((e) => e.id === x.log)) && fs.existsSync(path.join(__dirname, '..', x.file)))), 'every shape has a feat and a sprite');
     console.log('songs, ships and rift shapes ok');
   }
 

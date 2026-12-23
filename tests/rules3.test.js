@@ -21,7 +21,7 @@ function passGate(s) {
   s.update(0);
 }
 
-assert.strictEqual(RULES, 4);
+assert.strictEqual(RULES, 5);
 assert.strictEqual(rulesFor(RULES3_DAY), 3);
 assert.strictEqual(rulesFor('2026-12-18'), 2);
 assert.strictEqual(twistFor('2026-12-18'), '', 'no twists before rules 3');

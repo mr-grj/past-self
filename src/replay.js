@@ -186,7 +186,8 @@
       scores.push(s.score);
     }
     scores.sort((a, b) => a - b);
-    const silver = Math.min(1500, Math.max(500, round10(scores[8])));
+    const [low, high] = rules > 4 ? [600, 2400] : [500, 1500];
+    const silver = Math.min(high, Math.max(low, round10(scores[8])));
     return [round10(silver * 0.45), silver, silver * 2];
   }
 

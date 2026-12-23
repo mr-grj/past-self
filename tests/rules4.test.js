@@ -26,12 +26,12 @@ function flyUntil(s, cond, max) {
   for (let i = 0; i < (max || 2000) && s.alive && !cond(s); i++) s.update(0);
 }
 
-assert.strictEqual(RULES, 4);
+assert.strictEqual(RULES, 5);
 assert.strictEqual(rulesFor(RULES4_DAY), 4);
 assert(RULES4_DAY > RULES3_DAY);
 assert.strictEqual(rulesFor('2026-12-26'), 3, 'rules 3 dailies stay rules 3 up to the cutover');
 assert.strictEqual(new Sim(1, 4).rules, 4);
-assert.strictEqual(new Sim(1, 5).rules, RULES, 'unknown rules fall back to the latest');
+assert.strictEqual(new Sim(1, 6).rules, RULES, 'unknown rules fall back to the latest');
 const week = Array.from({ length: 7 }, (_, i) => twistFor(new Date(Date.UTC(2026, 11, 27 + i)).toISOString().slice(0, 10)));
 assert.deepStrictEqual(week.filter(Boolean).sort(), ['dark', 'rush', 'short'], 'twists carry on in rules 4: ' + week);
 console.log('rules 4 selection ok');
@@ -281,7 +281,7 @@ console.log('rules 4 selection ok');
     }
     wraps += s.wraps; volts += s.volts;
     maxRate = Math.max(maxRate, s.score / Math.max(1, s.time));
-    const rep = Replay.decode(Replay.encode({ daily, seed: s.seed, dailyNumber: daily ? dailyNumber(day) : 0, skin: '', ghost: '', name: 'R4', score: s.score }, rec));
+    const rep = Replay.decode(Replay.encode({ rules: 4, daily, seed: s.seed, dailyNumber: daily ? dailyNumber(day) : 0, skin: '', ghost: '', name: 'R4', score: s.score }, rec));
     assert.strictEqual(rep.rules, 4);
     const v = Replay.verify(rep);
     assert(v.ok && v.score === s.score && v.sim.wraps === s.wraps && v.sim.volts === s.volts, 'rules 4 replay reproduces seed ' + seed);
@@ -300,10 +300,10 @@ console.log('rules 4 selection ok');
     const t = s.botTurn(); rec.push(t); s.update(t); drain(s);
   }
   assert(s.sparesGot === 1 && s.sparesUsed === 1 && revives === 2, `pinned seed 119 finds and spends a spare (${s.sparesGot}/${s.sparesUsed}/${revives})`);
-  const rep = Replay.decode(Replay.encode({ seed: 119, skin: '', ghost: '', name: '', score: s.score }, rec));
+  const rep = Replay.decode(Replay.encode({ rules: 4, seed: 119, skin: '', ghost: '', name: '', score: s.score }, rec));
   const v = Replay.verify(rep);
   assert(v.ok && v.sim.sparesUsed === 1, 'a replay with a spare revive verifies');
-  const cut = Replay.decode(Replay.encode({ seed: 119, skin: '', ghost: '', name: '', score: s.score + 10 }, rec));
+  const cut = Replay.decode(Replay.encode({ rules: 4, seed: 119, skin: '', ghost: '', name: '', score: s.score + 10 }, rec));
   assert(!Replay.verify(cut).ok, 'a replay that claims more than it earns fails');
   console.log(`spare revive in a real replay ok (${s.score} pts, ${s.time.toFixed(1)}s)`);
 }

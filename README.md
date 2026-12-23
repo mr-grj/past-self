@@ -16,14 +16,17 @@ and it fills up anyway.
 - **Near misses:** brush past a ghost for bonus points. Brushing *into* one ends the run.
 - **⟲ Rewind (purple):** erases the past self nearest to you. If only life worked like that.
 - **◌ Phase (green):** 3.5 s of flying through ghosts, and each one still counts as a near miss.
+- **Hunt (pink):** for 4 s it is your turn. Fly into your past selves to catch them.
+- **Gates:** two rings, two perks. Fly through one, keep it for the run, and start a new chapter without your old ghosts.
 
 ## Features
 
+- **Journey:** 15 short stages you can win, each with a bronze, silver and gold target. The last one of every era is a duel with your own first round.
 - **Daily challenge:** one level for everyone, every day, with a global leaderboard.
 - **Race your best:** on the daily, today's best run flies alongside you as a harmless outline, with a live ahead or behind count.
 - **Your nemesis:** the game remembers which Past You keeps getting you. Outlast it for bonus coins.
-- **Your form:** a sparkline of your last 20 runs on the game-over screen, with an honest one-line trend.
-- **Eras:** every second you survive moves you from Fossil to Time Lord, reskinning the arena and bringing new songs.
+- **Your form:** a sparkline of your last 20 runs in the records, with an honest one-line trend.
+- **Eras:** every second you survive moves you from Fossil to Time Lord, reskinning the arena and bringing new stages, ships and songs.
 - **Haunt a friend:** open a shared run and play inside it. Their whole path becomes a ghost you have to outlive.
   Haunt runs share as one link with both runs inside (`…/#h=<theirs>.<yours>`) and never touch the leaderboard.
 - **Replays:** watch any run back or share it as a link (`…/#w=<replay>`).

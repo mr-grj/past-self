@@ -108,8 +108,8 @@ test('menu renders with era card, missions and no nemesis yet', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await vis(p, '#menu');
   check((await txt(p, '#era-name')) === 'Fossil', 'fresh player starts at Fossil');
-  check(/Next: Stone Age/.test(await txt(p, '#era-next')), 'era next label');
-  check(/survived in all runs/.test(await txt(p, '#era-sub')), 'era explains itself');
+  check(/^JOURNEY 0\/45/.test(await txt(p, '.era-go')), 'the era card leads to the Journey');
+  check(/^\d+m( \d+s)? to Stone Age and the Flint ship$/.test(await txt(p, '#era-sub')), 'era says what comes next: ' + (await txt(p, '#era-sub')));
   check((await p.locator('#missions-list li').count()) === 3, 'three missions, no nemesis line');
   check((await p.locator('.m-nem').count()) === 0, 'no nemesis line before any deaths');
   if (cfg === 'desktop') await vis(p, '#side'); else check(!(await p.locator('#side').isVisible()), 'no side board on phone');
@@ -241,29 +241,36 @@ test('revive flow', async (cfg) => {
   return p;
 });
 
-test('game over names the killer and shows form', async (cfg) => {
+test('game over names the killer, form lives in records', async (cfg) => {
   const p = await open(cfg, Object.assign({}, base, { form: { normal: [[120, 20430], [90, 20431], [200, 20432], [150, 20433]], daily: [] } }), '?bot=1&ff=300&go=over&seed=197&mocklb=12&lat=20');
   await vis(p, '#over');
   check((await txt(p, '#over-title')) === `KILLED BY PAST YOU #${FX.seed197.killer}`, 'title names the ghost');
   check((await txt(p, '#over-sub')).length > 5, 'sub line has personality');
-  await vis(p, '#over-form');
-  check((await p.locator('#form-svg polyline').count()) === 1 && (await p.locator('#form-svg circle').count()) === 1, 'sparkline with this run highlighted');
-  check(/YOUR FORM · LAST 5 RUNS/.test(await txt(p, '#form-label')), 'form label: ' + (await txt(p, '#form-label')));
-  check((await txt(p, '#form-line')).length > 5, 'context line');
   check(!(await p.locator('#over-era').isVisible()), 'no era-up');
   await sleep(900);
   await noOverflow(p);
   await shot(p, 'over-killer-form');
   const s = await save(p);
   check(s.deaths[FX.seed197.killer][0] === 1, 'death recorded against the ghost number');
-  await p.click('#btn-again');
-  await vis(p, '#hud');
+  await p.click('#btn-over-menu');
+  await p.click('#btn-records');
+  await vis(p, '#rec-form');
+  check((await p.locator('#form-svg polyline').count()) === 1 && (await p.locator('#form-svg circle').count()) === 1, 'sparkline with the last run highlighted');
+  check(/YOUR FORM · LAST 5 RUNS/.test(await txt(p, '#form-label')), 'form label: ' + (await txt(p, '#form-label')));
+  check((await txt(p, '#form-line')).length > 5, 'context line');
+  await noOverflow(p);
+  await shot(p, 'records-form');
+  await p.click('#records-tabs [data-tab=log]');
+  check(!(await p.locator('#rec-form').isVisible()), 'form stays out of the logbook');
   return p;
 });
 
 test('form needs enough data before making claims', async (cfg) => {
   const p = await open(cfg, Object.assign({}, base, { form: { normal: [[100, 20430]], daily: [] } }), '?bot=1&ff=300&go=over&seed=197&mocklb=12&lat=20');
-  await vis(p, '#over-form');
+  await vis(p, '#over');
+  await p.click('#btn-over-menu');
+  await p.click('#btn-records');
+  await vis(p, '#rec-form');
   check(/3 more runs to see your trend/.test(await txt(p, '#form-line')), 'honest when data is thin: ' + (await txt(p, '#form-line')));
   return p;
 });
@@ -286,9 +293,9 @@ test('nemesis strikes again', async (cfg) => {
 
 test('outlasting the nemesis pays coins only', async (cfg) => {
   const n = FX.seed197.dodge;
-  const p = await open(cfg, Object.assign({}, base, { deaths: { [n]: [4, 3] } }), '?bot=1&ff=300&go=over&seed=197&mocklb=12&lat=20');
+  const p = await open(cfg, Object.assign({}, base, { deaths: { [n]: [4, 3] }, log: { gate: true, x10: true, shards: true, thousand: true, skims: true, chapter5: true } }), '?bot=1&ff=300&go=over&seed=197&mocklb=12&lat=20');
   await vis(p, '#over');
-  await p.locator('.toast', { hasText: `Outlasted nemesis #${n}` }).waitFor({ timeout: 4000 });
+  await p.locator('#over-news li', { hasText: `Outlasted nemesis #${n}` }).waitFor({ timeout: 4000 });
   const s = await save(p);
   check(s.best === Math.max(base.best, FX.seed197.score), 'score untouched by the bonus');
   await shot(p, 'over-nemesis-bonus');
@@ -821,7 +828,7 @@ test('haunt: friend gets you', async (cfg) => {
   check((await txt(p, '#over-title')) === 'ALEX GOT YOU AT 0.8S', 'title: ' + (await txt(p, '#over-title')));
   check((await txt(p, '#over-mode')) === 'HAUNT · ALEX', 'mode label');
   check(/don't count toward your best/.test(await txt(p, '#over-best')), 'explains it is unranked');
-  check(!(await p.locator('#over-lb').isVisible()) && !(await p.locator('#over-form').isVisible()), 'no leaderboard or form on haunt runs');
+  check(!(await p.locator('#over-lb').isVisible()) && !(await p.locator('#btn-stages').isVisible()), 'no leaderboard or stage buttons on haunt runs');
   await sleep(900);
   await noOverflow(p);
   await shot(p, 'haunt-over-got-you');
@@ -948,12 +955,12 @@ test('field guide: beside the board on wide screens, in pause on phones', async 
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await vis(p, '#menu');
   const rows = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi')].map((li) => [li.dataset.id, li.querySelector('b').textContent, li.classList.contains('unknown')]));
-  check(rows.length === 12, 'twelve items');
+  check(rows.length === 14, 'fourteen items');
   const avoid = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi-avoid .gi')].map((li) => li.dataset.id).join());
-  check(avoid === 'haste,echo,volt' && (await p.locator('#guide-list .gi-head b').textContent()) === 'AVOID', 'traps sit in their own avoid block: ' + avoid);
+  check(avoid === 'haste,echo,volt,blackout' && (await p.locator('#guide-list .gi-head b').textContent()) === 'AVOID', 'traps sit in their own avoid block: ' + avoid);
   check(rows.slice(0, 3).every((r) => !r[2]) && rows.slice(3).every((r) => r[1] === '???' && r[2]), 'new items start undiscovered: ' + JSON.stringify(rows));
   const hints = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi.unknown small')].map((e) => e.textContent));
-  check(hints.join('|') === 'Can appear after 5 gems|Can appear after 7 gems|Can appear after 15 gems|Can appear after 2 gems|Can appear in chapter 3|Can appear after 8 gems|Can appear after 6 gems|Can appear after 6 gems|Can appear after 10 gems', 'hints say what is possible, not promised: ' + hints);
+  check(hints.join('|') === 'Can appear after 5 gems|Can appear after 4 gems|Can appear after 7 gems|Can appear after 15 gems|Can appear after 2 gems|Can appear in chapter 3|Can appear after 5 gems|Can appear after 6 gems|Can appear after 6 gems|Can appear after 10 gems|Can appear after 6 gems', 'hints say what is possible, not promised: ' + hints);
   const cut = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi-t small')].filter((e) => e.scrollWidth > e.clientWidth + 1).length);
   check(cfg !== 'desktop' || cut === 0, 'no guide text is cut off: ' + cut);
   if (cfg === 'desktop') {
@@ -981,7 +988,7 @@ test('field guide: beside the board on wide screens, in pause on phones', async 
   await p.click('#btn-pause');
   await vis(p, '#pause');
   check((await p.locator('#pause .pause-guide').isVisible()) === (cfg === 'phone'), 'pause shows the guide only when there is no rail');
-  check((await p.locator('#pause-guide-list .gi').count()) === 12, 'pause guide lists all items');
+  check((await p.locator('#pause-guide-list .gi').count()) === 14, 'pause guide lists all items');
   await noOverflow(p);
   await shot(p, 'pause-guide');
   return p;
@@ -1060,7 +1067,7 @@ for (const [force, name] of [['gate', 'GATE'], ['fork', 'FORK'], ['shard', 'SHAR
       const gems = await p.evaluate(() => window.__sim.gems);
       await until(p, (n) => window.__sim.gems > n, gems, 15000);
     } else {
-      await until(p, () => window.__sim.shardsGot >= 1, null, 15000);
+      await until(p, () => { const s = window.__sim, h = s.shards[0]; if (h && !s.shardsGot) { h.x = s.x + Math.cos(s.angle) * 20; h.y = s.y + Math.sin(s.angle) * 20; } return s.shardsGot >= 1; }, null, 15000);
     }
     return p;
   }, { timeout: 60000 });
@@ -1528,8 +1535,8 @@ test('lights out twist darkens the field but keeps ghosts and gems visible', asy
 });
 
 const FIT_SIZES = {
-  desktop: [[1440, 900, 1], [1366, 768, 1], [1280, 800, 1], [1280, 720, 1], [1180, 820, 1], [1024, 600, 1], [980, 560, 0], [800, 450, 1]],
-  phone: [[390, 844, 1], [375, 667, 1], [360, 640, 1], [320, 568, 0], [844, 390, 1], [667, 375, 1]],
+  desktop: [[1440, 900, 1], [1366, 768, 1], [1280, 800, 1], [1280, 720, 1], [1180, 820, 1], [1024, 600, 1], [980, 560, 1], [800, 450, 1]],
+  phone: [[390, 844, 1], [375, 667, 1], [360, 640, 1], [320, 568, 1], [844, 390, 1], [667, 375, 1]],
 };
 async function fitsWindow(p, label) {
   const r = await p.evaluate(() => {
@@ -1554,8 +1561,9 @@ test('menu, settings and game over fit the window at every size without scrollin
     await p.setViewportSize({ width: w, height: h });
     await sleep(150);
     await fitsWindow(p, `${w}x${h}`);
-    const seen = await p.evaluate(() => ['#btn-play', '#btn-daily', '#btn-shop', '#btn-records', '.missions'].map((s) => { const e = document.querySelector(s); return !!e.offsetParent; }));
+    const seen = await p.evaluate(() => ['#btn-play', '#btn-daily', '#btn-shop', '#btn-records', '.missions', '#era'].map((s) => { const e = document.querySelector(s); return !!e.offsetParent; }));
     check(seen.slice(0, 4).every(Boolean), `play, daily, skins and records always show at ${w}x${h}`);
+    check(seen[5], `the way into the Journey always shows at ${w}x${h}`);
     if (missions) check(seen[4], `missions stay visible at ${w}x${h}`);
     const arena = await p.evaluate(() => {
       const m = document.querySelector('.menu-body').getBoundingClientRect(), cs = getComputedStyle(document.documentElement), n = (k) => parseFloat(cs.getPropertyValue(k));
@@ -1595,6 +1603,288 @@ test('menu, settings and game over fit the window at every size without scrollin
   check(await p.evaluate(() => !document.body.classList.contains('bare')), 'the arena frame is always there after a run');
   return p;
 }, { timeout: 90000 });
+const ALL_SEEN = Object.fromEntries(['stasis', 'haste', 'echo', 'shard', 'fork', 'gate', 'warp', 'spare', 'volt', 'hunt', 'blackout', 'perks'].map((k) => [k, true]));
+const BRONZES = { fossil1: 1, fossil2: 1, fossil3: 1, fossil4: 1 };
+async function pilot(p) {
+  await p.evaluate(() => {
+    const code = { '-1': 'ArrowLeft', 1: 'ArrowRight' };
+    let held = 0;
+    const key = (type, turn) => window.dispatchEvent(new KeyboardEvent(type, { code: code[turn], bubbles: true, cancelable: true }));
+    window.__pilot = setInterval(() => {
+      if (!document.getElementById('hint').classList.contains('hidden')) { key('keydown', -1); key('keyup', -1); held = 0; return; }
+      const s = window.__sim, want = s && s.alive ? s.botTurn() : 0;
+      if (want === held) return;
+      if (held) key('keyup', held);
+      if (want) key('keydown', want);
+      held = want;
+    }, 4);
+  });
+}
+
+test('journey: opens from the era card, explains locks, starts a stage', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 120, seen: ALL_SEEN }), '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  await p.click('#era');
+  await vis(p, '#journey');
+  check((await p.locator('#journey .node').count()) === 15, 'fifteen stages');
+  check((await p.locator('#journey .node:not(.shut)').count()) === 4, 'four of them open for a new player');
+  check((await txt(p, '#stage-name')) === 'First steps', 'the next stage is picked for you');
+  check((await txt(p, '#stage-goal')) === 'Grab 5 gems for bronze', 'goal: ' + (await txt(p, '#stage-goal')));
+  await noOverflow(p);
+  await shot(p, 'journey');
+  await p.click('.node[data-id=fossil5]');
+  check(/Win a bronze on the other four/.test(await txt(p, '#stage-tip')) && await p.locator('#btn-stage-play').isDisabled(), 'the boss says how to open it');
+  await p.keyboard.press('Enter');
+  check(await p.locator('#journey').isVisible(), 'a locked stage cannot be started from the keyboard');
+  await p.click('.node[data-id=stone1]');
+  check(/Survive 3m more to reach the Stone Age/.test(await txt(p, '#stage-tip')), 'a closed era says how long: ' + (await txt(p, '#stage-tip')));
+  await p.click('.node[data-id=fossil3]');
+  await p.click('#btn-stage-play');
+  await vis(p, '#hint');
+  check(/Undo\. Survive 20 seconds for bronze\./.test(await txt(p, '#hint-extra')), 'the hint repeats the goal: ' + (await txt(p, '#hint-extra')));
+  check((await txt(p, '#pace')) === '0 / 20 seconds' && (await txt(p, '#hud-mode')) === 'STAGE 3', 'progress pill and stage number');
+  await noOverflow(p);
+  await shot(p, 'stage-ready');
+  await startInput(p);
+  await until(p, () => /^[12] \/ 20 seconds$/.test(document.getElementById('pace').textContent), null, 4000);
+  await p.click('#btn-pause');
+  await vis(p, '#pause');
+  await p.click('#btn-pause-menu');
+  await vis(p, '#journey');
+  check((await txt(p, '#stage-name')) === 'Undo', 'quitting a stage goes back to it');
+  await p.keyboard.press('Escape');
+  await vis(p, '#menu');
+  const s = await save(p);
+  check(s.games === base.games && !Object.keys(s.stages).length, 'an abandoned stage counts for nothing');
+  return p;
+});
+
+test('journey: a stage flown with real key presses ends in a win screen', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 0, seen: ALL_SEEN }), '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  await tapDraw(p);
+  await p.click('#era');
+  await p.click('.node[data-id=fossil2]');
+  const sound = await p.evaluate(() => { window.__won = 0; const w = PS.Sfx.win; PS.Sfx.win = function () { window.__won++; return w.apply(this, arguments); }; return !!w; });
+  check(sound, 'win sound exists');
+  await p.click('#btn-stage-play');
+  await pilot(p);
+  let tries = 0;
+  for (;;) {
+    await vis(p, '#over', 60000);
+    if ((await txt(p, '#over-title')) === 'STAGE CLEARED' || ++tries > 4) break;
+    await sleep(700);
+    await p.evaluate(() => document.getElementById('btn-retry').classList.contains('hidden') ? document.getElementById('btn-again').click() : document.getElementById('btn-retry').click());
+    await hidden(p, '#over');
+  }
+  await p.evaluate(() => clearInterval(window.__pilot));
+  check((await txt(p, '#over-title')) === 'STAGE CLEARED', `gold within ${tries} tries`);
+  check(await p.evaluate(() => window.__sim.alive && window.__won === 1), 'the run ends alive, with one fanfare');
+  check(/GOLD/.test(await txt(p, '#over-medal')) && (await txt(p, '#over-mode')) === 'FOSSIL · QUICK HANDS', 'gold on the end screen');
+  check((await txt(p, '#btn-again')) === 'NEXT STAGE', 'next stage is the main button');
+  for (const id of ['#btn-share', '#btn-watch']) check(!(await p.locator(id).isVisible()), id + ' makes no sense for a stage');
+  for (const id of ['#btn-retry', '#btn-stages', '#btn-over-menu']) check(await p.locator(id).isVisible(), id + ' is there');
+  await sleep(800);
+  await noOverflow(p);
+  await rowFits(p, '#btn-again', '#over .acts');
+  await shot(p, 'stage-won');
+  const s = await save(p);
+  check(s.stages.fossil2 === 3 && s.best === base.best && !s.hall.length && !s.form.normal.length, 'medal saved, best and records untouched');
+  check(s.lifeSec >= 180, 'three medals are worth three minutes: ' + s.lifeSec);
+  await p.click('#btn-again');
+  await vis(p, '#hint');
+  check(!(await p.locator('#over').isVisible()) && (await txt(p, '#hud-mode')) === 'STAGE 3', 'on to the next stage');
+  return p;
+}, { timeout: 150000 });
+
+test('journey: losing a stage retries it at once, with medals kept', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 0, seen: ALL_SEEN }), '?bot=1&once=1&stage=fossil1&ff=120&mocklb=12&lat=20');
+  await vis(p, '#over', 12000);
+  check(/^KILLED BY PAST YOU #\d+$/.test(await txt(p, '#over-title')), 'title: ' + (await txt(p, '#over-title')));
+  await until(p, () => document.getElementById('over-score').textContent === '9', null, 3000);
+  check((await txt(p, '#over-best')) === 'gems' && /SILVER\s*5 more for gold/.test(await txt(p, '#over-medal')), 'medal line: ' + (await txt(p, '#over-medal')));
+  check((await save(p)).stages.fossil1 === 2, 'silver saved');
+  await sleep(600);
+  await p.click('#btn-retry');
+  await vis(p, '#hint');
+  check((await txt(p, '#hud-mode')) === 'STAGE 1', 'same stage again');
+  await tapDraw(p);
+  await startInput(p);
+  await until(p, () => window.__sim && window.__sim.step > 30, null, 4000);
+  await p.evaluate(() => { const s = window.__sim; s.gems = 7; s.voltAt = s.step; s.voltUntil = s.step + 900; s.x = 10; s.y = 450; s.h = PS.C.N_DIR / 2; });
+  await vis(p, '#over', 8000);
+  check(await p.locator('#continue').isHidden(), 'stages have no revive');
+  check((await txt(p, '#over-title')) === 'THE WALLS WERE LIVE', 'wall deaths are named');
+  check((await save(p)).stages.fossil1 === 2, 'a worse try keeps the better medal');
+  await sleep(600);
+  await p.click('#btn-stages');
+  await vis(p, '#journey');
+  check(await p.evaluate(() => document.querySelector('.node[data-id=fossil1]').classList.contains('m2')), 'silver on the map');
+  return p;
+}, { timeout: 60000 });
+
+test('journey: the boss is you, and a retry goes straight to round 2', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 1000, era: 2, seen: ALL_SEEN, stages: { bronze1: 1, bronze2: 1, bronze3: 1, bronze4: 1 } }), '?bot=1&once=1&stage=bronze5&ff=120&mocklb=12&lat=20');
+  await tapDraw(p);
+  await until(p, () => document.getElementById('hud-mode').textContent === 'ROUND 2', null, 15000);
+  await vis(p, '#hint');
+  check(/Round 2\..*your round 1/.test(await txt(p, '#hint-extra')), 'round 2 explains itself: ' + (await txt(p, '#hint-extra')));
+  await until(p, () => window.__opts && window.__opts.friend && window.__opts.friend.label === 'ROUND 1', null, 3000);
+  const end = await p.evaluate(() => window.__opts.friend.track.end);
+  check(end > 600, 'the rival is the whole first round');
+  await noOverflow(p);
+  await shot(p, 'boss-round-2');
+  check(/Turn away first/.test(await txt(p, '#hint-extra')), 'and warns about the shared start');
+  await startInput(p);
+  await p.evaluate(() => { window.__sim.phaseUntil = 260; });
+  await until(p, () => window.__sim.step > 200, null, 6000);
+  await shot(p, 'boss-round-2-live');
+  await p.evaluate(() => { const s = window.__sim, h = s.haunt; s.phaseUntil = 0; s.x = h.hx[s.step]; s.y = h.hy[s.step]; });
+  await vis(p, '#over', 8000);
+  check((await txt(p, '#over-title')) === 'ROUND 1 YOU GOT YOU', 'title: ' + (await txt(p, '#over-title')));
+  check(/in round 2/.test(await txt(p, '#over-best')), 'round named');
+  await sleep(700);
+  await noOverflow(p);
+  await shot(p, 'boss-lost');
+  await p.click('#btn-again');
+  await vis(p, '#hint');
+  check((await txt(p, '#hud-mode')) === 'ROUND 2', 'no need to repeat round 1');
+  await until(p, (n) => window.__sim.haunt && window.__sim.haunt.end === n && window.__sim.step === 0, end, 2000);
+  return p;
+}, { timeout: 60000 });
+
+test('two gates offer two perks: fly through one and it stays', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { seen: Object.assign({}, ALL_SEEN, { perks: false }) }), '?bot=1&once=1&seed=77&ff=1&mocklb=12&lat=20');
+  await tapDraw(p);
+  await until(p, () => !!window.__sim, null, 4000);
+  const offer = await p.evaluate(() => { const s = window.__sim; s.phaseUntil = Infinity; s.spawnGate(); return [s.gate.perk, s.gate.alt.perk, Math.hypot(s.gate.x - s.gate.alt.x, s.gate.y - s.gate.alt.y)]; });
+  check(offer[0] && offer[1] && offer[0] !== offer[1] && offer[2] > 180, 'two different perks, well apart: ' + offer);
+  await until(p, () => PS.Render.callout && PS.Render.callout.name === 'GATE', null, 3000);
+  check((await p.evaluate(() => PS.Render.callout.text)) === 'Pick a perk. Ghosts reset', 'players who know gates still learn about perks');
+  await sleep(500);
+  await shot(p, 'perk-gates');
+  await p.evaluate(() => { const s = window.__sim; s.x = s.gate.alt.x; s.y = s.gate.alt.y; });
+  await until(p, () => document.querySelectorAll('#perks i').length === 1, null, 3000);
+  const got = await p.evaluate(() => ({ perks: window.__sim.perks.slice(), gate: window.__sim.gate, title: document.querySelector('#perks i').title, tint: document.getElementById('tint').classList.contains('on') }));
+  check(got.perks[0] === offer[1] && got.gate === null, 'the one you flew through: ' + JSON.stringify(got));
+  check(got.title.length > 8 && got.tint, 'icon in the HUD and a new chapter colour');
+  await until(p, () => +getComputedStyle(document.getElementById('tint')).opacity > 0.2, null, 3000);
+  await shot(p, 'perk-taken');
+  const box = await p.evaluate(() => { const a = document.getElementById('perks').getBoundingClientRect(), b = document.getElementById('hud').getBoundingClientRect(); return a.top >= b.bottom - 1; });
+  check(box, 'perk icons sit below the HUD');
+  await p.evaluate(() => { window.__sim.phaseUntil = 0; window.__sim.voltAt = 1; window.__sim.voltUntil = 1e9; window.__sim.x = 10; window.__sim.h = 86; });
+  await until(p, () => !document.getElementById('continue').classList.contains('hidden') || !document.getElementById('over').classList.contains('hidden'), null, 8000);
+  if (await p.locator('#continue').isVisible()) { await sleep(600); await p.click('#btn-skip'); }
+  await vis(p, '#over');
+  check(!(await p.locator('#perks').isVisible()), 'and leave with the run');
+  return p;
+}, { timeout: 60000 });
+
+for (const [force, name] of [['hunt', 'HUNT'], ['blackout', 'DARK']]) {
+  test(`${force}: first meeting explains it, the effect shows and ends`, async (cfg) => {
+    const p = await open(cfg, Object.assign({}, base, { seen: {} }), `?bot=1&seed=77&ff=2&force=${force}&mocklb=12&lat=20`);
+    await tapDraw(p);
+    await until(p, (f) => JSON.parse(localStorage.getItem('pastself.v1')).seen[f] === true, force, 15000);
+    const row = await p.evaluate((f) => { const li = document.querySelector(`#guide-list [data-id="${f}"]`); return [li.querySelector('b').textContent, li.classList.contains('unknown')]; }, force);
+    check(row[0] === name && !row[1], 'guide row discovered: ' + row);
+    await shot(p, `${force}-callout`);
+    if (force === 'blackout') {
+      await p.evaluate(() => { const s = window.__sim; if (s.trap) { s.trap.x = s.x + Math.cos(s.angle) * 30; s.trap.y = s.y + Math.sin(s.angle) * 30; } });
+      await until(p, () => window.__sim.blacked, null, 15000);
+      await sleep(400);
+      await shot(p, 'blackout-active');
+      await until(p, () => !window.__sim.blacked || !window.__sim.alive, null, 6000);
+    } else {
+      await until(p, () => window.__sim.hunting, null, 15000);
+      const before = await p.evaluate(() => { const s = window.__sim, g = s.ghosts.find((x) => s.gAge(x) > 95); if (!g) return null; const k = s.gIdx(g); s.x = s.hx[k]; s.y = s.hy[k]; return [s.score, s.caught]; });
+      if (before) {
+        await until(p, (n) => window.__sim.caught > n, before[1], 3000);
+        check(await p.evaluate(() => window.__sim.alive), 'catching is safe');
+      }
+      await shot(p, 'hunt-active');
+    }
+    return p;
+  }, { timeout: 60000 });
+}
+
+test('missions finish in the middle of a run and pay at once', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, seen: ALL_SEEN, missions: [{ t: 0, target: 2, progress: 0, reward: 40 }, { t: 7, target: 90, progress: 1, reward: 40 }, { t: 3, target: 90000, progress: 0, reward: 40 }] }), '?bot=1&seed=197&ff=1&mocklb=12&lat=20');
+  await p.evaluate(() => { const f = PS.Render.float; window.__floats = []; PS.Render.float = function (x, y, text) { window.__floats.push(text); return f.apply(this, arguments); }; });
+  await until(p, () => window.__floats.includes('MISSION DONE +40'), null, 15000);
+  const mid = await save(p);
+  check(mid.missions[0].done === true && mid.coins >= base.coins + 40, 'coins are safe before the run ends');
+  await p.click('#btn-pause');
+  await p.click('#btn-pause-menu');
+  await p.reload();
+  await until(p, () => !!localStorage.getItem('pastself.v1'), null, 3000);
+  await sleep(300);
+  const after = await save(p);
+  check(after.missions.length === 3 && !after.missions.some((m) => m.t === 0 && m.target === 2), 'quitting keeps the reward and brings a new mission');
+  check(after.coins >= mid.coins, 'nothing is taken back');
+  return p;
+}, { timeout: 40000 });
+
+test('game over shows the closest goal, or what you unlocked', async (cfg) => {
+  const quiet = Object.assign({}, base, { v: 2, lifeSec: 3000, era: 3, coins: 0, best: 1e6, seen: ALL_SEEN, log: Object.fromEntries(['gate', 'chapter5', 'shards', 'x10', 'crowd', 'minutes', 'thousand', 'skims', 'grudge', 'gold', 'regular', 'timelord', 'wormhole', 'spare'].map((k) => [k, true])), missions: [{ t: 0, target: 40, progress: 36, reward: 90 }, { t: 7, target: 90, progress: 1, reward: 40 }, { t: 3, target: 90000, progress: 0, reward: 40 }] });
+  const p = await open(cfg, quiet, '?bot=1&seed=197&ff=400&go=over&mocklb=12&lat=20');
+  await vis(p, '#over-goal');
+  check((await txt(p, '#goal-text')) === 'Grab 40 gems in one run' && /^36 \/ 40/.test(await txt(p, '#goal-note')), 'closest goal: ' + (await txt(p, '#goal-text')));
+  check(!(await p.locator('#over-news').isVisible()), 'one card at a time');
+  await sleep(700);
+  await noOverflow(p);
+  await shot(p, 'over-goal');
+  const q = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 299, seen: ALL_SEEN }), '?bot=1&seed=197&ff=400&go=over&mocklb=12&lat=20');
+  await vis(q, '#over-news');
+  check(/New ship:\s*Flint/.test(await txt(q, '#over-news')), 'a new era hands over its ship: ' + (await txt(q, '#over-news')));
+  check((await q.locator('#over-news li').count()) <= 3 && !(await q.locator('#over-goal').isVisible()), 'the card never grows past three lines');
+  check((await q.locator('.toast').count()) === 0, 'and no queue of messages');
+  await sleep(700);
+  await noOverflow(q);
+  await shot(q, 'over-news');
+  await q.click('#btn-over-menu');
+  await q.click('#btn-shop');
+  await q.click('.shape[data-id=flint]');
+  check((await save(q)).ship === 'flint', 'the ship is ready to fly');
+  await q.click('.shape[data-id=rocket]');
+  await q.locator('.toast', { hasText: 'Reach the Atomic Age' }).waitFor();
+  check((await save(q)).ship === 'flint', 'later ships stay locked');
+  if (q.errors.length) throw new Error(q.errors.join());
+  return p;
+}, { timeout: 60000 });
+
+test('the Time Lord trail cannot be bought, only reached', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, coins: 99999, lifeSec: 100 }), '?mocklb=12&lat=20');
+  await p.click('#btn-shop');
+  await p.locator('.skin', { hasText: 'Time Lord' }).click();
+  await p.locator('.toast', { hasText: 'Reach the Time Lord era' }).waitFor();
+  const s = await save(p);
+  check(s.skin === 'comet' && s.coins === 99999 + 25 && !s.skins.includes('lord'), 'coins do not help: ' + s.coins);
+  const q = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 30000, seen: ALL_SEEN }), '?mocklb=12&lat=20');
+  await q.click('#btn-shop');
+  await q.locator('.skin', { hasText: 'Time Lord' }).click();
+  check((await save(q)).skin === 'lord', 'the last era has it');
+  await q.goto(BASE + '?bot=1&seed=5&ff=8&mocklb=12&lat=20');
+  await sleep(500);
+  await shot(q, 'time-lord-trail');
+  if (q.errors.length) throw new Error(q.errors.join());
+  return p;
+});
+
+test('journey fits every window size, with touchable stages', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 1000, era: 2, stages: Object.assign({ stone1: 3, stone2: 2 }, BRONZES) }), '?mocklb=12&lat=20');
+  await p.click('#era');
+  await vis(p, '#journey');
+  for (const [w, h] of FIT_SIZES[cfg]) {
+    await p.setViewportSize({ width: w, height: h });
+    await sleep(150);
+    await fitsWindow(p, `${w}x${h}`);
+    await noOverflow(p);
+    for (const id of ['fossil1', 'stone3', 'bronze5']) await tapTarget(p, `.node[data-id=${id}]`);
+    await shot(p, `fit-journey-${w}x${h}`);
+  }
+  return p;
+});
+
 test('replay links from before the new items still play and verify', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20#w=' + FX.rules1.code);
   await vis(p, '#watchbar');

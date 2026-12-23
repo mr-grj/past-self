@@ -17,7 +17,7 @@ function grab(s, type) {
   s.update(0);
 }
 
-assert.strictEqual(RULES, 4);
+assert.strictEqual(RULES, 5);
 assert.strictEqual(rulesFor('2026-12-12'), 1);
 assert.strictEqual(rulesFor(RULES2_DAY), 2);
 assert.strictEqual(new Sim(1).rules, RULES, 'new runs use the latest rules');

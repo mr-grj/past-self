@@ -21,6 +21,7 @@
 </head>
 <body>
   <canvas id="bg" aria-hidden="true"></canvas>
+  <div id="tint" aria-hidden="true"></div>
   <canvas id="game"></canvas>
 
   <div id="hud" class="bar hidden">
@@ -83,6 +84,8 @@
 
   <div id="pace" class="pace hidden" role="status" aria-live="off"></div>
 
+  <div id="perks" class="perks hidden" aria-label="Perks"></div>
+
   <div id="watchbar" class="hidden">
     <div class="wb-info"><span class="rec">● REPLAY</span> <b id="wb-name"></b> <small id="wb-mode"></small></div>
     <div class="wb-btns">
@@ -114,11 +117,11 @@
       </nav>
       </div>
       <div class="menu-b">
-      <div id="era" class="era" aria-label="Your era">
-        <div class="era-top"><span class="era-tag">ERA</span><b id="era-name">Fossil</b><span id="era-next" class="era-next"></span></div>
-        <div class="bar-p era-bar"><i id="era-bar"></i></div>
+      <button id="era" class="era" aria-label="Open the Journey">
+        <span class="era-top"><span class="era-tag">ERA</span><b id="era-name">Fossil</b><span class="era-go">JOURNEY <b id="era-count">0/45</b> ›</span></span>
+        <span class="bar-p era-bar"><i id="era-bar"></i></span>
         <small id="era-sub" class="era-sub"></small>
-      </div>
+      </button>
       <div class="missions">
         <h3>MISSIONS</h3>
         <ul id="missions-list"></ul>
@@ -159,9 +162,11 @@
       </div>
       </div>
       <div class="over-b">
-      <div id="over-form" class="form hidden">
-        <svg id="form-svg" class="spark" viewBox="0 0 132 34" width="132" height="34" aria-hidden="true"></svg>
-        <span class="form-txt"><small id="form-label"></small><b id="form-line"></b></span>
+      <ul id="over-news" class="news hidden" aria-label="Unlocked"></ul>
+      <div id="over-goal" class="goal hidden">
+        <span class="goal-top"><small>CLOSEST GOAL</small><span id="goal-note"></span></span>
+        <b id="goal-text"></b>
+        <span class="bar-p"><i id="goal-bar"></i></span>
       </div>
       <div class="unlock-row">
         <button id="over-unlock" class="unlock" aria-label="Open customise">
@@ -187,6 +192,8 @@
       <div class="acts tiles">
         <button id="btn-share" class="btn sec"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3.5M8.2 7.3 12 3.5l3.8 3.8"/><path d="M8.5 10.5H7a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5a2 2 0 0 0-2-2h-1.5"/></svg><span>SHARE</span></button>
         <button id="btn-watch" class="btn sec"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.34 6.34A8 8 0 1 0 12 4"/><path d="M14.4 1.7 12 4l2.4 2.3"/><path class="f" d="M10.3 8.9v6.2l5-3.1z"/></svg><span>REPLAY</span></button>
+        <button id="btn-retry" class="btn sec hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.34 6.34A8 8 0 1 0 12 4"/><path d="M14.4 1.7 12 4l2.4 2.3"/></svg><span>RETRY</span></button>
+        <button id="btn-stages" class="btn sec hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18" r="2.5"/><circle cx="12" cy="11" r="2.5"/><circle cx="18.5" cy="5" r="2.5"/><path d="M7.3 16.2 10.2 13M13.9 9.4l2.7-2.6"/></svg><span>STAGES</span></button>
         <button id="btn-over-menu" class="btn sec"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.8 11 12 3.8l8.2 7.2"/><path d="M6.2 9.2V20h11.6V9.2"/><path d="M10 20v-5h4v5"/></svg><span>MENU</span></button>
       </div>
       </div>
@@ -260,8 +267,31 @@
         <button data-tab="runs" class="on">BEST RUNS</button>
         <button data-tab="log">LOGBOOK</button>
       </div>
+      <div id="rec-form" class="form hidden">
+        <svg id="form-svg" class="spark" viewBox="0 0 132 34" width="132" height="34" aria-hidden="true"></svg>
+        <span class="form-txt"><small id="form-label"></small><b id="form-line"></b></span>
+      </div>
       <p id="records-empty" class="board-status hidden">Your five best runs land here, ready to watch and share.</p>
       <ol id="records-list" class="scroll records-list"></ol>
+    </div>
+  </section>
+
+  <section id="journey" class="screen hidden">
+    <div class="panel">
+      <div class="panel-head">
+        <button id="btn-journey-back" class="chip" aria-label="Back">←</button>
+        <h2>JOURNEY</h2>
+        <span id="journey-count" class="rec-count"></span>
+      </div>
+      <div class="j-body">
+        <div id="journey-list" class="j-list"></div>
+        <div class="stage">
+          <div class="stage-top"><b id="stage-name"></b><span id="stage-medals" class="stage-md" aria-label="Medal targets"></span></div>
+          <span id="stage-goal" class="stage-goal"></span>
+          <p id="stage-tip" class="stage-tip"></p>
+          <button id="btn-stage-play" class="btn big">PLAY</button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -297,6 +327,7 @@
   <script src="src/config.js"></script>
   <script src="src/sim.js"></script>
   <script src="src/replay.js"></script>
+  <script src="src/stages.js"></script>
   <script src="src/storage.js"></script>
   <script src="src/audio.js"></script>
   <script src="src/leaderboard.js"></script>

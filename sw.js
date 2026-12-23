@@ -1,10 +1,10 @@
 const PREFIX = 'pastself-';
-const VERSION = PREFIX + 'v12';
+const VERSION = PREFIX + 'v13';
 const SONGS = 'pastselfsongs-';
 const MEDIA = SONGS + '1';
 const FILES = ['./', 'index.html', 'style.css', 'icon.svg', 'icon-512.png', 'manifest.webmanifest',
-  'src/config.js', 'src/sim.js', 'src/replay.js', 'src/storage.js', 'src/audio.js', 'src/leaderboard.js', 'src/render.js', 'src/main.js',
-  'assets/fonts/oxanium.woff2', 'assets/fx/swirl.png', 'assets/fx/sigil.png', 'assets/ships/dart.png', 'assets/ships/needle.png', 'assets/ships/manta.png', 'assets/sfx/boom.mp3', 'assets/sfx/field.mp3'];
+  'src/config.js', 'src/sim.js', 'src/replay.js', 'src/stages.js', 'src/storage.js', 'src/audio.js', 'src/leaderboard.js', 'src/render.js', 'src/main.js',
+  'assets/fonts/oxanium.woff2', 'assets/fx/swirl.png', 'assets/fx/sigil.png', 'assets/fx/compass.png', 'assets/ships/dart.png', 'assets/ships/needle.png', 'assets/ships/manta.png', 'assets/ships/flint.png', 'assets/ships/rocket.png', 'assets/sfx/boom.mp3', 'assets/sfx/field.mp3'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()
   .then((ks) => Promise.all(ks.filter((k) => (k.startsWith(PREFIX) && k !== VERSION) || (k.startsWith(SONGS) && k !== MEDIA)).map((k) => caches.delete(k))))

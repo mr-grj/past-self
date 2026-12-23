@@ -57,11 +57,28 @@
     WALL_GRACE: 24,
     SPARE_GEMS: 15,
     SPARE_P: 0.01,
+    GATE_FIRST: 5,
+    GATE_NEXT: 6,
+    GATE_D: 190,
+    PITY: 4,
+    PITY_GEMS: 3,
+    HUNT_GEMS: 4,
+    HUNT_TIME: 4,
+    HUNT_PTS: 15,
+    BLACKOUT_TIME: 3,
+    MAGNET_R: 16,
+    PATIENCE: 1.35,
+    SHORT_TAIL: 24,
+    DARE: 3,
+    LONG: 1.4,
   };
-  const RULES = 4;
+  const PERKS = ['magnet', 'patience', 'net', 'short', 'dare', 'long'];
+  const TRAPS = ['haste', 'echo', 'volt', 'blackout'];
+  const RULES = 5;
   const RULES2_DAY = '2026-12-18';
   const RULES3_DAY = '2026-12-19';
   const RULES4_DAY = '2026-12-27';
+  const RULES5_DAY = '2027-01-03';
   const TWIST_DAYS = ['', 'rush', '', 'dark', '', 'short', ''];
 
   const PI = 3.141592653589793;
@@ -102,7 +119,7 @@
 
   function rulesFor(day) {
     const d = typeof day === 'string' ? day : dayKey(day);
-    return d >= RULES4_DAY ? 4 : d >= RULES3_DAY ? 3 : d >= RULES2_DAY ? 2 : 1;
+    return d >= RULES5_DAY ? 5 : d >= RULES4_DAY ? 4 : d >= RULES3_DAY ? 3 : d >= RULES2_DAY ? 2 : 1;
   }
   function twistFor(day) { return rulesFor(day) > 2 ? TWIST_DAYS[dailyNumber(day) % 7] : ''; }
 
@@ -114,7 +131,7 @@
   }
 
   class Sim {
-    constructor(seed, rules, twist) {
+    constructor(seed, rules, twist, deal) {
       this.seed = seed >>> 0;
       this.rules = Number.isInteger(rules) && rules >= 1 && rules <= RULES ? rules : RULES;
       this.twist = this.rules > 2 && TWIST_DAYS.includes(twist) ? twist : '';
@@ -137,6 +154,12 @@
       this.shards = []; this.picks = []; this.shardsGot = 0; this.lastShard = -1e9; this.faded = 0;
       this.warpUntil = 0; this.voltAt = 0; this.voltUntil = 0; this.wraps = 0; this.warpsGot = 0; this.volts = 0;
       this.spares = 0; this.sparesGot = 0; this.sparesUsed = 0; this.spareSeen = false;
+      this.perks = []; this.deck = this.rules > 4 ? this.shufflePerks() : [];
+      this.stasisLen = 0; this.warpLen = 0; this.huntLen = 0; this.dealtTrap = '';
+      this.huntUntil = 0; this.blackUntil = 0; this.netUsed = 0; this.plain = 0; this.dealt = 0;
+      this.hunts = 0; this.caught = 0; this.combo = 0; this.blackouts = 0;
+      this.deal = this.rules > 4 && Array.isArray(deal) && deal.length ? deal : null;
+      if (this.rules > 4) this.nextGate = C.GATE_FIRST;
       this.alive = true; this.revived = false;
       this.spawned = 0; this.lastGhostAt = -1e9;
       this.haunt = null; this.hauntNear = false;
@@ -151,12 +174,17 @@
     get frozen() { return this.step < this.stasisUntil; }
     get hasted() { return this.step < this.hasteUntil && !this.frozen; }
     get warping() { return this.step < this.warpUntil; }
+    get hunting() { return this.step < this.huntUntil; }
+    get blacked() { return this.step < this.blackUntil; }
+    get tail() { return this.has('short') ? C.SHORT_TAIL : C.TAIL; }
+    has(perk) { return this.perks.includes(perk); }
+    lasts(sec) { return Math.round(sec * C.HZ * (this.has('long') ? C.LONG : 1)); }
     get voltOn() { return this.step < this.voltUntil; }
     get wallsLive() { return this.step >= this.voltAt && this.step < this.voltUntil && this.step >= this.warpUntil + C.WALL_GRACE; }
     get canRevive() { return !this.alive && this.gems >= C.REVIVE_GEMS && (!this.revived || this.spares > 0); }
     edgeD(x, y) { return Math.min(x, C.W - x, y, C.H - y); }
     get angle() { return (2 * Math.PI * this.h) / N_DIR; }
-    fuseSteps() { return Math.round(Math.max(C.FUSE_MIN, C.FUSE_START - this.gems * 0.08) * C.HZ); }
+    fuseSteps() { return Math.round(Math.max(C.FUSE_MIN, C.FUSE_START - this.gems * 0.08) * C.HZ * (this.has('patience') ? C.PATIENCE : 1)); }
 
     emit(type, data) { this.events.push(Object.assign({ type, step: this.step }, data)); }
     drainEvents() { const e = this.events; this.events = []; return e; }
@@ -171,10 +199,44 @@
     gIdx(g) { return g.base + this.step - g.spawn - g.off; }
     gAge(g) { return this.step - g.spawn - g.off; }
 
+    shufflePerks() {
+      const rnd = mulberry32(this.seed ^ 0x5e1f9a57), deck = PERKS.slice();
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1)), t = deck[i];
+        deck[i] = deck[j]; deck[j] = t;
+      }
+      return deck;
+    }
+
+    rollPower(r) {
+      const n = this.gems;
+      if (r < 0.25) return 'rewind';
+      if (r < 0.45) return 'phase';
+      if (r < 0.65) return n >= C.STASIS_GEMS ? 'stasis' : 'phase';
+      if (r < 0.88) return n >= C.HUNT_GEMS ? 'hunt' : 'rewind';
+      return n >= C.WARP_GEMS ? 'warp' : 'rewind';
+    }
+
+    rollGem(r) {
+      const lucky = this.rng();
+      if (this.deal) {
+        const it = this.deal[this.dealt++ % this.deal.length];
+        this.dealtTrap = TRAPS.includes(it) ? it : '';
+        return this.dealtTrap ? 'gem' : it;
+      }
+      let type = 'gem';
+      if (this.gems >= C.SPARE_GEMS && !this.spareSeen && r >= 1 - C.SPARE_P) type = 'spare';
+      else if (this.gems >= C.HUNT_GEMS && this.ghosts.length >= 3 && r < 0.36) type = this.rollPower(lucky);
+      else if (this.gems >= C.PITY_GEMS && this.ghosts.length >= 2 && this.plain >= C.PITY) type = this.rollPower(lucky);
+      this.plain = type === 'gem' ? this.plain + 1 : 0;
+      return type;
+    }
+
     spawnGem() {
       let type = 'gem';
       const r = this.rng();
-      if (this.gems >= 4 && this.ghosts.length >= 3) {
+      if (this.rules > 4) type = this.rollGem(r);
+      else if (this.gems >= 4 && this.ghosts.length >= 3) {
         if (this.rules === 1) {
           if (r < 0.13) type = 'rewind';
           else if (r < 0.21) type = 'phase';
@@ -229,6 +291,29 @@
       if (best) gem.alt = { x: best[0], y: best[1] };
     }
 
+    farGate() {
+      const gate = this.gate, gem = this.gem;
+      let best = null, bestScore = -Infinity;
+      for (let i = 0; i < 24; i++) {
+        const tx = 60 + this.rng() * (C.W - 120);
+        const ty = 80 + this.rng() * (C.H - 160);
+        let s = -Math.abs(Math.sqrt(d2(tx, ty, this.x, this.y)) - 220);
+        if (d2(tx, ty, gate.x, gate.y) < C.GATE_D * C.GATE_D) s -= 900;
+        if (d2(tx, ty, this.x, this.y) < 130 * 130) s -= 400;
+        if (gem && d2(tx, ty, gem.x, gem.y) < 110 * 110) s -= 300;
+        if (gem && gem.alt && d2(tx, ty, gem.alt.x, gem.alt.y) < 110 * 110) s -= 300;
+        if (this.trap && d2(tx, ty, this.trap.x, this.trap.y) < 90 * 90) s -= 300;
+        if (d2(tx, ty, this.ox, this.oy) < 90 * 90) s -= 200;
+        for (const g of this.ghosts) {
+          const k = this.gIdx(g);
+          if (d2(tx, ty, this.hx[k], this.hy[k]) < 70 * 70) s -= 150;
+        }
+        if (this.voltOn && this.edgeD(tx, ty) < C.VOLT_CLEAR) s -= 300;
+        if (s > bestScore) { bestScore = s; best = { x: tx, y: ty }; }
+      }
+      return best;
+    }
+
     spawnGate() {
       let best = null, bestScore = -Infinity;
       const gem = this.gem;
@@ -249,16 +334,28 @@
         if (s > bestScore) { bestScore = s; best = [tx, ty]; }
       }
       this.gate = { x: best[0], y: best[1], born: this.step, life: Math.round(C.GATE_LIFE * C.HZ) };
-      this.emit('gateSpawn', { x: best[0], y: best[1], chapter: this.chapter + 1 });
+      if (this.rules > 4) {
+        this.gate.perk = this.deck[0] || '';
+        if (this.deck[1]) this.gate.alt = Object.assign(this.farGate(), { perk: this.deck[1] });
+      }
+      this.emit('gateSpawn', { x: best[0], y: best[1], chapter: this.chapter + 1, alt: this.gate.alt || null });
     }
 
     rollTrap() {
       const r = this.rng();
+      if (this.deal) { if (this.dealtTrap && !this.trap && !this.voltOn) this.spawnTrap(this.dealtTrap); return; }
       if (this.trap || this.gems < C.TRAP_GEMS) return;
       if (!(r < Math.min(0.35, 0.22 + (this.gems - C.TRAP_GEMS) * 0.005))) return;
       const t = this.rng();
-      if (this.rules > 3 && this.gems >= C.VOLT_GEMS && !this.voltOn) this.spawnTrap(t < 0.3 ? 'volt' : t < 0.65 ? 'haste' : 'echo');
+      if (this.rules > 4) this.spawnTrap(this.rollTrapType(t));
+      else if (this.rules > 3 && this.gems >= C.VOLT_GEMS && !this.voltOn) this.spawnTrap(t < 0.3 ? 'volt' : t < 0.65 ? 'haste' : 'echo');
       else this.spawnTrap(t < 0.5 ? 'haste' : 'echo');
+    }
+
+    rollTrapType(t) {
+      if (t < 0.25) return this.gems >= C.VOLT_GEMS && !this.voltOn ? 'volt' : 'haste';
+      if (t < 0.5) return this.twist === 'dark' ? 'echo' : 'blackout';
+      return t < 0.75 ? 'haste' : 'echo';
     }
 
     spawnTrap(type) {
@@ -340,15 +437,18 @@
       const phasing = this.phasing;
       if (this.rules > 1) this.shiftTime();
       if (this.twist === 'short') this.fadeGhosts();
+      const tail = this.tail, hunting = this.hunting;
+      let caught = false;
       for (const g of this.ghosts) {
         const k = this.gIdx(g);
         if (k - g.base < C.GRACE) continue;
         let minD2 = Infinity;
-        for (let t = 0; t <= C.TAIL; t += C.TAIL_STRIDE) {
+        for (let t = 0; t <= tail; t += C.TAIL_STRIDE) {
           const j = k - t; if (j < g.base) break;
           const dd = d2(this.hx[j], this.hy[j], this.x, this.y);
           if (dd < minD2) minD2 = dd;
         }
+        if (minD2 < hit2 && hunting) { g.caught = true; caught = true; continue; }
         if (minD2 < hit2 && !phasing) {
           this.alive = false;
           this.emit('death', { x: this.x, y: this.y, ghost: g.n });
@@ -360,42 +460,52 @@
           this.graze();
         }
       }
-      if (this.haunt && this.step <= this.haunt.end && this.hauntStep(hit2, graze2, phasing)) return;
+      if (caught) this.catchGhosts();
+      if (this.haunt && this.step <= this.haunt.end && this.hauntStep(hit2, graze2, phasing || hunting)) return;
       if (this.trap) this.trapStep(phasing);
       if (this.rules > 2) { this.gateStep(); this.shardStep(); }
 
       const gem = this.gem;
       if (gem) {
         const age = this.step - gem.born;
-        const rr = C.PR + C.GEM_R;
+        const rr = C.PR + C.GEM_R + (this.has('magnet') ? C.MAGNET_R : 0);
         const alt = gem.alt && d2(gem.alt.x, gem.alt.y, this.x, this.y) < rr * rr;
         if (alt || d2(gem.x, gem.y, this.x, this.y) < rr * rr) {
           if (alt) { gem.x = gem.alt.x; gem.y = gem.alt.y; }
           const fast = age < gem.fuse * 0.5;
-          this.chain = fast ? this.chain + 1 : 0;
+          const saved = !fast && this.chain > 0 && this.has('net') && this.netUsed !== this.chapter;
+          if (saved) this.netUsed = this.chapter;
+          else this.chain = fast ? this.chain + 1 : 0;
           if (this.chain > this.bestChain) this.bestChain = this.chain;
           const pts = 10 * this.mult;
           this.score += pts;
           this.gems++;
           if (this.rules > 2) this.picks.push(this.step);
-          this.emit('gem', { x: gem.x, y: gem.y, pts, chain: this.chain, mult: this.mult, gemType: gem.type, fast, fork: !!gem.alt });
+          this.emit('gem', { x: gem.x, y: gem.y, pts, chain: this.chain, mult: this.mult, gemType: gem.type, fast, saved, fork: !!gem.alt });
           if (gem.type === 'rewind') {
             this.rewinds++;
             this.removeNearestGhost();
           } else if (gem.type === 'phase') {
-            this.phaseLen = Math.round(C.PHASE_TIME * C.HZ);
+            this.phaseLen = this.lasts(C.PHASE_TIME);
             this.phaseUntil = this.step + this.phaseLen;
             this.emit('phase', { x: this.x, y: this.y });
           } else if (gem.type === 'warp') {
             this.warpsGot++;
-            this.warpUntil = this.step + Math.round(C.WARP_TIME * C.HZ);
+            this.warpLen = this.lasts(C.WARP_TIME);
+            this.warpUntil = this.step + this.warpLen;
             this.emit('warp', { x: this.x, y: this.y });
+          } else if (gem.type === 'hunt') {
+            this.hunts++; this.combo = 0;
+            this.huntLen = this.lasts(C.HUNT_TIME);
+            this.huntUntil = this.step + this.huntLen;
+            this.emit('hunt', { x: this.x, y: this.y, count: this.ghosts.length });
           } else if (gem.type === 'spare') {
             this.spares++; this.sparesGot++;
             this.emit('spare', { x: this.x, y: this.y, count: this.spares });
           } else if (gem.type === 'stasis') {
             this.freezes++;
-            this.stasisUntil = this.step + Math.round(C.STASIS_TIME * C.HZ);
+            this.stasisLen = this.lasts(C.STASIS_TIME);
+            this.stasisUntil = this.step + this.stasisLen;
             this.hasteUntil = 0;
             this.emit('stasis', { x: this.x, y: this.y, count: this.ghosts.length });
           } else {
@@ -411,6 +521,16 @@
           this.spawnGem();
         }
       }
+    }
+
+    catchGhosts() {
+      this.ghosts = this.ghosts.filter((g) => {
+        if (!g.caught) return true;
+        const k = this.gIdx(g), pts = C.HUNT_PTS * this.mult;
+        this.caught++; this.combo++; this.score += pts;
+        this.emit('caught', { x: this.hx[k], y: this.hy[k], pts, n: g.n, count: this.combo });
+        return false;
+      });
     }
 
     wrap() {
@@ -439,15 +559,25 @@
         return;
       }
       const rr = C.PR + C.GATE_R;
-      if (d2(gt.x, gt.y, this.x, this.y) >= rr * rr) return;
+      const other = gt.alt && d2(gt.alt.x, gt.alt.y, this.x, this.y) < rr * rr;
+      if (!other && d2(gt.x, gt.y, this.x, this.y) >= rr * rr) return;
+      const perk = (other ? gt.alt.perk : gt.perk) || '';
+      if (perk) this.takePerk(perk, gt);
       this.gate = null;
       this.chapter++; this.gates++;
-      this.nextGate = this.gems + C.GATE_GEMS;
+      this.nextGate = this.gems + (this.rules > 4 ? C.GATE_NEXT : C.GATE_GEMS);
       const fromX = this.ox, fromY = this.oy;
       this.base = this.step; this.ox = this.x; this.oy = this.y;
       const pts = C.GATE_BONUS * this.mult;
       this.score += pts;
-      this.emit('gate', { x: this.x, y: this.y, pts, chapter: this.chapter, fromX, fromY });
+      this.emit('gate', { x: this.x, y: this.y, pts, chapter: this.chapter, fromX, fromY, perk });
+    }
+
+    takePerk(perk, gate) {
+      this.perks.push(perk);
+      const left = gate.alt ? (perk === gate.perk ? gate.alt.perk : gate.perk) : '';
+      this.deck = this.deck.filter((p) => p !== perk && p !== left);
+      if (left) this.deck.push(left);
     }
 
     shardStep() {
@@ -511,6 +641,10 @@
           this.voltAt = this.step + Math.round(C.VOLT_ARM * C.HZ);
           this.voltUntil = this.voltAt + Math.round(C.VOLT_TIME * C.HZ);
           this.emit('volt', { x: this.x, y: this.y });
+        } else if (tp.type === 'blackout') {
+          this.blackouts++;
+          this.blackUntil = this.step + Math.round(C.BLACKOUT_TIME * C.HZ);
+          this.emit('blackout', { x: this.x, y: this.y });
         } else {
           this.spawnGhost('echo');
           this.spawnGhost('echo', C.ECHO_GAP);
@@ -530,7 +664,7 @@
 
     graze() {
       this.grazes++;
-      const pts = 3 * this.mult;
+      const pts = 3 * this.mult * (this.has('dare') ? C.DARE : 1);
       this.score += pts;
       this.emit('graze', { x: this.x, y: this.y, pts, count: this.grazes });
     }
@@ -572,7 +706,7 @@
       if (!this.canRevive) return false;
       const spare = this.revived;
       if (spare) { this.spares--; this.sparesUsed++; }
-      this.voltAt = 0; this.voltUntil = 0;
+      this.voltAt = 0; this.voltUntil = 0; this.blackUntil = 0;
       const removed = [], r2 = C.REVIVE_CLEAR * C.REVIVE_CLEAR;
       this.ghosts = this.ghosts.filter((g) => {
         const k = this.gIdx(g);
@@ -593,6 +727,17 @@
       if (s <= frozen) return 0;
       const run = s - frozen, rush = Math.max(0, this.hasteUntil - this.step - frozen);
       return run + (Math.min(run, rush) >> 1);
+    }
+
+    preyD(x, y, look) {
+      const adv = this.ahead(look);
+      let best = Infinity;
+      for (const g of this.ghosts) {
+        const k = Math.min(this.gIdx(g) + adv, this.step);
+        if (k - g.base < C.GRACE) continue;
+        best = Math.min(best, d2(this.hx[k], this.hy[k], x, y));
+      }
+      return best < 260 * 260 ? Math.sqrt(best) : 0;
     }
 
     botTurn() {
@@ -617,7 +762,7 @@
           } else if (x < 20 || x > C.W - 20 || y < 20 || y > C.H - 20) danger += 3;
           if (s % stride) continue;
           const adv = this.ahead(s);
-          for (const g of this.ghosts) {
+          if (this.step + s + 12 >= this.huntUntil) for (const g of this.ghosts) {
             const idx = this.gIdx(g) + adv;
             if (idx - g.base < C.GRACE - 10) continue;
             const k = Math.min(idx, this.step);
@@ -636,7 +781,10 @@
         }
         let score = -danger * 8;
         const gem = this.gem;
-        if (this.gate) score -= Math.sqrt(d2(this.gate.x, this.gate.y, x, y));
+        const prey = this.rules > 4 && this.huntUntil - this.step > look ? this.preyD(x, y, look) : 0;
+        if (prey) score -= prey;
+        else if (this.gate && this.gate.alt) score -= Math.sqrt(Math.min(d2(this.gate.x, this.gate.y, x, y), d2(this.gate.alt.x, this.gate.alt.y, x, y)));
+        else if (this.gate) score -= Math.sqrt(d2(this.gate.x, this.gate.y, x, y));
         else if (gem && gem.alt) score -= Math.sqrt(Math.min(d2(gem.x, gem.y, x, y), d2(gem.alt.x, gem.alt.y, x, y)));
         else if (gem) score -= Math.sqrt(d2(gem.x, gem.y, x, y));
         if (turn === 0) score += 4;
@@ -646,7 +794,7 @@
     }
   }
 
-  const api = { Sim, C, RULES, RULES2_DAY, RULES3_DAY, RULES4_DAY, TWIST_DAYS, rulesFor, twistFor, mulberry32, dayKey, dailySeed, dailyNumber };
+  const api = { Sim, C, RULES, RULES2_DAY, RULES3_DAY, RULES4_DAY, RULES5_DAY, PERKS, TRAPS, TWIST_DAYS, rulesFor, twistFor, mulberry32, dayKey, dailySeed, dailyNumber };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

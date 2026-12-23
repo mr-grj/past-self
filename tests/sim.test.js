@@ -100,18 +100,19 @@ console.log('collision/revive ok');
   console.log('revive rule enforced in replays ok');
 }
 
-{
+for (const rules of [3, 5]) {
   for (let seed = 1; seed <= 400; seed++) {
-    const s = new Sim(seed, 3, ['', 'rush', 'dark', 'short'][seed % 4]);
+    const s = new Sim(seed, rules, ['', 'rush', 'dark', 'short'][seed % 4]);
     let sum = 0, chain = 0, ghosts = 0;
     while (s.alive && s.time < 300) {
       s.update(s.botTurn());
       for (const e of s.drainEvents()) {
         if (e.type === 'gem') {
-          chain = e.fast ? chain + 1 : 0;
+          if (!e.saved) chain = e.fast ? chain + 1 : 0;
           assert.strictEqual(e.pts, 10 * Math.min(1 + chain, C.MAX_MULT), 'gem points follow the multiplier');
           sum += e.pts; if (e.gemType === 'gem') ghosts++;
         } else if (e.type === 'graze' || e.type === 'skim' || e.type === 'gate' || e.type === 'shard') sum += e.pts;
+        else if (e.type === 'caught') { sum += e.pts; ghosts--; }
         else if (e.type === 'fade') ghosts--;
         else if (e.type === 'expire') { ghosts++; chain = 0; }
         else if (e.type === 'ghost' && e.cause === 'echo') ghosts++;
@@ -122,12 +123,13 @@ console.log('collision/revive ok');
       assert(s.mult >= 1 && s.mult <= C.MAX_MULT && s.gems * 10 <= s.score);
     }
   }
-  console.log('scoring invariants ok');
+  console.log(`scoring invariants ok (rules ${rules})`);
 }
 
 require('./rules2.test.js');
 require('./rules3.test.js');
 require('./rules4.test.js');
+require('./rules5.test.js');
 
 assert.strictEqual(dailyNumber('2026-12-01'), 1);
 assert.strictEqual(Replay.dayFromNumber(12), '2026-12-12');

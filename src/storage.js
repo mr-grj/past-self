@@ -1,5 +1,6 @@
 (function (root) {
   'use strict';
+  const { STAGES } = typeof module !== 'undefined' && module.exports ? require('./stages.js') : root.PS;
   const KEY = 'pastself.v1';
   const NAME_RE = /^[A-Za-z0-9 _.-]{2,20}$/;
 
@@ -19,6 +20,7 @@
     { id: 'bloom',   name: 'Bloom',     color: '#ff9de2', price: 500, trail: 'spark', months: [3, 4] },
     { id: 'solstice', name: 'Solstice', color: '#ffb627', price: 500, trail: 'spark', months: [5, 6] },
     { id: 'pumpkin', name: 'Pumpkin',   color: '#ff8c1a', price: 500, trail: 'spark', months: [9] },
+    { id: 'lord',    name: 'Time Lord', color: 'lord',    era: 6 },
   ];
 
   const GHOSTS = [
@@ -45,6 +47,8 @@
     { kind: 'total', stat: 'freezes',   base: 2,   step: 2,   text: (n) => `Freeze your past ${n}× with stasis` },
     { kind: 'run',   stat: 'shards',    base: 2,   step: 2,   text: (n) => `Collect ${n} shards in one run` },
     { kind: 'run',   stat: 'chapter',   base: 2,   step: 1,   text: (n) => `Reach chapter ${n} in one run` },
+    { kind: 'total', stat: 'caught',    base: 3,   step: 3,   text: (n) => `Catch ${n} past selves with hunt` },
+    { kind: 'run',   stat: 'perks',     base: 2,   step: 1, max: 6, text: (n) => `Collect ${n} perks in one run` },
   ];
 
   const RIFTS = [
@@ -60,6 +64,7 @@
     { id: 'ring',  name: 'Ring' },
     { id: 'swirl', name: 'Swirl', log: 'gate',     file: 'assets/fx/swirl.png' },
     { id: 'sigil', name: 'Sigil', log: 'chapter5', file: 'assets/fx/sigil.png' },
+    { id: 'compass', name: 'Compass', era: 3,    file: 'assets/fx/compass.png' },
   ];
 
   const SHIPS = [
@@ -67,6 +72,8 @@
     { id: 'dart',   name: 'Dart',   log: 'x10',     file: 'assets/ships/dart.png' },
     { id: 'needle', name: 'Needle', log: 'skims',   file: 'assets/ships/needle.png' },
     { id: 'manta',  name: 'Manta',  log: 'minutes', file: 'assets/ships/manta.png' },
+    { id: 'flint',  name: 'Flint',  era: 1,         file: 'assets/ships/flint.png' },
+    { id: 'rocket', name: 'Rocket', era: 5,         file: 'assets/ships/rocket.png' },
   ];
 
   const TRACKS = [
@@ -109,14 +116,25 @@
     { id: 'rewind', kind: 'grab',  name: 'REWIND', color: '#c77dff', text: 'Erases the nearest ghost' },
     { id: 'phase',  kind: 'grab',  name: 'PHASE',  color: '#5cffb0', text: 'Pass through ghosts, 3.5s' },
     { id: 'stasis', kind: 'grab',  name: 'STASIS', color: '#7aa2ff', text: 'Freezes your past for 3s', fresh: true, from: 'after 5 gems' },
+    { id: 'hunt',   kind: 'grab',  name: 'HUNT',   color: '#ff9be8', text: 'Catch your past selves, 4s', fresh: true, from: 'after 4 gems' },
     { id: 'warp',   kind: 'grab',  name: 'WARP',   color: '#c6ff4a', text: 'Fly through walls, 5s', fresh: true, from: 'after 7 gems' },
     { id: 'spare',  kind: 'grab',  name: 'SPARE',  color: '#ffffff', text: 'One more revive. Very rare', fresh: true, from: 'after 15 gems' },
     { id: 'shard',  kind: 'grab',  name: 'SHARD',  color: '#ffb547', text: 'Your past drops these', fresh: true, from: 'after 2 gems' },
     { id: 'fork',   kind: 'grab',  name: 'FORK',   color: '#ffe45c', text: 'Two gems: take either', fresh: true, from: 'in chapter 3' },
-    { id: 'gate',   kind: 'gate',  name: 'GATE',   color: '#ffffff', text: 'Fly in. Ghosts start here', fresh: true, from: 'after 8 gems' },
+    { id: 'gate',   kind: 'gate',  name: 'GATE',   color: '#ffffff', text: 'Pick a perk. Ghosts reset', fresh: true, from: 'after 5 gems' },
     { id: 'haste',  kind: 'avoid', name: 'HASTE',  color: '#ff8a3d', text: 'Your past rushes you, 3s', fresh: true, from: 'after 6 gems' },
     { id: 'echo',   kind: 'avoid', name: 'ECHO',   color: '#ff5cd6', text: 'Two extra past yous', fresh: true, from: 'after 6 gems' },
     { id: 'volt',   kind: 'avoid', name: 'VOLT',   color: '#ff3b30', text: 'Walls kill you for 4s', fresh: true, from: 'after 10 gems' },
+    { id: 'blackout', kind: 'avoid', name: 'DARK', color: '#8d9bc4', text: 'You only see up close, 3s', fresh: true, from: 'after 6 gems' },
+  ];
+
+  const PERK_INFO = [
+    { id: 'magnet',   name: 'MAGNET',      text: 'Grab gems from further away', icon: 'M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4' },
+    { id: 'patience', name: 'PATIENCE',    text: 'Gems last longer',            icon: 'M7 3h10M7 21h10M8 3v4l4 5 4-5V3M8 21v-4l4-5 4 5v4' },
+    { id: 'net',      name: 'SAFETY NET',  text: 'One slow gem keeps the chain', icon: 'M12 3l8 3v6c0 5-3.5 7.8-8 9-4.5-1.2-8-4-8-9V6z' },
+    { id: 'short',    name: 'SHORT TAIL',  text: 'Ghosts have shorter tails',   icon: 'M14 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM3 12h4M3 8h2M3 16h2' },
+    { id: 'dare',     name: 'DAREDEVIL',   text: 'Near misses pay triple',      icon: 'M12 3c1 4 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.5 1 2 1.5 2C11 9 10.5 6 12 3z' },
+    { id: 'long',     name: 'LONG POWERS', text: 'Powers last longer',          icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.5l3 2' },
   ];
 
   const ERAS = [
@@ -128,12 +146,15 @@
     { id: 'atomic',      name: 'Atomic Age',  at: 10800, key: -3, bg: ['#0a1426', 'rgba(110,170,255,0.08)', 'rgba(120,190,255,0.42)'] },
     { id: 'timelord',    name: 'Time Lord',   at: 21600, key: -1, bg: ['#1c0a24', 'rgba(255,120,230,0.07)', 'rgba(255,205,110,0.45)'] },
   ];
+  const ERA_GIFT = ['', 'the Flint ship', 'a new song', 'the Compass rift', 'a new song', 'the Rocket ship', 'a trail coins can\'t buy'];
   const eraAt = (sec) => { let i = 0; while (i + 1 < ERAS.length && sec >= ERAS[i + 1].at) i++; return i; };
 
   const FORM_KEEP = 60;
   const NEMESIS_MIN = 2;
   const NEMESIS_BONUS = 25;
   const NEMESIS_SEC = 10;
+  const PATIENCE = { run: 8, total: 16 };
+  const STAGE_SEC = 60;
   const dayNum = (ms) => Math.floor((ms === undefined ? Date.now() : ms) / 86400000);
 
   const today = () => new Date().toISOString().slice(0, 10);
@@ -160,7 +181,7 @@
     return {
       v: 2, lifeSec: 0, era: 0, deaths: {}, form: { normal: [], daily: [] }, seen: {},
       best: 0, coins: 0, games: 0, totalGems: 0,
-      skins: ['comet'], skin: 'comet',
+      skins: ['comet'], skin: 'comet', stages: {},
       ghostSkins: ['crimson'], ghostSkin: 'crimson',
       rifts: ['echo'], rift: 'echo', riftShape: 'ring', ship: 'orb',
       tracks: [], track: 'auto', music: true,
@@ -209,33 +230,34 @@
     return p[0] > 0 && p[0] < p[1] && p[1] < p[2] ? p : [];
   }
   const hasTrack = (d, t) => (t.price ? d.tracks.includes(t.id) : d.era >= t.era);
-  const hasShape = (d, s) => !s.log || d.log[s.log] === true;
+  const hasShape = (d, s) => (s.era ? d.era >= s.era : !s.log || d.log[s.log] === true);
+  const eraSkins = (d) => { for (const s of SKINS) if (s.era && d.era >= s.era && !d.skins.includes(s.id)) d.skins.push(s.id); };
   function sanitize(raw) {
     const d = defaults();
     if (!isObj(raw)) return d;
     for (const k of ['best', 'coins', 'games', 'totalGems']) d[k] = int(raw[k]);
     for (const k of ['muted', 'tutorialDone', 'stick']) d[k] = raw[k] === true;
     for (const k of ['raceFx', 'haptics', 'shake', 'music']) d[k] = raw[k] !== false;
-    d.skins = ids(raw.skins, SKINS, 'comet');
+    d.skins = ids(raw.skins, SKINS.filter((s) => !s.era), 'comet');
     d.ghostSkins = ids(raw.ghostSkins, GHOSTS, 'crimson');
-    d.skin = d.skins.includes(raw.skin) ? raw.skin : 'comet';
     d.ghostSkin = d.ghostSkins.includes(raw.ghostSkin) ? raw.ghostSkin : 'crimson';
     d.rifts = ids(raw.rifts, RIFTS, 'echo');
     d.rift = d.rifts.includes(raw.rift) ? raw.rift : 'echo';
     d.hall = cleanHall(raw.hall);
+    if (isObj(raw.stages)) for (const s of STAGES) { const m = int(raw.stages[s.id], 3); if (m) d.stages[s.id] = m; }
     if (isObj(raw.log)) for (const e of LOG) if (raw.log[e.id] === true) d.log[e.id] = true;
     d.name = NAME_RE.test(raw.name) ? raw.name : '';
     d.player = text(raw.player, 36);
     if (Array.isArray(raw.missions)) {
-      d.missions = raw.missions.filter((m) => isObj(m) && Number.isInteger(m.t) && MISSIONS[m.t]).slice(0, 3)
-        .map((m) => ({ t: m.t, target: int(m.target, 1e7) || 1, progress: int(m.progress, 1e7), reward: int(m.reward, 1e5) }));
+      d.missions = raw.missions.filter((m) => isObj(m) && m.done !== true && Number.isInteger(m.t) && MISSIONS[m.t]).slice(0, 3)
+        .map((m) => ({ t: m.t, target: int(m.target, 1e7) || 1, progress: int(m.progress, 1e7), reward: int(m.reward, 1e5), age: int(m.age, 100) }));
     }
     if (isObj(raw.missionLevel)) for (const k of Object.keys(raw.missionLevel)) if (MISSIONS[+k]) d.missionLevel[+k] = int(raw.missionLevel[k], 1e4);
     if (isObj(raw.daily)) d.daily = { day: text(raw.daily.day, 10), best: int(raw.daily.best), tries: int(raw.daily.tries), replay: text(raw.daily.replay, 60000), sent: text(raw.daily.sent, 40), medal: int(raw.daily.medal, 3), par: cleanPar(raw.daily.par) };
     if (isObj(raw.streak)) d.streak = { last: text(raw.streak.last, 10), count: int(raw.streak.count, 1e5) };
     d.deaths = cleanDeaths(raw.deaths);
     if (isObj(raw.form)) d.form = { normal: cleanForm(raw.form.normal), daily: cleanForm(raw.form.daily) };
-    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis', 'lb', 'stasis', 'haste', 'echo', 'shard', 'fork', 'gate', 'killcam', 'warp', 'spare', 'volt']) if (raw.seen[k] === true) d.seen[k] = true;
+    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis', 'lb', 'stasis', 'haste', 'echo', 'shard', 'fork', 'gate', 'killcam', 'warp', 'spare', 'volt', 'hunt', 'blackout', 'perks', 'journey']) if (raw.seen[k] === true) d.seen[k] = true;
     if (raw.v === 2) {
       d.lifeSec = int(raw.lifeSec, 1e9);
       d.era = Math.min(int(raw.era), ERAS.length - 1);
@@ -243,6 +265,8 @@
       d.lifeSec = Math.round(d.totalGems * 3 + d.games * 2);
     }
     d.era = Math.max(d.era, eraAt(d.lifeSec));
+    eraSkins(d);
+    d.skin = d.skins.includes(raw.skin) ? raw.skin : 'comet';
     d.tracks = TRACKS.filter((t) => t.price && Array.isArray(raw.tracks) && raw.tracks.includes(t.id)).map((t) => t.id);
     if (TRACKS.some((t) => t.id === raw.track && hasTrack(d, t))) d.track = raw.track;
     if (SHAPES.some((s) => s.id === raw.riftShape && hasShape(d, s))) d.riftShape = raw.riftShape;
@@ -300,13 +324,68 @@
       const t = pool[Math.floor(Math.random() * pool.length)];
       const lvl = d.missionLevel[t] || 0;
       const tpl = MISSIONS[t];
-      return { t, target: tpl.base + tpl.step * lvl, progress: 0, reward: 40 + lvl * 25 };
+      return { t, target: Math.min(tpl.max || Infinity, tpl.base + tpl.step * lvl), progress: 0, reward: 40 + lvl * 25, age: 0 };
     },
     fillMissions() {
       const d = this.data;
       d.missions = d.missions.filter((m) => MISSIONS[m.t]);
       while (d.missions.length < 3) d.missions.push(this.newMission());
     },
+    checkMissions(run) {
+      const d = this.data, out = [];
+      for (const m of d.missions) {
+        const tpl = MISSIONS[m.t], now = run[tpl.stat] || 0;
+        if (m.done || (tpl.kind === 'run' ? now : m.progress + now) < m.target) continue;
+        m.done = true; m.progress = m.target;
+        d.coins += m.reward;
+        d.missionLevel[m.t] = (d.missionLevel[m.t] || 0) + 1;
+        out.push({ text: tpl.text(m.target), reward: m.reward });
+      }
+      if (out.length) this.save();
+      return out;
+    },
+    ageMissions(run) {
+      const d = this.data, gone = [];
+      d.missions = d.missions.filter((m) => {
+        const tpl = MISSIONS[m.t], now = run[tpl.stat] || 0;
+        if (m.done) { gone.push(m.t); return false; }
+        const better = tpl.kind === 'run' && now > m.progress;
+        m.progress = tpl.kind === 'run' ? Math.max(m.progress, now) : m.progress + now;
+        m.age = better ? 0 : (m.age || 0) + 1;
+        if (m.age < PATIENCE[tpl.kind]) return true;
+        d.missionLevel[m.t] = Math.max(0, (d.missionLevel[m.t] || 0) - 2);
+        gone.push(m.t);
+        return false;
+      });
+      while (d.missions.length < 3) d.missions.push(this.newMission(gone));
+    },
+    closest() {
+      const d = this.data, era = this.eraProgress();
+      const list = d.missions.map((m) => ({ kind: 'mission', text: this.missionText(m), frac: m.progress / m.target, note: `${Math.min(m.progress, m.target).toLocaleString()} / ${m.target.toLocaleString()}`.replace(/\.\d+/g, ''), reward: m.reward }));
+      if (era.next) list.push({ kind: 'era', text: `${era.next.name}, with ${ERA_GIFT[d.era + 1]}`, frac: era.frac, note: `${Math.ceil(era.left / 60)}m to go` });
+      return list.sort((a, b) => b.frac - a.frac)[0];
+    },
+
+    stageMedal(id) { return this.data.stages[id] || 0; },
+    stageCount() { return STAGES.reduce((n, s) => n + this.stageMedal(s.id), 0); },
+    stageOpen(s) {
+      if (this.data.era < s.era) return false;
+      return !s.boss || STAGES.every((x) => x.era !== s.era || x.boss || this.stageMedal(x.id) > 0);
+    },
+    nextStage(after) {
+      const open = STAGES.filter((s) => this.stageOpen(s)), at = open.indexOf(after);
+      const fresh = (s) => !this.stageMedal(s.id);
+      return open.slice(at + 1).find(fresh) || open.find((s) => fresh(s) && s !== after) || (after ? open[at + 1] : null) || null;
+    },
+    winStage(id, medal) {
+      const d = this.data, had = this.stageMedal(id);
+      if (!STAGES.some((s) => s.id === id) || medal <= had) return 0;
+      d.stages[id] = Math.min(3, medal);
+      d.lifeSec = Math.min(1e9, d.lifeSec + STAGE_SEC * (d.stages[id] - had));
+      this.save();
+      return d.stages[id] - had;
+    },
+
     missionText(m) { return MISSIONS[m.t].text(m.target); },
 
     nemesis() {
@@ -332,7 +411,7 @@
 
     applyRun(run, isDaily, day, opts) {
       const d = this.data;
-      const haunt = !!(opts && opts.haunt);
+      const haunt = !!(opts && (opts.haunt || opts.stage));
       if (haunt) isDaily = false;
       if (isDaily && day && d.daily.day !== day) d.daily = freshDaily(day);
       d.games++; d.totalGems += run.gems;
@@ -368,13 +447,16 @@
       }
 
       const eraBefore = d.era;
+      run = Object.assign({ chapter: 1, shards: 0, skims: 0, wraps: 0, spares: 0, freezes: 0, rewinds: 0, caught: 0, perks: 0, games: 1 }, run);
       d.lifeSec = Math.min(1e9, d.lifeSec + Math.max(0, Math.min(Math.floor(run.time || 0), 1800)));
       d.era = Math.max(d.era, eraAt(d.lifeSec));
+      eraSkins(d);
 
       const coins = Math.floor(run.score / 8) + run.gems + nemesisBonus;
       d.coins += coins;
-      const logged = [], shapes = [], ships = [];
-      const runStats = Object.assign({ chapter: 1, shards: 0, skims: 0, wraps: 0, spares: 0 }, run, { medal });
+      const reached = (s) => s.era > eraBefore && s.era <= d.era;
+      const logged = [], shapes = SHAPES.filter(reached), ships = SHIPS.filter(reached), skins = SKINS.filter(reached);
+      const runStats = Object.assign({}, run, { medal });
       for (const e of LOG) {
         if (d.log[e.id] || !e.test(runStats, { nemesisBonus }, d)) continue;
         d.log[e.id] = true; d.coins += e.reward;
@@ -382,24 +464,11 @@
         shapes.push(...SHAPES.filter((s) => s.log === e.id));
         ships.push(...SHIPS.filter((s) => s.log === e.id));
       }
-      const completed = [], doneT = [];
-      const totals = { gems: run.gems, games: 1, rewinds: run.rewinds, freezes: run.freezes || 0 };
-      d.missions = d.missions.map((m) => {
-        const tpl = MISSIONS[m.t];
-        if (tpl.kind === 'run') m.progress = Math.max(m.progress, run[tpl.stat] || 0);
-        else m.progress += totals[tpl.stat] || 0;
-        if (m.progress >= m.target) {
-          completed.push({ text: MISSIONS[m.t].text(m.target), reward: m.reward });
-          doneT.push(m.t);
-          d.coins += m.reward;
-          d.missionLevel[m.t] = (d.missionLevel[m.t] || 0) + 1;
-          return null;
-        }
-        return m;
-      }).filter(Boolean);
-      while (d.missions.length < 3) d.missions.push(this.newMission(doneT));
+      this.checkMissions(run);
+      const completed = d.missions.filter((m) => m.done).map((m) => ({ text: this.missionText(m), reward: m.reward }));
+      this.ageMissions(run);
       this.save();
-      return { completed, coins, newBest, dailyBest, nemesisBonus, eraUp: d.era > eraBefore ? ERAS[d.era] : null, medal, medalUp, hallRank, logged, shapes, ships, songs: TRACKS.filter((t) => t.era > eraBefore && t.era <= d.era) };
+      return { completed, coins, newBest, dailyBest, nemesisBonus, eraUp: d.era > eraBefore ? ERAS[d.era] : null, medal, medalUp, hallRank, logged, shapes, ships, skins, songs: TRACKS.filter(reached) };
     },
   };
 
@@ -427,7 +496,7 @@
     return out;
   }
 
-  const api = { Save, KEY, NAME_RE, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, MISSIONS, ITEMS, ERAS, LOG, MEDALS, TWISTS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt, medalFor };
+  const api = { Save, KEY, NAME_RE, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, MISSIONS, ITEMS, PERK_INFO, ERAS, ERA_GIFT, LOG, MEDALS, TWISTS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt, medalFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

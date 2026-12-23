@@ -75,6 +75,14 @@ assets/fx/sigil.png
   Changes: Resized, black turned to transparency
   SHA-256: adac858ab64146cc7c8440414c48f1a936842f74e51c99c0966ee1899ca79397
 
+assets/fx/compass.png
+  Title:   magic_03, Particle Pack
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://kenney.nl/assets/particle-pack
+  Changes: Resized, black turned to transparency
+  SHA-256: fefdd077aa67d8889964b40a5d896c235396aab52845cb930a60250adc7d678b
+
 assets/ships/dart.png
   Title:   ship_F, Simple Space
   Author:  Kenney
@@ -98,6 +106,22 @@ assets/ships/manta.png
   Source:  https://opengameart.org/content/simple-space
   Changes: None
   SHA-256: 0da72b41f1e902f25af990dd7a7d8bd3c1c7f7817143182185e1bce82364a50e
+
+assets/ships/flint.png
+  Title:   ship_C, Simple Space
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/simple-space
+  Changes: None
+  SHA-256: e4bc4109948b85534541805a61c4698a659490c8292a1555a2124176c778ef40
+
+assets/ships/rocket.png
+  Title:   ship_L, Simple Space
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/simple-space
+  Changes: None
+  SHA-256: 297927fe049b242208cad8b4074c2de4f5b2146d4b2d2fac3fb68d7953c2cdf9
 
 assets/fonts/oxanium.woff2
   Title:   Oxanium

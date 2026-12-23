@@ -78,7 +78,7 @@ const out = { day };
 {
   const s = new Sim(119, 4), rec = new Replay.Recorder();
   while (s.time < 400) { if (!s.alive && !s.revive()) break; const t = s.botTurn(); rec.push(t); s.update(t); s.drainEvents(); }
-  out.spare = { code: enc({ seed: 119, score: s.score, name: 'Spare' }, rec), score: s.score, used: s.sparesUsed, wraps: s.wraps };
+  out.spare = { code: enc({ rules: 4, seed: 119, score: s.score, name: 'Spare' }, rec), score: s.score, used: s.sparesUsed, wraps: s.wraps };
 }
 for (let seed = 1; seed < 400 && !out.rich; seed++) {
   const r = botRun(seed, 0, 120);
