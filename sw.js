@@ -1,14 +1,24 @@
 const PREFIX = 'pastself-';
-const VERSION = PREFIX + 'v11';
+const VERSION = PREFIX + 'v12';
+const SONGS = 'pastselfsongs-';
+const MEDIA = SONGS + '1';
 const FILES = ['./', 'index.html', 'style.css', 'icon.svg', 'icon-512.png', 'manifest.webmanifest',
-  'src/config.js', 'src/sim.js', 'src/replay.js', 'src/storage.js', 'src/audio.js', 'src/leaderboard.js', 'src/render.js', 'src/main.js'];
+  'src/config.js', 'src/sim.js', 'src/replay.js', 'src/storage.js', 'src/audio.js', 'src/leaderboard.js', 'src/render.js', 'src/main.js',
+  'assets/fonts/oxanium.woff2', 'assets/fx/swirl.png', 'assets/fx/sigil.png', 'assets/ships/dart.png', 'assets/ships/needle.png', 'assets/ships/manta.png', 'assets/sfx/boom.mp3', 'assets/sfx/field.mp3'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()
-  .then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX) && k !== VERSION).map((k) => caches.delete(k))))
+  .then((ks) => Promise.all(ks.filter((k) => (k.startsWith(PREFIX) && k !== VERSION) || (k.startsWith(SONGS) && k !== MEDIA)).map((k) => caches.delete(k))))
   .then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.registration.scope)) return;
+  if (req.url.startsWith(self.registration.scope + 'assets/music/')) {
+    e.respondWith(caches.open(MEDIA).then((c) => c.match(req).then((hit) => hit || fetch(req).then((r) => {
+      if (r.status === 200) c.put(req, r.clone());
+      return r;
+    }))));
+    return;
+  }
   e.respondWith(fetch(req).then((r) => {
     if (r.ok && r.type === 'basic') { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
     return r;

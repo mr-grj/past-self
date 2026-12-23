@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const PS = window.PS;
-  const { Sim, C, RULES, rulesFor, twistFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, RIFTS, ITEMS, LOG, MEDALS, TWISTS, Sfx, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, chapterCol, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE } = PS;
+  const { Sim, C, RULES, rulesFor, twistFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, ITEMS, LOG, MEDALS, TWISTS, Sfx, Music, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, chapterCol, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE } = PS;
   const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
   const cfg = window.PS_CONFIG || {};
   const $ = (id) => document.getElementById(id);
@@ -41,7 +41,7 @@
     keys: { left: false, right: false }, pointers: new Map(), stick: null, setFrom: 'menu',
     run: null, rec: null, replayCode: '', contTimer: 0, overAt: 0,
     haunt: null, race: null, nem: null, killers: [], lastKill: null, kill: null, nemSpawn: -1, scoreLog: null, paceKey: null, eraFlash: false,
-    drawOpts: { ghost: GHOST, best: null, friend: null, rift: null, dark: false, kill: null },
+    drawOpts: { ghost: GHOST, best: null, friend: null, rift: null, shape: null, ship: null, dark: false, kill: null },
     watch: null, shopTab: 'trail', boardDay: 'today',
     ghostCol: GHOST, skin: SKINS[0],
     hud: {},
@@ -70,6 +70,7 @@
   function bareArena() { document.body.classList.toggle('bare', !!G.bare && attractState()); }
   function show(id) {
     if (id) $('hint').classList.add('hidden');
+    if (G.preview && id !== 'shop') syncMusic();
     SCREENS.forEach((s) => $(s).classList.toggle('hidden', s !== id));
     const inGame = !id || ['pause', 'continue', 'over', 'watchend'].includes(id);
     $('hud').classList.toggle('hidden', !(G.sim && inGame));
@@ -138,6 +139,13 @@
     const era = Save.era();
     Render.setEra(era);
     Sfx.setKey(era.key);
+    syncMusic();
+  }
+  function syncMusic(preview) {
+    const d = Save.data;
+    G.preview = preview || null;
+    Music.use(preview || Save.track(), !d.muted && (d.music || !!preview));
+    if (preview) Music.arm(true);
   }
   function updateDailyMeta() {
     const now = new Date();
@@ -189,6 +197,7 @@
     warmPar();
   }
 
+  function trackSwatch(color) { return `background:repeating-radial-gradient(circle,#0b0818 0 1px,transparent 1px 3px),radial-gradient(circle,#0b0818 0 12%,${color} 14% 40%,#1d1838 42%);box-shadow:0 0 12px ${color}66`; }
   function swatchStyle(s, ghost, rift) {
     if (rift) {
       const c = s.color === 'ghost' ? Save.ghost().color : s.color;
@@ -204,21 +213,95 @@
     return SKINS.map((s) => Object.assign({ tab: 'trail', owned: d.skins.includes(s.id) }, s))
       .concat(GHOSTS.map((s) => Object.assign({ tab: 'ghost', owned: d.ghostSkins.includes(s.id) }, s)))
       .concat(RIFTS.map((s) => Object.assign({ tab: 'rift', owned: d.rifts.includes(s.id) }, s)))
+      .concat(TRACKS.map((s) => Object.assign({ tab: 'sound', owned: Save.hasTrack(s) }, s)))
       .filter((s) => !s.owned && s.price > 0 && PS.inSeason(s, now))
       .sort((a, b) => a.price - b.price)[0] || null;
   }
   function openShop(tab) { G.shopTab = tab || G.shopTab; G.state = 'shop'; renderShop(); show('shop'); }
+  function pickShopTab(tab) {
+    G.shopTab = tab;
+    if (G.preview) syncMusic();
+    renderShop();
+    $('shop-grid').scrollTop = 0;
+  }
+  function shopHead(grid, text) {
+    const h = document.createElement('h3');
+    h.className = 'shop-head'; h.textContent = text;
+    grid.appendChild(h);
+  }
+  function formSwatch(form, color) {
+    const paint = color === 'rainbow' ? 'conic-gradient(#f55,#fd5,#5f8,#5cf,#a7f,#f55)' : color === 'candy' ? 'repeating-linear-gradient(#ff2b4a 0 4px,#fff 4px 8px)' : `linear-gradient(${color} 0 0)`;
+    return `<i class="sw figure figure-${form.id}" style="--paint:${paint};--halo:${color[0] === '#' ? color : '#ffffff'}66"></i>`;
+  }
+  function renderForms(grid, riftTab) {
+    const d = Save.data, key = riftTab ? 'riftShape' : 'ship', rift = Save.rift();
+    const look = riftTab ? rift : Save.skin(), color = riftTab && rift.color === 'ghost' ? Save.ghost().color : look.color;
+    shopHead(grid, riftTab ? 'SHAPE' : 'SHIP');
+    const picks = document.createElement('div');
+    picks.className = 'picks' + (riftTab ? '' : ' four');
+    for (const s of riftTab ? SHAPES : SHIPS) {
+      const has = Save.hasShape(s), eq = d[key] === s.id, feat = !has && LOG.find((e) => e.id === s.log);
+      const card = document.createElement('button');
+      card.className = 'skin shape' + (eq ? ' eq' : '') + (has ? '' : ' locked');
+      card.dataset.id = s.id;
+      card.innerHTML = `${s.file ? formSwatch(s, color) : `<i class="sw" style="${swatchStyle(look, false, riftTab)}"></i>`}<b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : 'LOGBOOK'}</small>`;
+      card.onclick = () => {
+        Sfx.click();
+        if (!has) { toast(`Logbook: <b>${feat.name}</b>. ${feat.text}`); return; }
+        d[key] = s.id; Save.save(); renderShop();
+      };
+      picks.appendChild(card);
+    }
+    grid.appendChild(picks);
+    shopHead(grid, 'COLOUR');
+  }
+  function buyTrack(t) {
+    const d = Save.data;
+    if (d.coins < t.price) { toast(`Need ${(t.price - d.coins).toLocaleString()} more ${COIN}`); return; }
+    d.coins -= t.price; d.tracks.push(t.id);
+    Sfx.coin(); toast(`Unlocked <b>${t.name}</b>!`);
+    equipTrack(t.id);
+  }
+  function equipTrack(id) {
+    const d = Save.data;
+    d.track = id; d.music = true;
+    Save.save(); syncMusic(); Music.arm(true); renderShop();
+  }
+  function renderTracks(grid) {
+    const d = Save.data, auto = Save.eraTrack();
+    const row = (id, sw, name, sub, state, label, on, act, buy) => {
+      const li = document.createElement('div');
+      li.className = 'track' + (on ? ' eq' : '');
+      li.dataset.id = id;
+      li.innerHTML = `<button class="track-main" aria-label="${label}"${on ? ' aria-current="true"' : ''}><i class="sw" style="${sw}"></i><span class="log-t"><b>${name}</b><small>${sub}</small></span><span class="track-st">${state}</span></button>` + (buy ? `<button class="chip track-buy${d.coins < buy.price ? ' poor' : ''}" aria-label="Buy ${name}">${COIN}${buy.price.toLocaleString()}</button>` : '');
+      li.firstChild.onclick = () => { Sfx.click(); act(); };
+      if (buy) li.lastChild.onclick = () => { Sfx.click(); buyTrack(buy); };
+      grid.appendChild(li);
+    };
+    row('auto', trackSwatch(auto.color), 'Match my era', `Now: ${auto.name}`, d.track === 'auto' ? 'ON' : 'USE', `Match my era, now ${auto.name}`, d.track === 'auto' && !G.preview, () => equipTrack('auto'));
+    for (const t of TRACKS) {
+      const has = Save.hasTrack(t), eq = d.track === t.id, hearing = G.preview === t;
+      const lock = !has && !t.price ? PS.ERAS[t.era].name : '';
+      const state = has ? (eq ? 'ON' : 'USE') : `<i aria-hidden="true">${hearing ? '■' : '▶'}</i>`;
+      row(t.id, trackSwatch(t.color), t.name, lock ? `Unlocks in the ${lock}${/Age$/.test(lock) ? '' : ' era'}` : `by ${t.by}`, state, `${has ? 'Use' : hearing ? 'Stop' : 'Listen to'} ${t.name} by ${t.by}`, hearing || (eq && !G.preview), () => {
+        if (has) { equipTrack(t.id); return; }
+        if (d.muted) { toast('Sound is off. Turn it on from the menu'); return; }
+        syncMusic(hearing ? null : t); renderShop();
+      }, !has && t.price ? t : null);
+    }
+  }
   function renderShop() {
     const d = Save.data, now = new Date();
-    const ghostTab = G.shopTab === 'ghost', riftTab = G.shopTab === 'rift';
+    const ghostTab = G.shopTab === 'ghost', riftTab = G.shopTab === 'rift', soundTab = G.shopTab === 'sound';
     const list = riftTab ? RIFTS : ghostTab ? GHOSTS : SKINS;
     const owned = riftTab ? d.rifts : ghostTab ? d.ghostSkins : d.skins;
     const current = riftTab ? d.rift : ghostTab ? d.ghostSkin : d.skin;
-    $('shop-note').classList.toggle('hidden', !riftTab);
+    $('shop-note').classList.toggle('hidden', !riftTab && !soundTab && !ghostTab);
+    $('shop-note').textContent = ghostTab ? 'Your past flies whatever you fly' : riftTab ? 'The rift is where your past selves step out' : d.muted ? 'Sound is off. Turn it on from the menu' : !d.music ? 'Music is off. Use a song to turn it on' : 'Songs open up as your multiplier climbs';
     $('shop-coins').textContent = d.coins.toLocaleString();
     document.querySelectorAll('#shop-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === G.shopTab));
 
-    const seasonal = list.filter((s) => s.months && PS.inSeason(s, now));
+    const seasonal = soundTab ? [] : list.filter((s) => s.months && PS.inSeason(s, now));
     const banner = $('shop-season');
     banner.classList.toggle('hidden', !seasonal.length);
     if (seasonal.length) {
@@ -226,15 +309,20 @@
       banner.textContent = `● Limited drop · ${days} day${days === 1 ? "" : "s"} left`;
     }
 
-    const grid = $('shop-grid'); grid.innerHTML = '';
+    const grid = $('shop-grid'), top = grid.scrollTop; grid.innerHTML = '';
+    grid.classList.toggle('songs', soundTab);
+    if (soundTab) { renderTracks(grid); grid.scrollTop = top; return; }
+    if (!ghostTab) renderForms(grid, riftTab);
+    const form = riftTab ? Save.riftShape() : Save.ship();
     for (const s of list) {
       const has = owned.includes(s.id), eq = current === s.id;
       if (s.months && !has && !PS.inSeason(s, now)) continue;
       const card = document.createElement('button');
       card.className = 'skin' + (eq ? ' eq' : '') + (!has && d.coins < s.price ? ' poor' : '');
-      const sw = swatchStyle(s, ghostTab, riftTab);
+      const paint = riftTab && s.color === 'ghost' ? Save.ghost().color : s.color;
+      const sw = form.file ? formSwatch(form, paint) : `<i class="sw" style="${swatchStyle(s, ghostTab, riftTab)}"></i>`;
       const ltd = s.months && !has ? '<span class="ltd">LIMITED</span>' : '';
-      card.innerHTML = `${ltd}<i class="sw" style="${sw}"></i><b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : COIN + s.price.toLocaleString()}</small>`;
+      card.innerHTML = `${ltd}${sw}<b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : COIN + s.price.toLocaleString()}</small>`;
       card.onclick = () => {
         Sfx.click();
         if (!has) {
@@ -246,6 +334,7 @@
       };
       grid.appendChild(card);
     }
+    grid.scrollTop = top;
   }
 
   const fmtDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -464,25 +553,28 @@
   }
 
   const SIDE_W = 300;
-  const STAR = Array.from({ length: 16 }, (_, i) => { const a = (i * Math.PI) / 8, r = i % 2 ? 3.4 : 7.4; return `${(8 + Math.cos(a) * r).toFixed(2)},${(8 + Math.sin(a) * r).toFixed(2)}`; }).join(' ');
+  const STAR = Array.from({ length: 16 }, (_, i) => { const a = (i * Math.PI) / 8, r = i % 2 ? 3.9 : 8.2; return `${(8 + Math.cos(a) * r).toFixed(2)},${(8 + Math.sin(a) * r).toFixed(2)}`; }).join(' ');
   function itemIcon(it, known) {
     const paint = known ? `fill="${it.color}"` : 'fill="none" stroke="currentColor" stroke-width="1.3"';
     const ring = known ? `fill="none" stroke="${it.color}" stroke-width="2" stroke-dasharray="3 2"` : 'fill="none" stroke="currentColor" stroke-width="1.3"';
-    const shape = it.kind === 'avoid' ? `<polygon points="${STAR}" ${paint}/>` : it.kind === 'gate' ? `<circle cx="8" cy="8" r="5.6" ${ring}/>`
+    const shape = it.kind === 'avoid' ? `<polygon points="${STAR}" fill="${known ? it.color : 'currentColor'}"/><circle cx="8" cy="8" r="2.5" fill="#12060d"/>` : it.kind === 'gate' ? `<circle cx="8" cy="8" r="5.6" ${ring}/>`
       : it.id === 'shard' ? `<path d="M8 4 10.4 8 8 12 5.6 8z" ${paint}/>` : it.id === 'fork' ? `<path d="M5 2.5 7.6 6.6 5 10.7 2.4 6.6zM11 5.3 13.6 9.4 11 13.5 8.4 9.4z" ${paint}/>` : `<path d="M8 1.6 12.6 8 8 14.4 3.4 8z" ${paint}/>`;
     return `<svg viewBox="0 0 16 16" aria-hidden="true">${shape}</svg>`;
   }
   const Guide = {
-    key: '', lists: [], bars: {},
+    key: '', lists: [], rows: [], bars: {},
     known(it) { return !it.fresh || !!Save.data.seen[it.id]; },
     render() {
-      const html = ITEMS.map((it) => {
+      const row = (it) => {
         const known = this.known(it);
         return `<li class="gi ${it.kind}${known ? '' : ' unknown'}" data-id="${it.id}" style="--c:${it.color}">${itemIcon(it, known)}` +
           `<span class="gi-t"><b>${known ? it.name : '???'}</b><small>${known ? it.text : `Can appear ${it.from}`}</small></span><i class="gi-bar"><i></i></i></li>`;
-      }).join('');
+      };
+      const pick = (avoid) => ITEMS.filter((it) => (it.kind === 'avoid') === avoid).map(row).join('');
+      const html = `${pick(false)}<li class="gi-avoid"><div class="gi-head"><b>AVOID</b><small>Skim past for points</small></div><ul>${pick(true)}</ul></li>`;
       this.lists = [$('guide-list'), $('pause-guide-list')];
       this.lists.forEach((ul) => { ul.innerHTML = html; });
+      this.rows = this.lists.flatMap((ul) => [...ul.querySelectorAll('.gi')]);
       this.bars = {};
       this.key = '';
     },
@@ -504,7 +596,7 @@
       const key = on.join() + '|' + Object.keys(act).filter((k) => act[k] > 0).join();
       if (key !== this.key) {
         this.key = key;
-        for (const ul of this.lists) for (const li of ul.children) {
+        for (const li of this.rows) {
           li.classList.toggle('on', on.includes(li.dataset.id));
           li.classList.toggle('act', act[li.dataset.id] > 0);
         }
@@ -773,6 +865,7 @@
       if (G.haunt) d.seen.haunt = true;
       Save.save();
     }
+    setTimeout(() => Music.arm(), 500);
   }
   function onDeath() {
     stickUp();
@@ -914,6 +1007,9 @@
     $('st-coins').textContent = '+' + G.earned.toLocaleString();
     renderUnlock(true);
     const notes = res.logged.map((e) => `✓ Logbook: ${e.name} <b>+${e.reward}</b>${COIN}`).concat(res.completed.map((m) => `✓ ${m.text} <b>+${m.reward}</b>${COIN}`));
+    for (const x of res.ships) notes.push(`New ship: <b>${x.name}</b>`);
+    for (const x of res.shapes) notes.push(`New rift shape: <b>${x.name}</b>`);
+    for (const x of res.songs) notes.push(`New song: <b>${x.name}</b>`);
     if (res.nemesisBonus) notes.unshift(`✓ Outlasted nemesis #${G.nem.n} <b>+${res.nemesisBonus}</b>${COIN}`);
     notes.forEach((html, i) => setTimeout(() => { toast(html, 3000); Sfx.coin(); }, 700 + i * 500));
     renderOverBoard();
@@ -946,9 +1042,9 @@
       return;
     }
     const ready = coins >= item.price;
-    $('ul-sw').style.cssText = swatchStyle(item, item.tab === 'ghost', item.tab === 'rift');
+    $('ul-sw').style.cssText = item.tab === 'sound' ? trackSwatch(item.color) : swatchStyle(item, item.tab === 'ghost', item.tab === 'rift');
     $('ul-name').textContent = item.name;
-    $('ul-kind').textContent = ready ? 'ready to unlock' : item.tab === 'ghost' ? 'next ghost colour' : item.tab === 'rift' ? 'next rift' : 'next skin';
+    $('ul-kind').textContent = ready ? 'ready to unlock' : item.tab === 'ghost' ? 'next ghost colour' : item.tab === 'rift' ? 'next rift' : item.tab === 'sound' ? 'next song' : 'next skin';
     $('ul-count').innerHTML = ready ? 'Unlock' : `${coins.toLocaleString()}<small> / ${item.price.toLocaleString()}</small>${COIN}`;
     const pct = (v) => Math.min(100, (Math.max(0, v) / item.price) * 100);
     const before = pct(coins - G.earned), after = pct(coins);
@@ -1282,7 +1378,7 @@
             Render.float(e.x, e.y + 30, `+${e.pts} · GHOSTS START HERE`, '#ffffff', 14, 1.3);
             Render.kick(8); Render.flashScreen(col, 0.18);
           }
-          if (sfx) { sfx.gate(); if (!watching) vibrate(20); }
+          if (sfx) { sfx.gate(); Music.lift(); if (!watching) vibrate(20); }
           break;
         }
         case 'gateGone':
@@ -1309,6 +1405,17 @@
     }
   }
 
+  const cue = { sim: null, phase: 0, stasis: 0, haste: 0 };
+  function endCues(sim) {
+    const phase = sim.phaseUntil - sim.step, stasis = sim.stasisUntil - sim.step, haste = sim.hasteUntil - sim.step;
+    if (cue.sim === sim) {
+      if (cue.phase > 60 && phase <= 60 && phase > 0) Sfx.phaseEnd();
+      if (cue.stasis > 60 && stasis <= 60 && stasis > 0) Sfx.stasisEnd();
+      if (cue.haste > 0 && cue.haste < 30 && haste <= 0) Sfx.hasteEnd();
+    }
+    cue.sim = sim; cue.phase = phase; cue.stasis = stasis; cue.haste = haste;
+  }
+
   function meet(sim) {
     if (!sim.alive) return;
     const seen = Save.data.seen, g = sim.gem && sim.gem.type, t = sim.trap && sim.trap.type;
@@ -1324,6 +1431,7 @@
   }
 
   const SETTINGS = [
+    { key: 'music', name: 'Music', sub: 'Opens up as your multiplier climbs' },
     { key: 'stick', name: 'Joystick', sub: 'Drag anywhere to steer, instead of holding a side' },
     { key: 'raceFx', name: 'Race your best', sub: 'Show today\'s best run as a ring in daily runs' },
     { key: 'haptics', name: 'Vibration', sub: 'Buzz on gems, near misses and crashes', when: () => canVibrate },
@@ -1358,6 +1466,7 @@
     Sfx.init(); Sfx.click();
     d[key] = !d[key]; Save.save();
     if (key === 'haptics') vibrate(15);
+    if (key === 'music') { syncMusic(); if (d.music) Music.arm(true); }
     if (key === 'raceFx' && G.setFrom === 'pause' && G.sim) {
       G.race = d.raceFx && G.daily ? raceTrack(G.sim.seed) : null;
       G.paceKey = null;
@@ -1474,7 +1583,7 @@
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('lostpointercapture', up);
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('blur', () => { releaseInput(); pause(); });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else Side.refresh(); });
+    document.addEventListener('visibilitychange', () => { Sfx.sleep(document.hidden); if (document.hidden) pause(); else Side.refresh(); });
     window.addEventListener('resize', () => Side.layout());
     window.addEventListener('hashchange', () => { const link = hashLink(); if (link) openLink(link); });
   }
@@ -1493,6 +1602,7 @@
       d.coins -= item.price;
       if (item.tab === 'ghost') { d.ghostSkins.push(item.id); d.ghostSkin = item.id; }
       else if (item.tab === 'rift') { d.rifts.push(item.id); d.rift = item.id; }
+      else if (item.tab === 'sound') { d.tracks.push(item.id); d.track = item.id; d.music = true; syncMusic(); Music.arm(true); }
       else { d.skins.push(item.id); d.skin = item.id; }
       Save.save(); Sfx.coin();
       toast(`<b>${item.name}</b> unlocked &amp; equipped`);
@@ -1501,12 +1611,12 @@
     });
     on('lb-status', () => openBoard('today'));
     on('btn-shop-back', goMenu);
-    document.querySelectorAll('#shop-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); G.shopTab = b.dataset.tab; renderShop(); }));
+    document.querySelectorAll('#shop-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); pickShopTab(b.dataset.tab); }));
     on('btn-board', () => openBoard('today'));
     on('btn-board-back', goMenu);
     on('btn-board-play', () => startRun(true));
     document.querySelectorAll('#board-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); openBoard(b.dataset.day); }));
-    on('btn-mute', () => { Save.data.muted = !Save.data.muted; Sfx.setMuted(Save.data.muted); Save.save(); renderMenu(); });
+    on('btn-mute', () => { Save.data.muted = !Save.data.muted; Sfx.setMuted(Save.data.muted); Save.save(); syncMusic(); renderMenu(); });
     on('btn-tip', () => { if (cfg.tipUrl) window.open(cfg.tipUrl, '_blank', 'noopener'); });
     on('btn-settings', openSettings);
     on('btn-privacy', () => { openSettings(); $('set-privacy').scrollIntoView({ block: 'nearest' }); });
@@ -1624,11 +1734,17 @@
     o.best = !attract && G.race && !G.watch ? G.race : null;
     o.friend = attract ? null : G.watch ? G.watch.haunt : G.haunt;
     o.rift = attract || G.watch ? null : Save.rift().color;
+    o.shape = attract || G.watch ? null : Save.riftShape();
+    o.ship = attract ? null : Save.ship();
     o.dark = !attract && !!G.sim && G.sim.twist === 'dark';
     o.kill = !attract && (st === 'dying' || st === 'continue' || st === 'watch') ? G.kill : null;
     if (o.friend && !o.friend.label) o.friend.label = (o.friend.name || 'FRIEND').toUpperCase();
     Render.draw(attract ? G.demo : G.sim, attract ? SKINS[0] : G.skin, o);
     if (G.sim && !attract) { updateHud(); if (st === 'play' || st === 'watch') meet(G.sim); }
+    if (st === 'play' || (st === 'watch' && G.sim.alive)) endCues(G.sim);
+    const m = attract ? null : G.sim, live = st === 'play' || st === 'ready' || st === 'dying' || st === 'watch';
+    if (m && live) Music.mood('play', m.mult, m.frozen, m.hasted || m.voltOn, o.dark, st === 'dying' || (st === 'watch' && !m.alive));
+    else Music.mood(st === 'pause' || st === 'continue' ? 'hush' : 'menu', 1, false, false, false, false);
     if (Side.railed) Guide.tick(attract ? G.demo : G.sim);
     if (Side.live) Side.render(false);
     requestAnimationFrame(frame);
@@ -1693,6 +1809,7 @@
     const streak = Save.claimStreak();
     if (streak && Save.data.streak.count > 1) setTimeout(() => toast(`Day ${Save.data.streak.count} streak! <b>+${streak}</b>${COIN}`, 3200), 600);
     requestAnimationFrame(frame);
+    if (document.fonts) document.fonts.load('800 16px Oxanium').then(() => { Render.labels.clear(); fit(true); }, () => {});
     setTimeout(warmRace, 1200);
     setTimeout(warmPar, 700);
     setTimeout(() => resendDaily().then(() => Side.refresh()), 1500);

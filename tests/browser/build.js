@@ -273,10 +273,17 @@ test('PWA: service worker caches its own files, works offline, updates without t
   check(keys.includes('other-app-v1'), 'unrelated cache kept: ' + keys);
   check(!keys.includes('pastself-v8'), 'stale own cache removed: ' + keys);
   check(keys.filter((k) => /^pastself-[0-9a-f]{10}$/.test(k)).length === 1, 'one versioned cache: ' + keys);
+  const song = (id) => until(p, (x) => PS.Music.peek().id === x, id, 15000);
+  await p.evaluate(() => { PS.Sfx.init(); PS.Music.arm(true); });
+  await song('orbital');
+  await until(p, () => caches.open('pastselfsongs-1').then((c) => c.keys()).then((k) => k.length === 1), null, 5000);
   if (BROWSER !== 'firefox') {
     await p.context().setOffline(true);
     await p.reload();
     await vis(p, '#hint');
+    check(await p.evaluate(() => document.fonts.load('800 16px Oxanium').then((f) => f.length === 1)), 'font works offline');
+    await p.evaluate(() => { PS.Sfx.init(); PS.Music.arm(true); });
+    await song('orbital');
     await p.goto(url('?seed=5'));
     await vis(p, '#hint');
     await p.context().setOffline(false);
@@ -287,6 +294,7 @@ test('PWA: service worker caches its own files, works offline, updates without t
     await p.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()));
     await until(p, () => caches.keys().then((k) => k.includes('pastself-feedbeef00') && k.filter((x) => x.startsWith('pastself-')).length === 1), null, 10000);
     check((await p.evaluate(() => caches.keys())).includes('other-app-v1'), 'unrelated cache still kept after update');
+    check((await p.evaluate(() => caches.keys())).includes('pastselfsongs-1'), 'songs survive a release');
   } finally { fs.writeFileSync(path.join(WORK, 'sw.js'), sw); }
   p.errors = p.errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|NetworkError|network connection/i.test(e));
   return p;

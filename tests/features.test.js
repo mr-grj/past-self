@@ -1,4 +1,6 @@
 const assert = require('assert');
+const path = require('path');
+const fs = require('fs');
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 
@@ -331,6 +333,34 @@ const pause = () => Promise.resolve();
     const chapT = St.MISSIONS.findIndex((m) => m.stat === 'chapter'), shardT = St.MISSIONS.findIndex((m) => m.stat === 'shards');
     assert(chapT > 10 && shardT > 10, 'new missions appended');
     console.log('hall, logbook, medals and rifts ok');
+
+    fresh();
+    assert(Save.data.music === true && Save.data.track === 'auto' && Save.data.riftShape === 'ring', 'music on, matching the era, plain ring');
+    assert.strictEqual(St.sanitize({ v: 2, coins: 5 }).music, true, 'older saves start with music on');
+    assert.strictEqual(St.sanitize({ v: 2, music: false }).music, false, 'music off is kept');
+    assert.strictEqual(Save.track().id, 'orbital', 'first era plays the first song');
+    const odd = St.sanitize({ v: 2, tracks: ['prowler', 'portal', 'nope', 7, 'prowler', '__proto__'], track: 'portal', riftShape: 'sigil', era: 0 });
+    assert.deepStrictEqual([odd.tracks, odd.track, odd.riftShape], [['prowler'], 'auto', 'ring'], 'a tampered save cannot use locked songs or shapes');
+    const good = St.sanitize({ v: 2, tracks: ['spacelife'], track: 'spacelife', log: { gate: true }, riftShape: 'swirl' });
+    assert.deepStrictEqual([good.track, good.riftShape], ['spacelife', 'swirl'], 'earned songs and shapes are kept');
+    for (const bad of [{ tracks: 'x' }, { tracks: {} }, { track: {} }, { track: null, riftShape: [] }]) assert.strictEqual(St.sanitize(Object.assign({ v: 2 }, bad)).track, 'auto');
+    assert.strictEqual(St.sanitize({ v: 2, ship: 'dart' }).ship, 'orb', 'a tampered save cannot fly a locked ship');
+    assert.strictEqual(St.sanitize({ v: 2, ship: 'dart', log: { x10: true } }).ship, 'dart', 'feats earned before ships existed count');
+    for (const bad of [7, {}, null, '__proto__']) assert.strictEqual(St.sanitize({ v: 2, ship: bad }).ship, 'orb');
+    r = Save.applyRun(run({ bestChain: 9, skims: 5, time: 121, replay: 'SH' }), false, '');
+    assert.deepStrictEqual(r.ships.map((x) => x.id), ['dart', 'manta', 'needle'], 'feats unlock ships');
+    assert(Save.applyRun(run({ bestChain: 9, skims: 5, time: 121, replay: 'SH2' }), false, '').ships.length === 0, 'ships are announced once');
+    fresh();
+    r = Save.applyRun(run({ chapter: 5, replay: 'S' }), false, '');
+    assert.deepStrictEqual(r.shapes.map((x) => x.id), ['swirl', 'sigil'], 'chapters unlock rift shapes');
+    assert.strictEqual(Save.applyRun(run({ chapter: 5, replay: 'S2' }), false, '').shapes.length, 0, 'announced once');
+    Save.data.lifeSec = 890; Save.data.era = 1;
+    r = Save.applyRun(run({ time: 30, replay: 'S3' }), false, '');
+    assert.deepStrictEqual(r.songs.map((x) => x.id), ['synthwave'], 'Bronze Age brings a new song');
+    assert.strictEqual(Save.track().id, 'synthwave', 'and auto switches to it');
+    assert(St.TRACKS.every((t) => t.price > 0 !== t.era >= 0 && fs.existsSync(path.join(__dirname, '..', t.file))), 'every song is either earned or bought, and exists');
+    assert(St.SHAPES.concat(St.SHIPS).every((x) => !x.log || (St.LOG.some((e) => e.id === x.log) && fs.existsSync(path.join(__dirname, '..', x.file)))), 'every shape has a feat and a sprite');
+    console.log('songs, ships and rift shapes ok');
   }
 
   console.log('FEATURE TESTS PASSED');

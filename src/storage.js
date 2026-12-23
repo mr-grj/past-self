@@ -56,6 +56,27 @@
     { id: 'prism',  name: 'Prism',  color: 'rainbow', price: 3500 },
   ];
 
+  const SHAPES = [
+    { id: 'ring',  name: 'Ring' },
+    { id: 'swirl', name: 'Swirl', log: 'gate',     file: 'assets/fx/swirl.png' },
+    { id: 'sigil', name: 'Sigil', log: 'chapter5', file: 'assets/fx/sigil.png' },
+  ];
+
+  const SHIPS = [
+    { id: 'orb',    name: 'Orb' },
+    { id: 'dart',   name: 'Dart',   log: 'x10',     file: 'assets/ships/dart.png' },
+    { id: 'needle', name: 'Needle', log: 'skims',   file: 'assets/ships/needle.png' },
+    { id: 'manta',  name: 'Manta',  log: 'minutes', file: 'assets/ships/manta.png' },
+  ];
+
+  const TRACKS = [
+    { id: 'orbital',   name: 'Orbital Graveyard',  by: 'vitalezzz',   color: '#7a8cff', key: 0,  len: 1881614 / 44100, file: 'assets/music/orbital.mp3',   era: 0 },
+    { id: 'synthwave', name: 'Synth Wave',         by: 'Pro Sensory', color: '#ff7ad9', key: 0,  len: 2645760 / 44100, file: 'assets/music/synthwave.mp3', era: 2 },
+    { id: 'portal',    name: 'Through the Portal', by: 'section31',   color: '#5cf2ff', key: 0,  len: 48,              file: 'assets/music/portal.mp3',    era: 4 },
+    { id: 'spacelife', name: 'Spacelife #14',      by: 'yd',          color: '#5cffb0', key: 0,  len: 2419200 / 44100, file: 'assets/music/spacelife.mp3', price: 600 },
+    { id: 'prowler',   name: 'Night Prowler',      by: 'section31',   color: '#ff9a3c', key: -5, len: 2309179 / 44100, file: 'assets/music/prowler.mp3',   price: 1500 },
+  ];
+
   const LOG = [
     { id: 'gate',     name: 'Gatecrasher',   text: 'Fly through a time gate',       reward: 50,  test: (r) => r.chapter >= 2 },
     { id: 'chapter5', name: 'Page turner',   text: 'Reach chapter 5',               reward: 200, test: (r) => r.chapter >= 5 },
@@ -141,7 +162,8 @@
       best: 0, coins: 0, games: 0, totalGems: 0,
       skins: ['comet'], skin: 'comet',
       ghostSkins: ['crimson'], ghostSkin: 'crimson',
-      rifts: ['echo'], rift: 'echo',
+      rifts: ['echo'], rift: 'echo', riftShape: 'ring', ship: 'orb',
+      tracks: [], track: 'auto', music: true,
       hall: [], log: {},
       muted: false, tutorialDone: false,
       stick: false, raceFx: true, haptics: true, shake: true,
@@ -186,12 +208,14 @@
     const p = v.map((x) => int(x, 1e7));
     return p[0] > 0 && p[0] < p[1] && p[1] < p[2] ? p : [];
   }
+  const hasTrack = (d, t) => (t.price ? d.tracks.includes(t.id) : d.era >= t.era);
+  const hasShape = (d, s) => !s.log || d.log[s.log] === true;
   function sanitize(raw) {
     const d = defaults();
     if (!isObj(raw)) return d;
     for (const k of ['best', 'coins', 'games', 'totalGems']) d[k] = int(raw[k]);
     for (const k of ['muted', 'tutorialDone', 'stick']) d[k] = raw[k] === true;
-    for (const k of ['raceFx', 'haptics', 'shake']) d[k] = raw[k] !== false;
+    for (const k of ['raceFx', 'haptics', 'shake', 'music']) d[k] = raw[k] !== false;
     d.skins = ids(raw.skins, SKINS, 'comet');
     d.ghostSkins = ids(raw.ghostSkins, GHOSTS, 'crimson');
     d.skin = d.skins.includes(raw.skin) ? raw.skin : 'comet';
@@ -219,6 +243,10 @@
       d.lifeSec = Math.round(d.totalGems * 3 + d.games * 2);
     }
     d.era = Math.max(d.era, eraAt(d.lifeSec));
+    d.tracks = TRACKS.filter((t) => t.price && Array.isArray(raw.tracks) && raw.tracks.includes(t.id)).map((t) => t.id);
+    if (TRACKS.some((t) => t.id === raw.track && hasTrack(d, t))) d.track = raw.track;
+    if (SHAPES.some((s) => s.id === raw.riftShape && hasShape(d, s))) d.riftShape = raw.riftShape;
+    if (SHIPS.some((s) => s.id === raw.ship && hasShape(d, s))) d.ship = raw.ship;
     return d;
   }
 
@@ -246,6 +274,12 @@
     skin() { return SKINS.find((s) => s.id === this.data.skin) || SKINS[0]; },
     ghost() { return GHOSTS.find((s) => s.id === this.data.ghostSkin) || GHOSTS[0]; },
     rift() { return RIFTS.find((s) => s.id === this.data.rift) || RIFTS[0]; },
+    riftShape() { return SHAPES.find((s) => s.id === this.data.riftShape) || SHAPES[0]; },
+    ship() { return SHIPS.find((s) => s.id === this.data.ship) || SHIPS[0]; },
+    hasShape(s) { return hasShape(this.data, s); },
+    hasTrack(t) { return hasTrack(this.data, t); },
+    eraTrack() { return TRACKS.filter((t) => !t.price && t.era <= this.data.era).pop(); },
+    track() { return TRACKS.find((t) => t.id === this.data.track) || this.eraTrack(); },
 
     claimStreak() {
       const d = this.data, t = today();
@@ -339,12 +373,14 @@
 
       const coins = Math.floor(run.score / 8) + run.gems + nemesisBonus;
       d.coins += coins;
-      const logged = [];
+      const logged = [], shapes = [], ships = [];
       const runStats = Object.assign({ chapter: 1, shards: 0, skims: 0, wraps: 0, spares: 0 }, run, { medal });
       for (const e of LOG) {
         if (d.log[e.id] || !e.test(runStats, { nemesisBonus }, d)) continue;
         d.log[e.id] = true; d.coins += e.reward;
         logged.push({ name: e.name, text: e.text, reward: e.reward });
+        shapes.push(...SHAPES.filter((s) => s.log === e.id));
+        ships.push(...SHIPS.filter((s) => s.log === e.id));
       }
       const completed = [], doneT = [];
       const totals = { gems: run.gems, games: 1, rewinds: run.rewinds, freezes: run.freezes || 0 };
@@ -363,7 +399,7 @@
       }).filter(Boolean);
       while (d.missions.length < 3) d.missions.push(this.newMission(doneT));
       this.save();
-      return { completed, coins, newBest, dailyBest, nemesisBonus, eraUp: d.era > eraBefore ? ERAS[d.era] : null, medal, medalUp, hallRank, logged };
+      return { completed, coins, newBest, dailyBest, nemesisBonus, eraUp: d.era > eraBefore ? ERAS[d.era] : null, medal, medalUp, hallRank, logged, shapes, ships, songs: TRACKS.filter((t) => t.era > eraBefore && t.era <= d.era) };
     },
   };
 
@@ -391,7 +427,7 @@
     return out;
   }
 
-  const api = { Save, KEY, NAME_RE, SKINS, GHOSTS, RIFTS, MISSIONS, ITEMS, ERAS, LOG, MEDALS, TWISTS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt, medalFor };
+  const api = { Save, KEY, NAME_RE, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, MISSIONS, ITEMS, ERAS, LOG, MEDALS, TWISTS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt, medalFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

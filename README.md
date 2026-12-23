@@ -23,11 +23,14 @@ and it fills up anyway.
 - **Race your best:** on the daily, today's best run flies alongside you as a harmless outline, with a live ahead or behind count.
 - **Your nemesis:** the game remembers which Past You keeps getting you. Outlast it for bonus coins.
 - **Your form:** a sparkline of your last 20 runs on the game-over screen, with an honest one-line trend.
-- **Eras:** every second you survive moves you from Fossil to Time Lord, reskinning the arena and shifting the music.
+- **Eras:** every second you survive moves you from Fossil to Time Lord, reskinning the arena and bringing new songs.
 - **Haunt a friend:** open a shared run and play inside it. Their whole path becomes a ghost you have to outlive.
   Haunt runs share as one link with both runs inside (`…/#h=<theirs>.<yours>`) and never touch the leaderboard.
 - **Replays:** watch any run back or share it as a link (`…/#w=<replay>`).
-- **Skins:** trail and ghost colours, plus limited seasonal drops.
+- **Music that listens to you:** it opens up as your multiplier climbs, sinks during stasis, and plays backwards while the kill-cam shows what got you.
+- **Customise:** ships, trail and ghost colours, rift colours and shapes, songs, plus limited seasonal drops.
+
+Songs, the font and a few effects come from generous people: see [CREDITS.txt](CREDITS.txt).
 
 ## Fair by design
 

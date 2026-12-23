@@ -1,0 +1,108 @@
+PAST SELF: THIRD-PARTY ASSETS
+
+Everything else in the game, including the other sounds, is original.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+
+assets/music/orbital.mp3
+  Title:   Orbital Graveyard
+  Author:  vitalezzz
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/orbital-graveyard
+  Changes: 42.7s loop cut from the original, level adjusted
+  SHA-256: c33ebe1bfc81d510b9e2b5d8aeabd167e8982960eb345e18c383fdf12a6ad108
+
+assets/music/synthwave.mp3
+  Title:   Synth Wave
+  Author:  Pro Sensory
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/synth-wave
+  Changes: 60s loop cut from the original, level adjusted
+  SHA-256: 798be6117f84a1a300450f1b168e0f0715c372d30e1953cb457723a8fe1fb4a3
+
+assets/music/portal.mp3
+  Title:   Through the Portal
+  Author:  section31
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/through-the-portal
+  Changes: 48s loop cut from the original, level adjusted
+  SHA-256: 6e6d1dbcf0741dbb5bd54826b8d1cff630250fac8b7b5666f0f253d8ac5bf5c4
+
+assets/music/spacelife.mp3
+  Title:   Spacelife #14
+  Author:  yd
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/spacelife-14
+  Changes: 54.9s loop cut from the original, level adjusted
+  SHA-256: 47e313dc3b04a8e14f171cde8c7a7cb5e91d78775f898c355f09e7aa7b23be22
+
+assets/music/prowler.mp3
+  Title:   Night Prowler
+  Author:  section31
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/night-prowler
+  Changes: 52.4s loop cut from the original, level adjusted
+  SHA-256: 5c1a0c45b65e6e7a304cc9aea8542f9a9046621d556c55d86e3a739d79d72d24
+
+assets/sfx/boom.mp3
+  Title:   lowFrequency_explosion_000, Sci-Fi Sounds
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://kenney.nl/assets/sci-fi-sounds
+  Changes: Shortened, mono
+  SHA-256: ffa5829383479edd406e5a80a9fd9eb316df8ba51672c9ab52789488c0daa2c9
+
+assets/sfx/field.mp3
+  Title:   forceField_000, Sci-Fi Sounds
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://kenney.nl/assets/sci-fi-sounds
+  Changes: Faded out, mono
+  SHA-256: d987d2b17610373ec07db33021dbbbf55524a2acbdbca3e0ea27a619669930f4
+
+assets/fx/swirl.png
+  Title:   twirl_02, Particle Pack
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://kenney.nl/assets/particle-pack
+  Changes: Resized, black turned to transparency
+  SHA-256: ab938fbd431e404133493913f9bed9e46166e7a4a3376f1bb36817c304c97a57
+
+assets/fx/sigil.png
+  Title:   magic_02, Particle Pack
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://kenney.nl/assets/particle-pack
+  Changes: Resized, black turned to transparency
+  SHA-256: adac858ab64146cc7c8440414c48f1a936842f74e51c99c0966ee1899ca79397
+
+assets/ships/dart.png
+  Title:   ship_F, Simple Space
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/simple-space
+  Changes: None
+  SHA-256: 896bf53fdde208358fbc5699b7147a7a950f697d79c37c8bf3f64a7022789327
+
+assets/ships/needle.png
+  Title:   ship_K, Simple Space
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/simple-space
+  Changes: None
+  SHA-256: 8f113d565e755f14a85250bf1fcd424f251c24883c7134b1b07d90aada0c72bb
+
+assets/ships/manta.png
+  Title:   ship_H, Simple Space
+  Author:  Kenney
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/simple-space
+  Changes: None
+  SHA-256: 0da72b41f1e902f25af990dd7a7d8bd3c1c7f7817143182185e1bce82364a50e
+
+assets/fonts/oxanium.woff2
+  Title:   Oxanium
+  Author:  The Oxanium Project Authors
+  Licence: SIL Open Font License 1.1 (assets/fonts/OFL.txt)
+  Source:  https://github.com/sevmeyer/oxanium
+  Changes: Latin subset from Fontsource, unmodified
+  SHA-256: 3aa555c528430aab19bb2693dc206bab557767d3082dba66400784c9cc90cfbb

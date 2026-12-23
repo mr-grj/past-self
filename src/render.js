@@ -6,6 +6,8 @@
   const GEM_COL = colours('grab');
   const TRAP_COL = colours('avoid');
   const ICE = GEM_COL.stasis, RUSH = TRAP_COL.haste, WARP = GEM_COL.warp, VOLT = TRAP_COL.volt;
+  const FONT = "Oxanium, 'SF Pro Rounded', system-ui, -apple-system, sans-serif";
+  const DANGER = '#ff3b30';
   const JUMP = 200;
   const jumped = (hx, hy, a, b) => Math.abs(hx[a] - hx[b]) > JUMP || Math.abs(hy[a] - hy[b]) > JUMP;
   function trace(ctx, hx, hy, from, to, stride) {
@@ -27,7 +29,7 @@
   const R = {
     canvas: null, ctx: null, dpr: 1, w: 0, h: 0,
     scale: 1, ox: 0, oy: 0,
-    particles: [], floaters: [], rings: [],
+    particles: [], floaters: [], rings: [], images: {}, tints: new Map(),
     shake: 0, flash: 0, flashCol: '#fff', bg: null, glow: {},
     t: 0, eraBg: ERA_BG, eraId: 'fossil', labels: new Map(), callout: null,
 
@@ -117,7 +119,7 @@
       const hit = this.labels.get(key);
       if (hit) return hit;
       const k = 3, c = document.createElement('canvas'), g = c.getContext('2d');
-      const font = `${weight} ${size}px system-ui, -apple-system, sans-serif`;
+      const font = `${weight} ${size}px ${FONT}`;
       g.font = font;
       const w = Math.ceil(g.measureText(text).width) + 8, h = size + 8;
       c.width = w * k; c.height = h * k;
@@ -175,6 +177,45 @@
       return skin.color;
     },
     skinSolid(skin) { return skin.color === 'rainbow' ? '#ffffff' : skin.color === 'candy' ? '#ff2b4a' : skin.color; },
+    sprite(form, color, wash) {
+      if (!form || !form.file) return null;
+      const key = form.id + color, hit = this.tints.get(key);
+      if (hit) return hit;
+      const img = this.images[form.id] || (this.images[form.id] = Object.assign(new Image(), { src: form.file }));
+      if (!img.complete || !img.naturalWidth) return null;
+      const s = img.naturalWidth, c = document.createElement('canvas'), g = c.getContext('2d');
+      c.width = c.height = s;
+      if (color === 'rainbow' && g.createConicGradient) {
+        const grad = g.createConicGradient(0, s / 2, s / 2);
+        for (let i = 0; i <= 6; i++) grad.addColorStop(i / 6, `hsl(${i * 60},100%,65%)`);
+        g.fillStyle = grad;
+      } else g.fillStyle = color === 'rainbow' ? '#ffffff' : color === 'candy' ? '#ff2b4a' : color;
+      g.fillRect(0, 0, s, s);
+      if (color === 'candy') {
+        g.fillStyle = '#ffffff';
+        for (let i = 0; i < 4; i++) g.fillRect(0, s * (0.14 + i * 0.22), s, s * 0.11);
+      }
+      if (wash) {
+        g.fillStyle = `rgba(255,255,255,${wash})`; g.fillRect(0, 0, s, s);
+        g.globalCompositeOperation = 'multiply'; g.drawImage(img, 0, 0);
+      }
+      g.globalCompositeOperation = 'destination-in'; g.drawImage(img, 0, 0);
+      if (this.tints.size > 24) this.tints.clear();
+      this.tints.set(key, c);
+      return c;
+    },
+    stamp(c, x, y, angle, r) {
+      const ctx = this.ctx;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(angle + Math.PI / 2);
+      ctx.drawImage(c, -r, -r, r * 2, r * 2);
+      ctx.restore();
+    },
+    heading(hx, hy, k, last) {
+      let a = k - 1, b = k;
+      if (a < 0 || jumped(hx, hy, a, b)) { a = k; b = Math.min(k + 1, last); }
+      const dx = hx[b] - hx[a], dy = hy[b] - hy[a];
+      return dx || dy ? Math.atan2(dy, dx) : -Math.PI / 2;
+    },
     riftColor(rift) { return !rift || rift === 'ghost' ? this.ghostCol : rift === 'rainbow' ? `hsl(${(this.t * 90) % 360},100%,65%)` : rift; },
 
     draw(sim, skin, opts) {
@@ -214,8 +255,16 @@
       ctx.translate(sim.ox, sim.oy); ctx.rotate(t * 0.8);
       ctx.strokeStyle = hexA(riftCol, 0.35 + pulse * 0.6); ctx.lineWidth = 2 + pulse * 3;
       ctx.setLineDash([6, 8]);
-      ctx.beginPath(); ctx.arc(0, 0, 22 + pulse * 10, 0, Math.PI * 2); ctx.stroke();
+      const shape = this.sprite(opts.shape, opts.rift === 'rainbow' ? 'rainbow' : riftCol, 0);
+      if (!shape) { ctx.beginPath(); ctx.arc(0, 0, 22 + pulse * 10, 0, Math.PI * 2); ctx.stroke(); }
       ctx.setLineDash([]);
+      if (shape) {
+        const r = 56 + pulse * 16;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.6 + pulse * 0.4;
+        ctx.rotate(t * 0.5);
+        ctx.drawImage(shape, -r, -r, r * 2, r * 2);
+      }
       ctx.restore();
 
       ctx.lineWidth = 2; ctx.lineCap = 'round';
@@ -237,6 +286,7 @@
       }
       ctx.setLineDash([]);
 
+      const pastShip = this.sprite(opts.ship, gcol, 0.62);
       ctx.globalCompositeOperation = 'lighter';
       for (const g of sim.ghosts) {
         const k = sim.gIdx(g);
@@ -249,11 +299,21 @@
         ctx.beginPath(); trace(ctx, hx, hy, start, k, 2);
         ctx.stroke();
         this.drawGlow(glowCol, hx[k], hy[k], 26 * alpha + 4);
-        ctx.fillStyle = hexA('#ffffff', 0.85 * alpha);
-        ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR, 0, Math.PI * 2); ctx.fill();
+        if (!pastShip) {
+          ctx.fillStyle = hexA('#ffffff', 0.85 * alpha);
+          ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR, 0, Math.PI * 2); ctx.fill();
+        }
         if (g.near) { ctx.strokeStyle = hexA('#ffffff', 0.5); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(hx[k], hy[k], C.GR + 6, 0, Math.PI * 2); ctx.stroke(); }
       }
       ctx.globalCompositeOperation = 'source-over';
+      if (pastShip) {
+        for (const g of sim.ghosts) {
+          const k = sim.gIdx(g), age = sim.gAge(g);
+          ctx.globalAlpha = age >= C.GRACE ? 1 : 0.45 + 0.25 * Math.sin(age * 0.4);
+          this.stamp(pastShip, hx[k], hy[k], this.heading(hx, hy, k, sim.step), 18);
+        }
+        ctx.globalAlpha = 1;
+      }
       if (ice && sim.ghosts.length) {
         const r = C.GR + 6, sx = r * 0.5, sy = r * 0.866;
         ctx.strokeStyle = hexA(ICE, 0.8); ctx.lineWidth = 1.5;
@@ -309,9 +369,14 @@
           const glowCol = this.skinSolid(skin);
           this.drawGlow(glowCol, sim.x, sim.y, 34);
           ctx.globalCompositeOperation = 'source-over';
-          ctx.fillStyle = phasing ? (Math.floor(t * 16) % 2 ? '#ffffff' : col) : '#ffffff';
-          ctx.beginPath(); ctx.arc(sim.x, sim.y, C.PR, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
+          const blink = phasing && Math.floor(t * 16) % 2;
+          const ship = this.sprite(opts.ship, blink ? '#ffffff' : skin.color, 0.3);
+          if (ship) this.stamp(ship, sim.x, sim.y, sim.angle, 25);
+          else {
+            ctx.fillStyle = phasing && !blink ? col : '#ffffff';
+            ctx.beginPath(); ctx.arc(sim.x, sim.y, C.PR, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
+          }
           if (phasing) { ctx.strokeStyle = hexA('#5cffb0', 0.6); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sim.x, sim.y, C.PR + 8 + Math.sin(t * 12) * 2, 0, Math.PI * 2); ctx.stroke(); }
           if (sim.warping) this.drawPortal(sim);
           this.drawTimers(sim, phasing);
@@ -611,17 +676,17 @@
       const grow = 0.4 + 0.6 * easeOut(Math.min(1, age / 0.3));
       ctx.globalAlpha = left < 1.2 ? 0.35 + 0.65 * Math.abs(Math.cos(t * 9)) : 1;
       ctx.save(); ctx.translate(tp.x, tp.y);
+      const beat = 0.5 + 0.5 * Math.sin(t * 7);
       ctx.rotate(t * 0.6);
-      ctx.strokeStyle = hexA(col, tp.near ? 0.55 : 0.16); ctx.lineWidth = 1.5;
-      ctx.setLineDash([2, 7]);
-      ctx.beginPath(); ctx.arc(0, 0, C.SKIM_D, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = hexA(DANGER, tp.near ? 0.26 : 0.1 + beat * 0.08);
+      ctx.beginPath(); ctx.arc(0, 0, C.SKIM_D * grow, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = hexA(DANGER, tp.near ? 1 : 0.5 + beat * 0.25); ctx.lineWidth = tp.near ? 2.5 : 2;
+      ctx.setLineDash([9, 5.92]);
+      ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
-      ctx.globalCompositeOperation = 'lighter';
-      this.drawGlow(col, tp.x, tp.y, 36 * grow);
-      ctx.globalCompositeOperation = 'source-over';
       ctx.save(); ctx.translate(tp.x, tp.y); ctx.rotate(-t * 1.3);
-      const ro = C.TRAP_R * 1.2 * grow, ri = C.TRAP_R * 0.55 * grow;
+      const ro = C.TRAP_R * 1.55 * grow, ri = C.TRAP_R * 0.8 * grow;
       ctx.fillStyle = col;
       ctx.beginPath();
       for (let i = 0; i < 16; i++) {
@@ -629,8 +694,10 @@
         if (i) ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.moveTo(r, 0);
       }
       ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#12060d';
+      ctx.beginPath(); ctx.arc(0, 0, C.TRAP_R * 0.72 * grow, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath();
       if (tp.type === 'haste') {
         for (const dx of [-2.5, 2]) { ctx.moveTo(tp.x + dx - 2, tp.y - 3.5); ctx.lineTo(tp.x + dx + 1.5, tp.y); ctx.lineTo(tp.x + dx - 2, tp.y + 3.5); }
@@ -648,6 +715,7 @@
       if (at !== sim.trap && at !== sim.gem && at !== sim.gate && !(sim.gem && at === sim.gem.alt) && !sim.shards.includes(at)) { this.callout = null; return; }
       const a = Math.min(1, c.life / 0.35, (c.max - c.life) / 0.2);
       const x = Math.max(72, Math.min(C.W - 72, at.x));
+      const down = c.trap ? 56 : 42, up = c.trap ? 70 : 52;
       if (c.below === undefined) {
         const other = c.trap ? sim.gem : sim.trap;
         const room = (y) => {
@@ -656,16 +724,16 @@
           if (other) m = Math.min(m, Math.hypot(other.x - x, other.y - y - 8));
           return m;
         };
-        c.below = room(at.y + 42) > room(at.y - 52);
+        c.below = room(at.y + down) > room(at.y - up);
       }
-      const y1 = c.below ? at.y + 42 : at.y - 52, y2 = y1 + 16;
+      const y1 = c.below ? at.y + down : at.y - up, y2 = y1 + 16;
       this.ctx.globalAlpha = Math.max(0, a);
       this.drawLabel(c.name, c.color, 900, 14, x, y1);
       this.drawLabel(c.text, '#f2efff', 700, 12, x, y2);
       this.ctx.globalAlpha = 1;
     },
     showCallout(item, at, trap) {
-      this.callout = { at, trap, name: item.name, text: item.text, color: item.color, life: 2.6, max: 2.6 };
+      this.callout = { at, trap, name: trap ? `AVOID · ${item.name}` : item.name, text: item.text, color: trap ? DANGER : item.color, life: 2.6, max: 2.6 };
     },
 
     drawFriend(sim, f) {
@@ -729,7 +797,7 @@
         const k = f.life / f.max;
         ctx.globalAlpha = Math.min(1, k * 2);
         const pop = 1 + Math.max(0, (k - 0.8) * 2.5);
-        ctx.font = `900 ${Math.round(f.size * pop)}px system-ui, -apple-system, sans-serif`;
+        ctx.font = `900 ${Math.round(f.size * pop)}px ${FONT}`;
         ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(5,4,11,0.8)';
         ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
       }

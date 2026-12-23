@@ -31,7 +31,7 @@ The build is byte-for-byte reproducible (fixed timestamps, sorted entries). It s
 - `tests/*.test.js` (Node, no dependencies) run in `npm test`.
 - `tests/browser/` (Playwright, development only; the build refuses to package `tests/`):
   - `fingerprint.js`: the determinism hash in Node and every browser.
-  - `ui.js`: gameplay, screens, leaderboard, replays, haunt, field guide, gates, forks, shards, warp, volt, spare revives, kill-cam, medals, twists, records, rift skins and settings, on phone and desktop, served from the repo itself.
+  - `ui.js`: gameplay, screens, leaderboard, replays, haunt, field guide, gates, forks, shards, warp, volt, spare revives, kill-cam, medals, twists, records, rift skins and shapes, ships, music, songs and settings, on phone and desktop, served from the repo itself.
   - `build.js`: the packaged `dist/past-self-web.zip`, unzipped and served from its own origin. It covers the first visit, ten window sizes from 800x450 to 1920x1080, portrait and landscape phones and a tablet, 30/60/144/165 Hz, safe areas, a 6x CPU throttle, the privacy notice, and the PWA offline and update path.
 - Screenshots and the unpacked build go to `dist/test-output/`, which is gitignored.
 - CI (`.github/workflows/test.yml`): `npm test` and `npm run test:browser` on every push and pull request.
@@ -46,7 +46,7 @@ All of these flags work only on localhost. `src/dev.js` (the mocks) is never pac
 ## Shipping an update
 
 1. `npm run release`. It must end with `BROWSER TESTS PASSED (chromium, firefox, webkit)`.
-2. Push to `main`. GitHub Pages serves the repo root. If the list of cached files changed, bump `VERSION` in `sw.js` (the packaged build stamps it automatically).
+2. Push to `main`. GitHub Pages serves the repo root. If the list of cached files changed, bump `VERSION` in `sw.js` (the packaged build stamps it automatically). Songs live in their own cache so players keep them across releases: if you replace a song under the same file name, bump the number in `MEDIA` in `sw.js`.
 3. If `supabase/schema.sql` changed, apply it by hand in the Supabase SQL editor (see below).
 
 ## What to watch
@@ -150,5 +150,5 @@ Prices from supabase.com/pricing on 12 Dec 2026. Free plan projects pause after 
 - No ads, no analytics, no tracking.
 - Where players see the notice: the menu's "Privacy" link (only where the leaderboard runs), the settings screen, a one-line notice on the game over screen until the first leaderboard submission, and `privacy.html`.
 - Content is PEGI 12 safe. Leaderboard names are filtered server-side.
-- No third-party code or assets ship in the game: system fonts, WebAudio-generated sound, original SVG and canvas art. Playwright (Apache-2.0) is a development tool only.
+- No third-party code ships in the game. Third-party assets are five songs, two sound layers, two rift sprites and three ships (all CC0) and the Oxanium font (OFL 1.1), listed with sources and hashes in `CREDITS.txt`. The repo is public, so only add assets whose licence allows redistributing the raw file. Playwright (Apache-2.0) is a development tool only.
 - The repository has no LICENSE file, which means all rights reserved by default. The source is public, so consider adding an explicit "All rights reserved" notice to make ownership clear if a clone appears.

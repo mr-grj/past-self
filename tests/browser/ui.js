@@ -600,7 +600,7 @@ test('settings: gear right of sound, toggles persist, back and escape', async (c
   await p.click('#btn-settings');
   await vis(p, '#settings');
   const hasVib = await p.evaluate(() => typeof navigator.vibrate === 'function');
-  check((await p.locator('.set-row').count()) === (hasVib ? 4 : 3), 'vibration row only where supported');
+  check((await p.locator('.set-row').count()) === (hasVib ? 5 : 4), 'vibration row only where supported');
   const st = (k) => p.getAttribute(`.set-row[data-key=${k}]`, 'aria-checked');
   check(await st('stick') === 'false' && await st('raceFx') === 'true' && await st('shake') === 'true', 'defaults');
   await tapTarget(p, '.set-row[data-key=stick]');
@@ -949,6 +949,8 @@ test('field guide: beside the board on wide screens, in pause on phones', async 
   await vis(p, '#menu');
   const rows = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi')].map((li) => [li.dataset.id, li.querySelector('b').textContent, li.classList.contains('unknown')]));
   check(rows.length === 12, 'twelve items');
+  const avoid = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi-avoid .gi')].map((li) => li.dataset.id).join());
+  check(avoid === 'haste,echo,volt' && (await p.locator('#guide-list .gi-head b').textContent()) === 'AVOID', 'traps sit in their own avoid block: ' + avoid);
   check(rows.slice(0, 3).every((r) => !r[2]) && rows.slice(3).every((r) => r[1] === '???' && r[2]), 'new items start undiscovered: ' + JSON.stringify(rows));
   const hints = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi.unknown small')].map((e) => e.textContent));
   check(hints.join('|') === 'Can appear after 5 gems|Can appear after 7 gems|Can appear after 15 gems|Can appear after 2 gems|Can appear in chapter 3|Can appear after 8 gems|Can appear after 6 gems|Can appear after 6 gems|Can appear after 10 gems', 'hints say what is possible, not promised: ' + hints);
@@ -1045,7 +1047,7 @@ for (const [force, name] of [['gate', 'GATE'], ['fork', 'FORK'], ['shard', 'SHAR
     await until(p, (f) => JSON.parse(localStorage.getItem('pastself.v1')).seen[f] === true, force, 15000);
     const row = await p.evaluate((f) => { const li = document.querySelector(`#guide-list [data-id="${f}"]`); return [li.querySelector('b').textContent, li.classList.contains('unknown')]; }, force);
     check(row[0] === name && !row[1], 'guide row discovered: ' + row);
-    check(await p.evaluate((n) => !!PS.Render.callout && PS.Render.callout.name === n, name), 'callout on the field');
+    check(await p.evaluate((n) => !!PS.Render.callout && PS.Render.callout.name.replace(/^AVOID · /, '') === n && /^AVOID/.test(PS.Render.callout.name) === PS.Render.callout.trap, name), 'callout on the field');
     await shot(p, `${force}-callout`);
     if (force === 'gate') {
       await until(p, () => window.__sim.chapter === 2, null, 15000);
@@ -1081,7 +1083,7 @@ const learnt = async (p, id, name) => {
   await until(p, (f) => JSON.parse(localStorage.getItem('pastself.v1')).seen[f] === true, id, 20000);
   const row = await p.evaluate((f) => { const li = document.querySelector(`#guide-list [data-id="${f}"]`); return [li.querySelector('b').textContent, li.classList.contains('unknown')]; }, id);
   check(row[0] === name && !row[1], 'guide row discovered: ' + row);
-  check(await p.evaluate((n) => !!PS.Render.callout && PS.Render.callout.name === n, name), 'callout on the field');
+  check(await p.evaluate((n) => !!PS.Render.callout && PS.Render.callout.name.replace(/^AVOID · /, '') === n && /^AVOID/.test(PS.Render.callout.name) === PS.Render.callout.trap, name), 'callout on the field');
 };
 const guideBar = async (p, id) => {
   await until(p, (f) => document.querySelector(`#guide-list [data-id="${f}"]`).classList.contains('act'), id, 2000);
@@ -1297,6 +1299,218 @@ test('rift skins: buy one and your rift wears it', async (cfg) => {
   return p;
 });
 
+const music = (p) => p.evaluate(() => PS.Music.peek());
+const playing = (p, id) => until(p, (x) => PS.Music.peek().id === x, id, 15000);
+
+test('music starts with the first run, reacts to it and stops when muted', async (cfg) => {
+  const p = await open(cfg, base, '?seed=197&mocklb=12&lat=20');
+  await vis(p, '#menu');
+  const files = [];
+  p.on('request', (r) => { if (/assets\/music/.test(r.url())) files.push(r.url()); });
+  await sleep(600);
+  check(!files.length && !(await music(p)).id, 'nothing loads before a run');
+  await p.click('#btn-play');
+  await vis(p, '#hint');
+  await startInput(p);
+  await playing(p, 'orbital');
+  check(files.length === 1, 'only one song is fetched: ' + files.length);
+  await p.evaluate(() => { const R = PS.Render, d = R.draw; R.draw = function (sim) { window.__sim = sim; return d.apply(this, arguments); }; });
+  await until(p, () => !!window.__sim);
+  const at = async (fn) => { await p.evaluate(fn); await sleep(120); return music(p); };
+  const low = await at(() => { window.__sim.chain = 0; });
+  const mid = await at(() => { window.__sim.chain = 4; });
+  const top = await at(() => { window.__sim.chain = 9; });
+  check(low.cutoff < mid.cutoff && mid.cutoff < top.cutoff && top.cutoff === 17000, `opens with the multiplier: ${low.cutoff} ${mid.cutoff} ${top.cutoff}`);
+  const slow = await at(() => { window.__sim.stasisUntil = window.__sim.step + 600; });
+  check(slow.rate === 0.7, 'stasis slows the song');
+  const back = await at(() => { window.__sim.stasisUntil = 0; });
+  check(back.rate === 1, 'and lets go');
+  await p.keyboard.press('Escape');
+  await vis(p, '#pause');
+  await sleep(100);
+  check((await music(p)).cutoff === 420, 'pausing hushes it');
+  await p.click('#btn-pause-settings');
+  await p.click('.set-row[data-key=music]');
+  check(!(await music(p)).id && (await save(p)).music === false, 'switching music off stops it');
+  await p.click('.set-row[data-key=music]');
+  await playing(p, 'orbital');
+  check(files.length === 1, 'and on again without another download');
+  await p.click('#btn-settings-back');
+  await p.click('#btn-pause-menu');
+  await vis(p, '#menu');
+  await p.click('#btn-mute');
+  check(!(await music(p)).id, 'mute stops it');
+  await p.click('#btn-mute');
+  await playing(p, 'orbital');
+  return p;
+}, { timeout: 60000 });
+
+test('kill-cam plays the song backwards, then it carries on', async (cfg) => {
+  const p = await open(cfg, base, `?bot=1&seed=197&ff=${Math.max(0, Math.floor(FX.seed197.time) - 6)}&mocklb=12&lat=20`);
+  await p.evaluate(() => { PS.Sfx.init(); PS.Music.arm(true); });
+  await playing(p, 'orbital');
+  await until(p, () => PS.Music.peek().reverse, null, 20000);
+  check((await music(p)).rate < 0.1, 'the song stops like a tape');
+  await p.locator('#continue:not(.hidden), #over:not(.hidden)').first().waitFor({ timeout: 6000 });
+  await until(p, () => { const m = PS.Music.peek(); return !m.reverse && m.rate === 1; }, null, 3000);
+  return p;
+}, { timeout: 60000 });
+
+test('songs: listen before you buy, buy, use, and match my era', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, coins: 700, era: 2, lifeSec: 1000 }), '?mocklb=12&lat=20');
+  const row = (id) => `.track[data-id=${id}]`;
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=sound]');
+  check(await p.locator('.track').count() === 6, 'five songs and match my era');
+  check(/Synth Wave/.test(await txt(p, row('auto'))), 'names the era song');
+  check(/Unlocks in the Industrial era/.test(await txt(p, row('portal'))), 'says when a song unlocks');
+  await sleep(400);
+  for (const id of ['auto', 'portal', 'spacelife']) await tapTarget(p, row(id) + ' .track-main');
+  await tapTarget(p, row('spacelife') + ' .track-buy');
+  await noOverflow(p);
+  await shot(p, 'shop-sound');
+  const coins = (await save(p)).coins;
+  await p.click(row('portal') + ' .track-main');
+  await playing(p, 'portal');
+  let sv = await save(p);
+  check(sv.track === 'auto' && sv.coins === coins, 'listening costs and changes nothing');
+  await shot(p, 'shop-sound-preview');
+  await p.click(row('portal') + ' .track-main');
+  await playing(p, 'synthwave');
+  await p.click(row('spacelife') + ' .track-main');
+  await playing(p, 'spacelife');
+  await p.click('#btn-shop-back');
+  await playing(p, 'synthwave');
+  await p.click('#btn-shop');
+  await p.click(row('prowler') + ' .track-buy');
+  await p.locator('.toast', { hasText: 'more' }).waitFor();
+  check(!(await save(p)).tracks.length, 'cannot buy without coins');
+  await p.click(row('spacelife') + ' .track-buy');
+  await p.locator('.toast', { hasText: 'Unlocked Spacelife' }).waitFor();
+  await playing(p, 'spacelife');
+  sv = await save(p);
+  check(sv.track === 'spacelife' && sv.tracks.join() === 'spacelife' && sv.coins === coins - 600, 'bought and in use');
+  check(await p.locator(row('spacelife') + ' .track-buy').count() === 0, 'price is gone');
+  await p.reload();
+  await vis(p, '#menu');
+  check((await save(p)).track === 'spacelife', 'kept after a reload');
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=sound]');
+  await p.click(row('auto') + ' .track-main');
+  await playing(p, 'synthwave');
+  check((await music(p)).buffers === 1, 'only the current song stays in memory');
+  return p;
+}, { timeout: 60000 });
+
+test('rift shapes: earned in the logbook, worn in a run', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { log: { gate: true } }), '?mocklb=12&lat=20');
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=rift]');
+  await p.click('.shape[data-id=sigil]');
+  await p.locator('.toast', { hasText: 'Reach chapter 5' }).waitFor();
+  check((await save(p)).riftShape === 'ring', 'locked shape stays locked');
+  await p.click('.shape[data-id=swirl]');
+  check((await save(p)).riftShape === 'swirl', 'earned shape equips');
+  check(await p.locator('#shop-grid > .skin .figure-swirl').count() === 6, 'every colour shows the equipped shape');
+  await noOverflow(p);
+  await shot(p, 'shop-rift-shapes');
+  await p.click('#btn-shop-back');
+  await p.click('#btn-play');
+  await vis(p, '#hint');
+  await until(p, () => [...PS.Render.tints.keys()].some((k) => k.startsWith('swirl')), null, 4000);
+  await startInput(p);
+  await sleep(700);
+  await shot(p, 'rift-swirl');
+  return p;
+});
+
+test('ships: earned in the logbook, and your past flies the same one', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { log: { x10: true } }), '?mocklb=12&lat=20');
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=trail]');
+  await p.click('.shape[data-id=manta]');
+  await p.locator('.toast', { hasText: 'Survive 120s' }).waitFor();
+  check((await save(p)).ship === 'orb', 'locked ship stays locked');
+  for (const id of ['orb', 'dart', 'needle', 'manta']) await tapTarget(p, `.shape[data-id=${id}]`);
+  await p.click('.shape[data-id=dart]');
+  check((await save(p)).ship === 'dart', 'earned ship equips');
+  check(await p.locator('#shop-grid > .skin .figure-dart').count() === await p.locator('#shop-grid > .skin').count(), 'every colour shows the ship');
+  await noOverflow(p);
+  await shot(p, 'shop-ships');
+  for (const w of cfg === 'phone' ? [320, 360, 390] : [1440]) {
+    await p.setViewportSize({ width: w, height: 844 });
+    const gap = await p.evaluate(() => { document.getElementById('shop-coins').textContent = '128,925'; const r = document.createRange(); r.selectNodeContents(document.querySelector('#shop h2')); return document.getElementById('shop-coins').closest('.chip').getBoundingClientRect().left - r.getBoundingClientRect().right; });
+    check(gap >= 0, `the title clears a big coin count at ${w}px: ${gap}`);
+  }
+  await p.setViewportSize(CONFIGS[cfg].viewport);
+  await p.click('#shop-tabs [data-tab=ghost]');
+  check(await p.locator('#shop-grid .figure-dart').count() > 4 && /whatever you fly/.test(await txt(p, '#shop-note')), 'ghost colours show it too');
+  await shot(p, 'shop-ships-past');
+  await p.goto(BASE + '?bot=1&seed=197&ff=17&mocklb=12&lat=20');
+  await p.evaluate(() => { const R = PS.Render, d = R.stamp; window.__st = []; R.stamp = function (c, x, y, a, r) { window.__st.push([a, r]); return d.apply(this, arguments); }; });
+  await until(p, () => window.__st.some((s) => s[1] === 25) && window.__st.some((s) => s[1] === 18), null, 6000);
+  check(await p.evaluate(() => window.__st.every((s) => Number.isFinite(s[0]))), 'every ship points somewhere');
+  await shot(p, 'ships-in-play');
+  return p;
+}, { timeout: 40000 });
+
+test('phase, stasis and haste say when they are about to end', async (cfg) => {
+  const p = await open(cfg, base, '?bot=1&seed=197&ff=8&mocklb=12&lat=20');
+  await p.evaluate(() => {
+    window.__cues = [];
+    for (const k of ['phaseEnd', 'stasisEnd', 'hasteEnd']) { const f = PS.Sfx[k]; PS.Sfx[k] = function () { window.__cues.push([k, window.__left(k)]); return f.apply(this, arguments); }; }
+    const R = PS.Render, d = R.draw;
+    window.__left = (k) => window.__sim[{ phaseEnd: 'phaseUntil', stasisEnd: 'stasisUntil', hasteEnd: 'hasteUntil' }[k]] - window.__sim.step;
+    R.draw = function (sim) { if (!window.__sim) { window.__sim = sim; sim.phaseUntil = sim.step + 100; sim.hasteUntil = sim.step + 60; } return d.apply(this, arguments); };
+  });
+  await until(p, () => window.__cues.length === 2, null, 5000);
+  const c = await p.evaluate(() => window.__cues);
+  const at = Object.fromEntries(c);
+  check(at.phaseEnd > 30 && at.phaseEnd <= 60, 'phase warns half a second early: ' + at.phaseEnd);
+  check(at.hasteEnd <= 0, 'haste sounds when it is over: ' + at.hasteEnd);
+  await p.evaluate(() => { window.__sim.stasisUntil = window.__sim.step + 80; });
+  await until(p, () => window.__cues.length === 3, null, 5000);
+  check((await p.evaluate(() => window.__cues[2][0])) === 'stasisEnd', 'stasis cracks before it thaws');
+  return p;
+});
+
+test('a missing song or font never gets in the way', async (cfg) => {
+  const p = await open(cfg, base);
+  await p.route(/assets\//, (r) => r.fulfill({ status: 404, body: '' }));
+  await p.goto(BASE + '?seed=197&mocklb=12&lat=20');
+  await vis(p, '#menu');
+  await p.click('#btn-play');
+  await vis(p, '#hint');
+  await startInput(p);
+  await sleep(1500);
+  const m = await music(p);
+  check(!m.id && !m.loading, 'no song, not stuck loading');
+  check(+(await txt(p, '#hud-time')).replace('s', '') > 0.5, 'the run goes on');
+  p.errors = p.errors.filter((e) => !/404|Failed to (load|decode)|downloadable font|Could not load/i.test(e));
+  return p;
+});
+
+test('data saver keeps music off the network until asked', async (cfg) => {
+  const p = await open(cfg, base);
+  await p.context().addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true }));
+  const files = [];
+  p.on('request', (r) => { if (/assets\/music/.test(r.url())) files.push(r.url()); });
+  await p.goto(BASE + '?seed=197&mocklb=12&lat=20');
+  await vis(p, '#menu');
+  await p.click('#btn-play');
+  await vis(p, '#hint');
+  await startInput(p);
+  await sleep(1200);
+  check(!files.length, 'nothing fetched');
+  await p.keyboard.press('Escape');
+  await p.click('#btn-pause-menu');
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=sound]');
+  await p.click('.track[data-id=orbital] .track-main');
+  await playing(p, 'orbital');
+  return p;
+}, { timeout: 40000 });
+
 test('lights out twist darkens the field but keeps ghosts and gems visible', async (cfg) => {
   const p = await open(cfg, base, '?bot=1&daily=1&twist=dark&ff=6&mocklb=12&lat=20');
   await tapDraw(p);
@@ -1411,6 +1625,7 @@ test('replay links from before the new items still play and verify', async (cfg)
         }
       } catch (e) { err = e; if (page && page.errors && page.errors.length) err.message += ' | console: ' + page.errors.join(' | '); }
       if (page) await close(page).catch(() => {});
+      for (const c of browser.contexts()) await c.close().catch(() => {});
       results.push({ name: t.name, cfg, ok: !err, ms: Date.now() - t0, err: err && err.message.split('\n')[0] });
       console.log(`${err ? 'FAIL' : 'pass'}  [${BROWSER}/${cfg}] ${t.name} (${Date.now() - t0}ms)${err ? '\n      ' + err.message.split('\n')[0] : ''}`);
     }

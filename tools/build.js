@@ -8,7 +8,9 @@ const crypto = require('crypto');
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const SRC = ['config.js', 'sim.js', 'replay.js', 'storage.js', 'audio.js', 'leaderboard.js', 'render.js', 'main.js'];
-const EXTRA = ['icon.svg', 'icon-512.png', 'og.png', 'manifest.webmanifest', 'sw.js', 'privacy.html'];
+const EXTRA = ['icon.svg', 'icon-512.png', 'og.png', 'manifest.webmanifest', 'sw.js', 'privacy.html', 'CREDITS.txt'];
+const ASSETS = ['fonts/oxanium.woff2', 'fonts/OFL.txt', 'fx/swirl.png', 'fx/sigil.png', 'ships/dart.png', 'ships/needle.png', 'ships/manta.png', 'sfx/boom.mp3', 'sfx/field.mp3',
+  'music/orbital.mp3', 'music/synthwave.mp3', 'music/portal.mp3', 'music/spacelife.mp3', 'music/prowler.mp3'].map((f) => 'assets/' + f);
 const ZIP = 'past-self-web.zip';
 const LIMITS = { files: 1500, bytes: 20 * 1024 * 1024 };
 
@@ -27,7 +29,7 @@ function collect() {
   files.set('index.html', read('index.html'));
   files.set('style.css', read('style.css'));
   for (const f of SRC) if (f !== 'config.js') files.set('src/' + f, read('src/' + f));
-  for (const f of EXTRA) files.set(f, read(f));
+  for (const f of EXTRA.concat(ASSETS)) files.set(f, read(f));
   const stamp = sha(Buffer.concat([...files.values(), Buffer.from(JSON.stringify(cfg))])).slice(0, 10);
   cfg.build = stamp;
   files.set('src/config.js', Buffer.from(`window.PS_CONFIG = ${JSON.stringify(cfg, null, 2)};\n`));
@@ -88,6 +90,8 @@ function check(files, cfg) {
     if (/^(https?:)?\/\//.test(ref) || ref.startsWith('/')) problems.push(`absolute reference ${ref}`);
     else if (!files.has(ref)) problems.push(`missing referenced file ${ref}`);
   }
+  const code = [...files].filter(([f]) => /\.(js|css)$/.test(f)).map(([, b]) => b.toString()).join('\n');
+  for (const m of code.matchAll(/assets\/[\w/-]+\.\w+/g)) if (!files.has(m[0])) problems.push(`missing asset ${m[0]}`);
   if (cfg.supabaseAnonKey && !/^sb_publishable_|^eyJ/.test(cfg.supabaseAnonKey)) problems.push('unexpected Supabase key type');
   if (/service_role|sb_secret_/.test([...files.values()].join(''))) problems.push('secret key material present');
   const bytes = [...files.values()].reduce((a, b) => a + b.length, 0);
