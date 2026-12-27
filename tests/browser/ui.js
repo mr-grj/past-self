@@ -1937,9 +1937,9 @@ test('two gates offer two perks: fly through one and it stays', async (cfg) => {
   await shot(p, 'perk-gates');
   await p.evaluate(() => { const s = window.__sim; s.x = s.gate.alt.x; s.y = s.gate.alt.y; });
   await until(p, () => document.querySelectorAll('#perks i').length === 1, null, 3000);
-  const got = await p.evaluate(() => ({ perks: window.__sim.perks.slice(), gate: window.__sim.gate, title: document.querySelector('#perks i').title, tint: document.getElementById('tint').classList.contains('on') }));
+  const got = await p.evaluate(() => ({ perks: window.__sim.perks.slice(), gate: window.__sim.gate, label: document.querySelector('#perks i').getAttribute('aria-label') || '', drawn: document.querySelector('#perks i svg').getBoundingClientRect().width > 8, tint: document.getElementById('tint').classList.contains('on') }));
   check(got.perks[0] === offer[1] && got.gate === null, 'the one you flew through: ' + JSON.stringify(got));
-  check(got.title.length > 8 && got.tint, 'icon in the HUD and a new chapter colour');
+  check(got.label.length > 8 && got.drawn && got.tint, 'icon in the HUD and a new chapter colour: ' + JSON.stringify(got));
   await until(p, () => +getComputedStyle(document.getElementById('tint')).opacity > 0.2, null, 3000);
   await shot(p, 'perk-taken');
   const box = await p.evaluate(() => { const a = document.getElementById('perks').getBoundingClientRect(), b = document.getElementById('hud').getBoundingClientRect(); return a.top >= b.bottom - 1; });
