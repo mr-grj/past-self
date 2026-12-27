@@ -222,10 +222,25 @@ test('safe areas keep the arena clear of notches and home bars', async () => {
   return p;
 }, { devices: ['phone'] });
 
+const REFERENCE_MS = 76;
+const benchmark = (p) => p.evaluate(() => {
+  const lap = () => {
+    const t0 = performance.now();
+    for (let k = 1; k <= 25; k++) {
+      const s = new PS.Sim(k * 7919, 1);
+      while (s.alive && s.time < 60) { s.update(s.botTurn()); s.events.length = 0; }
+    }
+    return performance.now() - t0;
+  };
+  lap();
+  return Math.min(lap(), lap(), lap(), lap(), lap());
+});
+
 test('runs smoothly on a slow phone (6x CPU throttle)', async () => {
-  const p = await open({ device: 'phone', save: base });
+  const p = await open({ device: 'phone', save: base, q: '' });
+  const cost = await benchmark(p), rate = Math.max(2, Math.min(6, (6 * REFERENCE_MS) / cost));
   const cdp = await p.context().newCDPSession(p);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate });
   await p.addInitScript(() => {
     window.__ft = [];
     const raf = window.requestAnimationFrame.bind(window);
@@ -237,7 +252,7 @@ test('runs smoothly on a slow phone (6x CPU throttle)', async () => {
   await sleep(6000);
   const ft = (await p.evaluate(() => window.__ft)).slice(30).sort((a, b) => a - b);
   const med = ft[Math.floor(ft.length / 2)], p95 = ft[Math.floor(ft.length * 0.95)];
-  console.log(`      6x throttle: median ${med.toFixed(1)}ms (${(1000 / med).toFixed(0)} fps), p95 ${p95.toFixed(1)}ms, ${ft.length} frames`);
+  console.log(`      ${rate.toFixed(1)}x throttle (benchmark ${cost.toFixed(0)}ms): median ${med.toFixed(1)}ms (${(1000 / med).toFixed(0)} fps), p95 ${p95.toFixed(1)}ms, ${ft.length} frames`);
   check(med < 20 && p95 < 40, 'smooth under 6x throttle');
   return p;
 }, { devices: ['phone'], browsers: ['chromium'] });

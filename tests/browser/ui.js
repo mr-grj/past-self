@@ -177,7 +177,7 @@ test('veteran save migrates into a later era and keeps everything', async (cfg) 
   const p = await open(cfg, old, '?mocklb=12&lat=20');
   await vis(p, '#menu');
   check((await txt(p, '#era-name')) === 'Renaissance', 'seeded era from old stats');
-  check((await txt(p, '#coins')).replace(/\D/g, '') === '2300', 'coins kept');
+  check((await txt(p, '#coins')).replace(/\D/g, '') === '2325', 'coins kept, plus the daily bonus');
   check((await txt(p, '#menu-best')).replace(/\D/g, '') === '812', 'best kept');
   const s = await save(p);
   check(s.v === 2 && s.lifeSec === 1100 * 3 + 140 * 2 && s.skin === 'lime' && s.name === 'Alex', 'save upgraded in place');
@@ -186,12 +186,24 @@ test('veteran save migrates into a later era and keeps everything', async (cfg) 
   return p;
 });
 
+test('the daily streak bonus is on the menu from the start', async (cfg) => {
+  const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
+  const p = await open(cfg, Object.assign({}, base, { coins: 1840, streak: { last: yesterday, count: 2 } }), '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  check((await txt(p, '#coins')) === '1,915' && (await save(p)).coins === 1915, 'menu shows the bonus: ' + (await txt(p, '#coins')));
+  await vis(p, '#toasts .toast');
+  check(/Day 3 streak!\s*\+75/.test(await txt(p, '#toasts')), 'and says why: ' + (await txt(p, '#toasts')));
+  await p.click('#btn-shop');
+  check((await txt(p, '#shop-coins')).trim() === '1,915', 'the shop agrees');
+  return p;
+});
+
 test('tampered save does not crash or grant anything odd', async (cfg) => {
   const p = await open(cfg, null, '?mocklb=12&lat=20');
   await p.evaluate((day) => localStorage.setItem('pastself.v1', JSON.stringify({ tutorialDone: true, coins: '1e9', skins: null, skin: 'void', era: 99, v: 2, lifeSec: 'x', deaths: { 3: [1e99, 1], '<b>': [5, 5] }, form: { normal: 'x' }, daily: { replay: '<img src=x onerror=alert(1)>', day, best: 50 }, missions: 'x' })), today);
   await p.goto(BASE + '?mocklb=12&lat=20');
   await vis(p, '#menu');
-  check((await txt(p, '#coins')) === '0', 'string coins ignored');
+  check((await txt(p, '#coins')) === '25', 'string coins ignored, only the daily bonus is there');
   check((await txt(p, '#era-name')) === 'End of Time', 'clamped era is valid');
   check(/Past You #3/.test(await txt(p, '.m-nem')), 'kills clamped, still a sane nemesis line');
   await p.click('#btn-daily');

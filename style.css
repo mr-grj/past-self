@@ -596,6 +596,7 @@ button.goal:focus-visible, .j-tab:focus-visible { outline: 2px solid var(--viole
   #records .panel { max-width: 640px; }
   .rec-top { flex-direction: row; }
   .rec-top > .form { flex: 1 1 0; min-width: 0; }
+  .rec-top .spark { flex-basis: 64px; }
   #journey .panel-head { margin-bottom: 8px; }
   .j-body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .j-map { display: flex; flex-direction: column; }

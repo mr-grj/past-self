@@ -2201,6 +2201,7 @@
     Render.draw(null, SKINS[0], {});
     if (DEV && /[?&]mocklb=/.test(location.search)) await loadScript('src/dev.js').catch((e) => console.warn(e));
     Save.load();
+    const streak = Save.claimStreak();
     Sfx.setMuted(Save.data.muted);
     applySettings();
     applyLook();
@@ -2218,7 +2219,6 @@
     else if (firstVisit) { renderMenu(); startRun(false); }
     else { goMenu(); if (link) openLink(link); }
     Side.start();
-    const streak = Save.claimStreak();
     if (streak && Save.data.streak.count > 1) setTimeout(() => toast(`Day ${Save.data.streak.count} streak! <b>+${streak}</b>${COIN}`, 3200), 600);
     requestAnimationFrame(frame);
     if (document.fonts) document.fonts.load('800 16px Oxanium').then(() => { Render.labels.clear(); fit(true); }, () => {});
