@@ -7,10 +7,10 @@ const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
-const SRC = ['config.js', 'sim.js', 'replay.js', 'stages.js', 'storage.js', 'audio.js', 'leaderboard.js', 'render.js', 'main.js'];
+const SRC = ['config.js', 'sim.js', 'replay.js', 'stages.js', 'icons.js', 'storage.js', 'audio.js', 'leaderboard.js', 'render.js', 'main.js'];
 const EXTRA = ['icon.svg', 'icon-512.png', 'og.png', 'manifest.webmanifest', 'sw.js', 'privacy.html', 'CREDITS.txt'];
-const ASSETS = ['fonts/oxanium.woff2', 'fonts/OFL.txt', 'fx/swirl.png', 'fx/sigil.png', 'fx/compass.png', 'ships/dart.png', 'ships/needle.png', 'ships/manta.png', 'ships/flint.png', 'ships/rocket.png', 'sfx/boom.mp3', 'sfx/field.mp3',
-  'music/orbital.mp3', 'music/synthwave.mp3', 'music/portal.mp3', 'music/spacelife.mp3', 'music/prowler.mp3'].map((f) => 'assets/' + f);
+const ASSETS = ['fonts/oxanium.woff2', 'fonts/OFL.txt', 'fx/swirl.png', 'fx/sigil.png', 'fx/compass.png', 'fx/eclipse.png', 'fx/reactor.png', 'ships/dart.png', 'ships/needle.png', 'ships/manta.png', 'ships/flint.png', 'ships/rocket.png', 'ships/lancer.png', 'ships/talon.png', 'ships/warden.png', 'sfx/boom.mp3', 'sfx/field.mp3',
+  'music/orbital.mp3', 'music/synthwave.mp3', 'music/portal.mp3', 'music/spacelife.mp3', 'music/prowler.mp3', 'music/boss.mp3', 'music/midnight.mp3', 'music/echoes.mp3'].map((f) => 'assets/' + f);
 const ZIP = 'past-self-web.zip';
 const LIMITS = { files: 1500, bytes: 20 * 1024 * 1024 };
 
@@ -84,10 +84,12 @@ function check(files, cfg) {
   const banned = [/^tests?\//, /^tools\//, /^supabase\//, /^docker/, /dev\.js$/, /\.md$/, /\.sh$/, /\.sql$/, /^\./];
   for (const f of names) if (banned.some((re) => re.test(f))) problems.push(`forbidden file ${f}`);
   const html = files.get('index.html').toString();
+  const icons = new Set([...files.get('src/icons.js').toString().matchAll(/(\w+): \[?'/g)].map((m) => m[1]).concat('loop'));
   if (!/http-equiv="Content-Security-Policy"/.test(html)) problems.push('CSP missing');
   for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
     const ref = m[1];
-    if (/^(https?:)?\/\//.test(ref) || ref.startsWith('/')) problems.push(`absolute reference ${ref}`);
+    if (ref.startsWith('#i-')) { if (!icons.has(ref.slice(3))) problems.push(`unknown icon ${ref}`); }
+    else if (/^(https?:)?\/\//.test(ref) || ref.startsWith('/')) problems.push(`absolute reference ${ref}`);
     else if (!files.has(ref)) problems.push(`missing referenced file ${ref}`);
   }
   const code = [...files].filter(([f]) => /\.(js|css)$/.test(f)).map(([, b]) => b.toString()).join('\n');
@@ -118,4 +120,4 @@ function build() {
 if (require.main === module) {
   try { build(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { build, collect, zip, ZIP };
+module.exports = { build, check, collect, zip, ZIP };

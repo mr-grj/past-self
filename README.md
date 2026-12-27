@@ -21,19 +21,19 @@ and it fills up anyway.
 
 ## Features
 
-- **Journey:** 15 short stages you can win, each with a bronze, silver and gold target. The last one of every era is a duel with your own first round.
+- **Journey:** 35 short stages across seven eras, each with a bronze, silver and gold target, and rules of their own: live walls, one miss, against the clock. Every era ends in a boss fight against your own earlier rounds. Beat it to open the next era and win something coins can't buy. After the last one comes the Time Loop, which has no end.
 - **Daily challenge:** one level for everyone, every day, with a global leaderboard.
 - **Race your best:** on the daily, today's best run flies alongside you as a harmless outline, with a live ahead or behind count.
 - **Your nemesis:** the game remembers which Past You keeps getting you. Outlast it for bonus coins.
 - **Your form:** a sparkline of your last 20 runs in the records, with an honest one-line trend.
-- **Eras:** every second you survive moves you from Fossil to Time Lord, reskinning the arena and bringing new stages, ships and songs.
+- **Eras:** every second you survive moves you from Fossil to the End of Time, reskinning the arena and bringing new stages, ships and songs.
 - **Haunt a friend:** open a shared run and play inside it. Their whole path becomes a ghost you have to outlive.
   Haunt runs share as one link with both runs inside (`…/#h=<theirs>.<yours>`) and never touch the leaderboard.
 - **Replays:** watch any run back or share it as a link (`…/#w=<replay>`).
 - **Music that listens to you:** it opens up as your multiplier climbs, sinks during stasis, and plays backwards while the kill-cam shows what got you.
 - **Customise:** ships, trail and ghost colours, rift colours and shapes, songs, plus limited seasonal drops.
 
-Songs, the font and a few effects come from generous people: see [CREDITS.txt](CREDITS.txt).
+Songs, the font, the icons and a few effects come from generous people: see [CREDITS.txt](CREDITS.txt).
 
 ## Fair by design
 

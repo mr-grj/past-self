@@ -162,7 +162,7 @@
       if (this.rules > 4) this.nextGate = C.GATE_FIRST;
       this.alive = true; this.revived = false;
       this.spawned = 0; this.lastGhostAt = -1e9;
-      this.haunt = null; this.hauntNear = false;
+      this.haunt = null; this.hauntNear = false; this.pack = [];
       this.events = [];
       this.spawnGem();
     }
@@ -261,6 +261,7 @@
         }
         const hz = this.haunt;
         if (hz && this.step <= hz.end && d2(gx, gy, hz.hx[this.step], hz.hy[this.step]) < 70 * 70) s -= 150;
+        for (const p of this.pack) if (this.step <= p.track.end && d2(gx, gy, p.track.hx[this.step], p.track.hy[this.step]) < 70 * 70) s -= 150;
         if (this.trap && d2(gx, gy, this.trap.x, this.trap.y) < 90 * 90) s -= 300;
         if (edgy && this.edgeD(gx, gy) < C.VOLT_CLEAR) s -= 300;
         if (s > bestScore) { bestScore = s; best = [gx, gy]; }
@@ -462,6 +463,7 @@
       }
       if (caught) this.catchGhosts();
       if (this.haunt && this.step <= this.haunt.end && this.hauntStep(hit2, graze2, phasing || hunting)) return;
+      if (this.pack.length && this.packStep(hit2, graze2, phasing || hunting)) return;
       if (this.trap) this.trapStep(phasing);
       if (this.rules > 2) { this.gateStep(); this.shardStep(); }
 
@@ -689,6 +691,28 @@
       return false;
     }
 
+    packStep(hit2, graze2, phasing) {
+      const k = this.step;
+      for (let i = 0; i < this.pack.length; i++) {
+        const p = this.pack[i], tr = p.track;
+        if (k < C.GRACE || k > tr.end) continue;
+        let minD2 = Infinity;
+        for (let t = 0; t <= C.TAIL; t += C.TAIL_STRIDE) {
+          const dd = d2(tr.hx[k - t], tr.hy[k - t], this.x, this.y);
+          if (dd < minD2) minD2 = dd;
+        }
+        if (minD2 < hit2 && !phasing) {
+          this.alive = false;
+          this.emit('death', { x: this.x, y: this.y, ghost: 0, haunt: true, rival: i + 1 });
+          return true;
+        }
+        if (minD2 < graze2) p.near = true;
+        else if (p.near) { p.near = false; this.graze(); }
+        if (k === tr.end) { p.near = false; this.emit('hauntEnd', { x: tr.hx[k], y: tr.hy[k], rival: i + 1 }); }
+      }
+      return false;
+    }
+
     removeNearestGhost() {
       if (!this.ghosts.length) return;
       let bi = 0, bd = Infinity;
@@ -772,6 +796,11 @@
           const hz = this.haunt, hk = this.step + s;
           if (hz && hk <= hz.end && hk >= C.GRACE - 10) {
             const d = Math.sqrt(d2(hz.hx[hk], hz.hy[hk], x, y));
+            if (d < 48) danger += (48 - d) * (1.6 - s / look);
+          }
+          for (const p of this.pack) {
+            if (hk > p.track.end || hk < C.GRACE - 10) continue;
+            const d = Math.sqrt(d2(p.track.hx[hk], p.track.hy[hk], x, y));
             if (d < 48) danger += (48 - d) * (1.6 - s / look);
           }
           if (tp && this.step + s < trapEnd && this.step + s >= this.phaseUntil) {

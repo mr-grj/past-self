@@ -1,7 +1,7 @@
 const assert = require('assert');
 const vm = require('vm');
 const zlib = require('zlib');
-const { collect, zip, ZIP } = require('../tools/build.js');
+const { check, collect, zip, ZIP } = require('../tools/build.js');
 
 function unzip(buf) {
   const out = new Map();
@@ -38,6 +38,9 @@ assert(!/mockRpc|MOCK /.test([...files.values()].join('')), 'contains no mock co
 assert(!/(src|href)="(https?:)?\/\//.test(html), 'uses relative paths only');
 assert(files.has('sw.js') && files.has('manifest.webmanifest') && /rel="manifest"/.test(html), 'ships the PWA');
 assert(files.has('privacy.html') && files.has('og.png'));
+assert.deepStrictEqual(check(a.files, cfg).problems, [], 'the packager accepts it');
+const broken = new Map(a.files).set('index.html', Buffer.from(html.replace('#i-pause', '#i-nope')));
+assert.deepStrictEqual(check(broken, cfg).problems, ['unknown icon #i-nope'], 'and refuses an icon that does not exist');
 assert(/http-equiv="Content-Security-Policy"/.test(html), 'keeps a CSP');
 assert(/script-src 'self';/.test(html) && /object-src 'none'/.test(html) && /base-uri 'none'/.test(html) && /form-action 'none'/.test(html));
 assert(/const VERSION = PREFIX \+ '[0-9a-f]{10}';/.test(files.get('sw.js').toString()), 'service worker cache is versioned per build');

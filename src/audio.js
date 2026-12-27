@@ -276,6 +276,9 @@
     medal(m) { for (let i = 0; i <= m; i++) { tone(midi(72 + [0, 4, 7, 12][i]), 0.35, 'triangle', 0.15, i * 0.1); tone(midi(84 + [0, 4, 7, 12][i]), 0.25, 'sine', 0.06, i * 0.1 + 0.02); } },
     win() { [0, 4, 7, 12, 7, 12, 16, 24].forEach((n, i) => tone(midi(67 + n), i === 7 ? 0.9 : 0.24, 'triangle', 0.16, i * 0.1)); [0, 7, 12, 16].forEach((n) => tone(midi(55 + n), 1, 'sine', 0.08, 0.7)); },
     boss() { [0, 0.34].forEach((t) => { tone(midi(38), 0.5, 'sawtooth', 0.13, t, midi(36)); tone(midi(44), 0.5, 'sine', 0.16, t, midi(43)); }); noise(0.8, 0.14, 200, 900, 1, 0.1); },
+    round(n) { const k = 64 + SCALE[Math.min(n, SCALE.length - 1)]; [0, 7, 12].forEach((v, i) => tone(midi(k + v), 0.32, 'triangle', 0.15, i * 0.07)); tone(midi(40), 0.6, 'sine', 0.18, 0.1, midi(38)); noise(0.5, 0.1, 5000, 500, 1.2, 0.1); },
+    tick(left) { tone(midi(left > 1 ? 84 : 91), 0.07, 'square', 0.07); },
+    timeUp() { [0, 0.12].forEach((t) => tone(midi(79), 0.1, 'square', 0.08, t)); tone(midi(67), 0.7, 'triangle', 0.18, 0.24, midi(55)); noise(0.5, 0.12, 2400, 200, 0.9, 0.24); },
     zap() { noise(0.25, 0.35, 8000, 2000, 3); tone(140, 0.25, 'square', 0.1, 0, 60); },
     nemesis() { tone(midi(57), 0.35, 'sawtooth', 0.07, 0, midi(52)); tone(midi(64), 0.3, 'triangle', 0.08, 0.12, midi(58)); },
   };

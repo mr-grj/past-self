@@ -9,6 +9,7 @@ const Replay = require('../src/replay.js');
 const St = require('../src/storage.js');
 const F = require('./fingerprint.js');
 const { Sim, C } = PS;
+const { STAGES } = require('../src/stages.js');
 const { Save, ERAS, eraAt, sanitize, formStats, NEMESIS_BONUS, NEMESIS_SEC } = St;
 const KEY = 'pastself.v1';
 const fresh = (raw) => { mem.clear(); if (raw !== undefined) mem.set(KEY, typeof raw === 'string' ? raw : JSON.stringify(raw)); return Save.load(); };
@@ -125,7 +126,7 @@ const run = (o) => Object.assign({ score: 100, gems: 5, grazes: 0, time: 30, bes
     assert.strictEqual(eraAt(ERAS[i].at), i);
   }
   assert.strictEqual(eraAt(1e12), ERAS.length - 1);
-  assert.deepStrictEqual(ERAS.map((e) => e.name), ['Fossil', 'Stone Age', 'Bronze Age', 'Renaissance', 'Industrial', 'Atomic Age', 'Time Lord']);
+  assert.deepStrictEqual(ERAS.map((e) => e.name), ['Fossil', 'Stone Age', 'Bronze Age', 'Renaissance', 'Industrial', 'Atomic Age', 'Time Lord', 'End of Time']);
 
   fresh();
   assert.strictEqual(Save.era().name, 'Fossil');
@@ -363,8 +364,8 @@ const pause = () => Promise.resolve();
     r = Save.applyRun(run({ time: 30, replay: 'S3' }), false, '');
     assert.deepStrictEqual(r.songs.map((x) => x.id), ['synthwave'], 'Bronze Age brings a new song');
     assert.strictEqual(Save.track().id, 'synthwave', 'and auto switches to it');
-    assert(St.TRACKS.every((t) => t.price > 0 !== t.era >= 0 && fs.existsSync(path.join(__dirname, '..', t.file))), 'every song is either earned or bought, and exists');
-    assert(St.SHAPES.concat(St.SHIPS).slice(1).every((x) => !x.file || ((x.era ? x.era < St.ERAS.length : St.LOG.some((e) => e.id === x.log)) && fs.existsSync(path.join(__dirname, '..', x.file)))), 'every shape has a feat and a sprite');
+    assert(St.TRACKS.every((t) => [t.price > 0, t.era >= 0, !!t.won].filter(Boolean).length === 1 && fs.existsSync(path.join(__dirname, '..', t.file))), 'every song is either earned or bought, and exists');
+    assert(St.SHAPES.concat(St.SHIPS).slice(1).every((x) => !x.file || ((x.won ? STAGES.some((e) => e.id === x.won[0] && e.boss) : x.era ? x.era < St.ERAS.length : St.LOG.some((e) => e.id === x.log)) && fs.existsSync(path.join(__dirname, '..', x.file)))), 'every shape has a feat and a sprite');
     console.log('songs, ships and rift shapes ok');
   }
 

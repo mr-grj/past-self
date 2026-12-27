@@ -31,12 +31,12 @@
     </div>
     <div class="hud-c">
       <div id="hud-mode"></div>
-      <div class="ghosts"><span class="gdot"></span><b id="hud-ghosts">0</b><small id="hud-ghosts-label">ghosts</small><span id="hud-spare" class="hud-spare hidden" title="Spare revive"><i></i>SPARE</span></div>
+      <div class="ghosts"><span class="gdot"></span><b id="hud-ghosts">0</b><small id="hud-ghosts-label">ghosts</small><span id="hud-spare" class="hud-spare hidden" role="img" aria-label="Spare revive"><i></i>SPARE</span></div>
     </div>
     <div class="hud-r">
       <div id="hud-time">0.0</div>
-      <button id="btn-pause" class="chip" aria-label="Pause">
-        <svg viewBox="0 0 24 24" width="16" height="16"><rect x="6" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg>
+      <button id="btn-pause" data-tip="Stop time for a bit" class="chip" aria-label="Pause">
+        <svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg>
       </button>
     </div>
   </div>
@@ -46,11 +46,11 @@
     <span class="topbar-best">BEST <b id="menu-best">0</b></span>
     <div class="top-r">
     <button id="btn-mute" class="chip" aria-label="Sound">
-      <svg class="snd-on" viewBox="0 0 24 24" width="18" height="18"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-      <svg class="snd-off" viewBox="0 0 24 24" width="18" height="18"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg class="ic snd-on" aria-hidden="true"><use href="#i-sound"/></svg>
+      <svg class="ic snd-off" aria-hidden="true"><use href="#i-mute"/></svg>
     </button>
-    <button id="btn-settings" class="chip" aria-label="Settings">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <button id="btn-settings" data-tip="Tweak how it feels" class="chip" aria-label="Settings">
+      <svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>
     </button>
     </div>
   </div>
@@ -59,7 +59,7 @@
 
   <div id="rail" class="rail hidden">
     <section id="guide" class="guide" aria-label="Field guide">
-      <div class="guide-head"><span class="side-title">FIELD GUIDE</span><span class="guide-key">◆ GRAB</span></div>
+      <div class="guide-head"><span class="side-title">FIELD GUIDE</span><span class="guide-key"><svg class="ic tiny" aria-hidden="true"><use href="#i-gem"/></svg>GRAB</span></div>
       <ul id="guide-list" class="guide-list"></ul>
     </section>
     <aside id="side" class="side hidden" aria-label="Daily challenge leaderboard">
@@ -73,12 +73,12 @@
   </div>
 
   <div id="hint" class="hidden">
-    <div class="hint-sides"><span>◀ HOLD</span><span>HOLD ▶</span></div>
+    <div class="hint-sides"><span><svg class="ic" aria-hidden="true"><use href="#i-prev"/></svg>HOLD</span><span>HOLD<svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></span></div>
     <div class="hint-text">
-      <p class="t1">Grab <b class="y">◆ gems</b> fast to chain a multiplier</p>
+      <p class="t1">Grab <b class="y"><svg class="ic tiny" aria-hidden="true"><use href="#i-gem"/></svg>gems</b> fast to chain a multiplier</p>
       <p class="t2">Each gem summons a <b class="r">ghost</b> of your past self.<br>It replays your exact moves. <b>Don't touch it.</b></p>
       <p id="hint-extra" class="t4 hidden"></p>
-      <p id="hint-how" class="t3">Hold left / right side (or ← →) to start</p>
+      <p id="hint-how" class="t3">Hold left / right side (or <kbd><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></kbd> <kbd><svg class="ic" aria-hidden="true"><use href="#i-right"/></svg></kbd>) to start</p>
     </div>
   </div>
 
@@ -87,11 +87,11 @@
   <div id="perks" class="perks hidden" aria-label="Perks"></div>
 
   <div id="watchbar" class="hidden">
-    <div class="wb-info"><span class="rec">● REPLAY</span> <b id="wb-name"></b> <small id="wb-mode"></small></div>
+    <div class="wb-info"><span class="rec"><i class="dot"></i>REPLAY</span> <b id="wb-name"></b> <small id="wb-mode"></small></div>
     <div class="wb-btns">
-      <button id="btn-wb-haunt" class="chip violet tap hidden" title="Play inside this run: their path becomes a ghost you must dodge">Play inside</button>
-      <button id="btn-speed" class="chip">1×</button>
-      <button id="btn-watch-exit" class="chip" aria-label="Close replay">✕</button>
+      <button id="btn-wb-haunt" class="chip violet tap hidden" data-tip="Dodge this ghost yourself">Play inside</button>
+      <button id="btn-speed" data-tip="Change the speed of time" class="chip">1×</button>
+      <button id="btn-watch-exit" data-tip="Seen enough" class="chip" aria-label="Close replay"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
   </div>
 
@@ -100,25 +100,26 @@
       <div class="menu-a">
       <h1 class="logo">PAST<span>SELF</span></h1>
       <p class="tag">Every gem summons your past self. <b>Don't touch it.</b></p>
-      <button id="btn-play" class="btn big mode">
+      <button id="btn-play" data-tip="New level, new mistakes" class="btn big mode">
         <span class="mode-title">PLAY</span>
         <small>New random level every run</small>
       </button>
-      <button id="btn-daily" class="btn big daily mode">
+      <button id="btn-daily" data-tip="One level, one day, everyone" class="btn big daily mode">
         <span class="mode-title">DAILY CHALLENGE <span id="daily-num" class="num"></span></span>
         <small id="daily-sub">Same level for everyone today</small>
         <span id="daily-medals" class="medals hidden" aria-label="Medal targets"></span>
       </button>
       <nav class="acts tiles" aria-label="More">
-        <button id="btn-shop" class="btn sec"><svg class="ic t-skins" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 1.9-.8 1.9-1.7 0-1.3-1.2-1.6-1.2-2.8 0-1 .8-1.6 1.8-1.6h2.1a3.9 3.9 0 0 0 3.9-3.9c0-3.9-3.8-7-8.5-7z"/><circle class="f c" cx="7.9" cy="12" r="1.5"/><circle class="f r" cx="9.6" cy="7.7" r="1.5"/><circle class="f y" cx="14.2" cy="7.5" r="1.5"/></svg><span>CUSTOMISE</span></button>
-        <button id="btn-records" class="btn sec"><svg class="ic t-rec" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5.5a5 5 0 0 1-10 0z"/><path d="M7 6.2H4.6v1.2a3.6 3.6 0 0 0 3 3.5M17 6.2h2.4v1.2a3.6 3.6 0 0 1-3 3.5"/><path d="M12 14.5v4M8.2 20.2h7.6"/></svg><span>RECORDS</span></button>
-        <button id="btn-board" class="btn sec hidden"><svg class="ic t-board" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.3h17"/><path d="M5 20.3v-6h4.5v6M9.5 20.3V8.5h5v11.8M14.5 20.3v-8.3H19v8.3"/><path class="f" d="m12 2.6.8 1.6 1.7.25-1.25 1.2.3 1.7L12 6.55l-1.55.8.3-1.7-1.25-1.2 1.7-.25z"/></svg><span>LEADERBOARD</span></button>
-        <button id="btn-tip" class="btn sec hidden"><svg class="ic t-tip" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></svg><span>TIP</span></button>
+        <button id="btn-shop" data-tip="New looks and songs" class="btn sec"><svg class="ic t-skins" aria-hidden="true"><use href="#i-palette"/></svg><span>CUSTOMISE</span></button>
+        <button id="btn-records" data-tip="Your best runs and feats" class="btn sec"><svg class="ic t-rec" aria-hidden="true"><use href="#i-trophy"/></svg><span>RECORDS</span></button>
+        <button id="btn-board" data-tip="See who's ahead today" class="btn sec hidden"><svg class="ic t-board" aria-hidden="true"><use href="#i-podium"/></svg><span>LEADERBOARD</span></button>
+        <button id="btn-tip" data-tip="Say thanks with a tip" class="btn sec hidden"><svg class="ic t-tip" aria-hidden="true"><use href="#i-heart"/></svg><span>TIP</span></button>
       </nav>
       </div>
       <div class="menu-b">
-      <button id="era" class="era" aria-label="Open the Journey">
-        <span class="era-top"><span class="era-tag">ERA</span><b id="era-name">Fossil</b><span class="era-go">JOURNEY <b id="era-count">0/45</b> ›</span></span>
+      <button id="era" data-tip="Stages, medals and bosses" class="era" aria-label="Open the Journey">
+        <span class="era-top"><span class="era-tag">ERA</span><b id="era-name">Fossil</b><span class="era-go">JOURNEY <b id="era-count">0/108</b> ›</span></span>
+        <span id="era-next" class="era-next"></span>
         <span class="bar-p era-bar"><i id="era-bar"></i></span>
         <small id="era-sub" class="era-sub"></small>
       </button>
@@ -126,7 +127,7 @@
         <h3>MISSIONS</h3>
         <ul id="missions-list"></ul>
       </div>
-      <button id="btn-privacy" class="link menu-foot hidden">Privacy</button>
+      <button id="btn-privacy" data-tip="What gets saved" class="link menu-foot hidden">Privacy</button>
       </div>
     </div>
   </section>
@@ -136,9 +137,9 @@
       <h2>CONTINUE?</h2>
       <div id="cont-ring"><span id="cont-num">5</span></div>
       <div class="cont-score"><b id="cont-score">0</b><small id="cont-best"></small></div>
-      <button id="btn-revive" class="btn big green">REVIVE<small id="revive-sub">clears nearby ghosts</small></button>
+      <button id="btn-revive" data-tip="Cheat death. Carry on." class="btn big green">REVIVE<small id="revive-sub">clears nearby ghosts</small></button>
       <div class="acts">
-        <button id="btn-skip" class="btn sec"><span>NO THANKS</span></button>
+        <button id="btn-skip" data-tip="Accept your fate" class="btn sec"><span>NO THANKS</span></button>
       </div>
     </div>
   </section>
@@ -163,11 +164,11 @@
       </div>
       <div class="over-b">
       <ul id="over-news" class="news hidden" aria-label="Unlocked"></ul>
-      <div id="over-goal" class="goal hidden">
-        <span class="goal-top"><small>CLOSEST GOAL</small><span id="goal-note"></span></span>
+      <button id="over-goal" data-tip="Go and win it now" class="goal hidden">
+        <span class="goal-top"><small id="goal-label">CLOSEST GOAL</small><span id="goal-note"></span></span>
         <b id="goal-text"></b>
         <span class="bar-p"><i id="goal-bar"></i></span>
-      </div>
+      </button>
       <div class="unlock-row">
         <button id="over-unlock" class="unlock" aria-label="Open customise">
           <i id="ul-sw" class="sw"></i>
@@ -183,18 +184,18 @@
       <div id="over-lb" class="over-lb hidden">
         <form id="name-form" class="name-form hidden">
           <input id="name-input" maxlength="14" placeholder="Name for the leaderboard" autocomplete="off" spellcheck="false" aria-label="Leaderboard name">
-          <button class="chip" type="submit">Join</button>
+          <button class="chip" type="submit" data-tip="Get on the board">Join</button>
         </form>
-        <button id="lb-status" class="lb-line"></button>
+        <button id="lb-status" data-tip="Open the leaderboard" class="lb-line"></button>
         <p id="lb-note" class="lb-note hidden">Your name, score and replay are shown publicly for about a week.</p>
       </div>
       <button id="btn-again" class="btn big">PLAY AGAIN</button>
       <div class="acts tiles">
-        <button id="btn-share" class="btn sec"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3.5M8.2 7.3 12 3.5l3.8 3.8"/><path d="M8.5 10.5H7a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5a2 2 0 0 0-2-2h-1.5"/></svg><span>SHARE</span></button>
-        <button id="btn-watch" class="btn sec"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.34 6.34A8 8 0 1 0 12 4"/><path d="M14.4 1.7 12 4l2.4 2.3"/><path class="f" d="M10.3 8.9v6.2l5-3.1z"/></svg><span>REPLAY</span></button>
-        <button id="btn-retry" class="btn sec hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.34 6.34A8 8 0 1 0 12 4"/><path d="M14.4 1.7 12 4l2.4 2.3"/></svg><span>RETRY</span></button>
-        <button id="btn-stages" class="btn sec hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18" r="2.5"/><circle cx="12" cy="11" r="2.5"/><circle cx="18.5" cy="5" r="2.5"/><path d="M7.3 16.2 10.2 13M13.9 9.4l2.7-2.6"/></svg><span>STAGES</span></button>
-        <button id="btn-over-menu" class="btn sec"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.8 11 12 3.8l8.2 7.2"/><path d="M6.2 9.2V20h11.6V9.2"/><path d="M10 20v-5h4v5"/></svg><span>MENU</span></button>
+        <button id="btn-share" data-tip="Show off this run" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span>SHARE</span></button>
+        <button id="btn-watch" data-tip="See what went wrong" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-film"/></svg><span>REPLAY</span></button>
+        <button id="btn-retry" data-tip="Same stage, fresh start" class="btn sec hidden"><svg class="ic" aria-hidden="true"><use href="#i-retry"/></svg><span>RETRY</span></button>
+        <button id="btn-stages" data-tip="Back to the stage map" class="btn sec hidden"><svg class="ic" aria-hidden="true"><use href="#i-trail"/></svg><span>STAGES</span></button>
+        <button id="btn-over-menu" data-tip="Back to the menu" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span>MENU</span></button>
       </div>
       </div>
     </div>
@@ -206,11 +207,11 @@
       <h2 id="we-title">REPLAY OVER</h2>
       <div id="we-score" class="score">0</div>
       <p id="we-sub" class="sub"></p>
-      <button id="btn-we-play" class="btn big">BEAT IT</button>
-      <button id="btn-we-haunt" class="btn big daily mode hidden"><span id="we-haunt-title" class="mode-title">PLAY INSIDE THIS RUN</span><small id="we-haunt-sub">Their path becomes a ghost you must dodge</small></button>
+      <button id="btn-we-play" data-tip="Your turn on this level" class="btn big">BEAT IT</button>
+      <button id="btn-we-haunt" data-tip="Dodge their ghost too" class="btn big daily mode hidden"><span id="we-haunt-title" class="mode-title">PLAY INSIDE THIS RUN</span><small id="we-haunt-sub">Their path becomes a ghost you must dodge</small></button>
       <div class="acts tiles">
-        <button id="btn-we-again" class="btn sec"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.34 6.34A8 8 0 1 0 12 4"/><path d="M14.4 1.7 12 4l2.4 2.3"/><path class="f" d="M10.3 8.9v6.2l5-3.1z"/></svg><span>WATCH AGAIN</span></button>
-        <button id="btn-we-menu" class="btn sec"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.8 11 12 3.8l8.2 7.2"/><path d="M6.2 9.2V20h11.6V9.2"/><path d="M10 20v-5h4v5"/></svg><span>MENU</span></button>
+        <button id="btn-we-again" data-tip="Once more, from the top" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-film"/></svg><span>WATCH AGAIN</span></button>
+        <button id="btn-we-menu" data-tip="Back to the menu" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span>MENU</span></button>
       </div>
     </div>
   </section>
@@ -218,37 +219,37 @@
   <section id="board" class="screen hidden">
     <div class="panel fixed">
       <div class="panel-head">
-        <button id="btn-board-back" class="chip" aria-label="Back">←</button>
+        <button id="btn-board-back" data-tip="Go back. It's safe here." class="chip" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
         <h2 id="board-title">DAILY</h2>
         <span></span>
       </div>
       <div class="tabs" id="board-tabs">
-        <button data-day="today" class="on">TODAY</button>
-        <button data-day="yesterday">YESTERDAY</button>
+        <button data-day="today" data-tip="Who rules today" class="on">TODAY</button>
+        <button data-day="yesterday" data-tip="How yesterday ended">YESTERDAY</button>
       </div>
       <ol id="board-list" class="scroll"></ol>
       <div id="board-me" class="board-me hidden"></div>
       <p id="board-status" class="board-status"></p>
       <form id="rename-form" class="name-form rename hidden">
         <input id="rename-input" maxlength="14" placeholder="New leaderboard name" autocomplete="off" spellcheck="false" aria-label="New leaderboard name">
-        <button class="chip" type="submit">Save</button>
+        <button class="chip" type="submit" data-tip="Make it official">Save</button>
       </form>
-      <button id="btn-board-play" class="btn big daily">PLAY DAILY CHALLENGE</button>
+      <button id="btn-board-play" data-tip="Climb this list" class="btn big daily">PLAY DAILY CHALLENGE</button>
     </div>
   </section>
 
   <section id="shop" class="screen hidden">
     <div class="panel fixed">
       <div class="panel-head">
-        <button id="btn-shop-back" class="chip" aria-label="Back">←</button>
+        <button id="btn-shop-back" data-tip="Go back. It's safe here." class="chip" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
         <h2>CUSTOMISE</h2>
         <span class="chip coins"><i class="coin"></i><b id="shop-coins">0</b></span>
       </div>
       <div class="tabs" id="shop-tabs">
-        <button data-tab="trail" class="on">YOU</button>
-        <button data-tab="ghost">YOUR PAST</button>
-        <button data-tab="rift">RIFT</button>
-        <button data-tab="sound">SOUND</button>
+        <button data-tab="trail" data-tip="Your ship and colour" class="on">YOU</button>
+        <button data-tab="ghost" data-tip="Dress up your ghosts">YOUR PAST</button>
+        <button data-tab="rift" data-tip="Where your ghosts step out">RIFT</button>
+        <button data-tab="sound" data-tip="Pick your song">SOUND</button>
       </div>
       <div id="shop-season" class="season hidden"></div>
       <p id="shop-note" class="shop-note hidden">The rift is where your past selves step out</p>
@@ -259,13 +260,13 @@
   <section id="records" class="screen hidden">
     <div class="panel fixed">
       <div class="panel-head">
-        <button id="btn-records-back" class="chip" aria-label="Back">←</button>
+        <button id="btn-records-back" data-tip="Go back. It's safe here." class="chip" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
         <h2>RECORDS</h2>
         <span id="records-count" class="rec-count"></span>
       </div>
       <div class="tabs" id="records-tabs">
-        <button data-tab="runs" class="on">BEST RUNS</button>
-        <button data-tab="log">LOGBOOK</button>
+        <button data-tab="runs" data-tip="Your top five" class="on">BEST RUNS</button>
+        <button data-tab="log" data-tip="Feats that pay coins">LOGBOOK</button>
       </div>
       <div id="rec-form" class="form hidden">
         <svg id="form-svg" class="spark" viewBox="0 0 132 34" width="132" height="34" aria-hidden="true"></svg>
@@ -279,17 +280,24 @@
   <section id="journey" class="screen hidden">
     <div class="panel">
       <div class="panel-head">
-        <button id="btn-journey-back" class="chip" aria-label="Back">←</button>
+        <button id="btn-journey-back" data-tip="Go back. It's safe here." class="chip" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
         <h2>JOURNEY</h2>
         <span id="journey-count" class="rec-count"></span>
       </div>
+      <div id="j-eras" class="j-eras" role="group" aria-label="Eras"></div>
       <div class="j-body">
-        <div id="journey-list" class="j-list"></div>
+        <div id="j-map" class="j-map">
+          <canvas id="j-art" aria-hidden="true"></canvas>
+          <div class="j-top"><b id="j-era"></b><small id="j-note"></small></div>
+          <div id="j-path" class="j-path"></div>
+        </div>
         <div class="stage">
-          <div class="stage-top"><b id="stage-name"></b><span id="stage-medals" class="stage-md" aria-label="Medal targets"></span></div>
+          <div class="stage-top"><b id="stage-name"></b><small id="stage-best"></small></div>
+          <span id="stage-tags" class="stage-tags"></span>
           <span id="stage-goal" class="stage-goal"></span>
+          <span id="stage-medals" class="stage-md" aria-label="Medal targets"></span>
           <p id="stage-tip" class="stage-tip"></p>
-          <button id="btn-stage-play" class="btn big">PLAY</button>
+          <button id="btn-stage-play" data-tip="Go and get that medal" class="btn big">PLAY</button>
         </div>
       </div>
     </div>
@@ -299,13 +307,14 @@
     <div class="panel center">
       <h2>PAUSED</h2>
       <section class="guide pause-guide" aria-label="Field guide">
-        <div class="guide-head"><span class="side-title">FIELD GUIDE</span><span class="guide-key">◆ GRAB</span></div>
+        <div class="guide-head"><span class="side-title">FIELD GUIDE</span><span class="guide-key"><svg class="ic tiny" aria-hidden="true"><use href="#i-gem"/></svg>GRAB</span></div>
         <ul id="pause-guide-list" class="guide-list"></ul>
       </section>
-      <button id="btn-resume" class="btn big">RESUME</button>
+      <button id="btn-resume" data-tip="Back to dodging yourself" class="btn big">RESUME</button>
       <div class="acts tiles">
-        <button id="btn-pause-settings" class="btn sec"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/><circle cx="12" cy="12" r="3"/></svg><span>SETTINGS</span></button>
-        <button id="btn-pause-menu" class="btn sec warn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20h7"/><path d="M10.5 12h10M17 8.5l3.5 3.5-3.5 3.5"/></svg><span>QUIT RUN</span></button>
+        <button id="btn-pause-settings" data-tip="Tweak how it feels" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span>SETTINGS</span></button>
+        <button id="btn-pause-retry" data-tip="Pretend that never happened" class="btn sec hidden"><svg class="ic" aria-hidden="true"><use href="#i-retry"/></svg><span>RESTART</span></button>
+        <button id="btn-pause-menu" data-tip="Give up. Nobody saw." class="btn sec warn"><svg class="ic" aria-hidden="true"><use href="#i-exit"/></svg><span>QUIT RUN</span></button>
       </div>
     </div>
   </section>
@@ -313,7 +322,7 @@
   <section id="settings" class="screen hidden">
     <div class="panel">
       <div class="panel-head">
-        <button id="btn-settings-back" class="chip" aria-label="Back">←</button>
+        <button id="btn-settings-back" data-tip="Go back. It's safe here." class="chip" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
         <h2>SETTINGS</h2>
         <span></span>
       </div>
@@ -323,11 +332,13 @@
   </section>
 
   <div id="toasts"></div>
+  <div id="tip" role="tooltip"></div>
 
   <script src="src/config.js"></script>
   <script src="src/sim.js"></script>
   <script src="src/replay.js"></script>
   <script src="src/stages.js"></script>
+  <script src="src/icons.js"></script>
   <script src="src/storage.js"></script>
   <script src="src/audio.js"></script>
   <script src="src/leaderboard.js"></script>

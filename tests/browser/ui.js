@@ -108,7 +108,8 @@ test('menu renders with era card, missions and no nemesis yet', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await vis(p, '#menu');
   check((await txt(p, '#era-name')) === 'Fossil', 'fresh player starts at Fossil');
-  check(/^JOURNEY 0\/45/.test(await txt(p, '.era-go')), 'the era card leads to the Journey');
+  check(/^JOURNEY 0\/108/.test(await txt(p, '.era-go')), 'the era card leads to the Journey');
+  check((await txt(p, '#era-next')) === 'NEXT First steps · grab 5 gems', 'and names the next stage: ' + (await txt(p, '#era-next')));
   check(/^\d+m( \d+s)? to Stone Age and the Flint ship$/.test(await txt(p, '#era-sub')), 'era says what comes next: ' + (await txt(p, '#era-sub')));
   check((await p.locator('#missions-list li').count()) === 3, 'three missions, no nemesis line');
   check((await p.locator('.m-nem').count()) === 0, 'no nemesis line before any deaths');
@@ -191,7 +192,7 @@ test('tampered save does not crash or grant anything odd', async (cfg) => {
   await p.goto(BASE + '?mocklb=12&lat=20');
   await vis(p, '#menu');
   check((await txt(p, '#coins')) === '0', 'string coins ignored');
-  check((await txt(p, '#era-name')) === 'Time Lord', 'clamped era is valid');
+  check((await txt(p, '#era-name')) === 'End of Time', 'clamped era is valid');
   check(/Past You #3/.test(await txt(p, '.m-nem')), 'kills clamped, still a sane nemesis line');
   await p.click('#btn-daily');
   await vis(p, '#hint');
@@ -1269,6 +1270,8 @@ test('records: best runs are kept, watchable, and the logbook fills in', async (
   await sleep(350);
   await tapTarget(p, '.hall-share');
   await noOverflow(p);
+  const pair = await p.evaluate(() => ['.hall-play', '.hall-share'].map((q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.width, b.height, b.top]; }));
+  check(JSON.stringify(pair[0]) === JSON.stringify(pair[1]) && pair[0][0] >= 44, 'play and share are the same size and level: ' + JSON.stringify(pair));
   await shot(p, 'records-runs');
   await p.click('.hall-row');
   await vis(p, '#watchbar');
@@ -1280,6 +1283,12 @@ test('records: best runs are kept, watchable, and the logbook fills in', async (
   const got = await p.locator('#records-list .log.got').count();
   check((await txt(p, '#records-count')) === `${got}/14`, 'logbook count');
   await noOverflow(p);
+  const sizes = await p.evaluate(() => {
+    const row = document.querySelector('#records-list .log:not(.got)'), mid = (b) => b.top + b.height / 2;
+    const tick = row.querySelector('.log-ic').getBoundingClientRect(), coin = row.querySelector('.coin').getBoundingClientRect(), pay = row.querySelector('.m-reward').getBoundingClientRect();
+    return { tick: tick.width, coin: coin.width, off: Math.abs(mid(tick) - mid(coin)), pay: Math.abs(mid(pay) - mid(coin)) };
+  });
+  check(sizes.tick === sizes.coin && sizes.off < 2 && sizes.pay < 2, 'the coin matches the tick circle: ' + JSON.stringify(sizes));
   await shot(p, 'records-logbook');
   await p.click('#btn-records-back');
   await vis(p, '#menu');
@@ -1368,11 +1377,13 @@ test('songs: listen before you buy, buy, use, and match my era', async (cfg) => 
   const row = (id) => `.track[data-id=${id}]`;
   await p.click('#btn-shop');
   await p.click('#shop-tabs [data-tab=sound]');
-  check(await p.locator('.track').count() === 6, 'five songs and match my era');
+  check(await p.locator('.track').count() === 9, 'eight songs and match my era');
   check(/Synth Wave/.test(await txt(p, row('auto'))), 'names the era song');
   check(/Unlocks in the Industrial era/.test(await txt(p, row('portal'))), 'says when a song unlocks');
+  check(/Unlocks with your first boss/.test(await txt(p, row('boss'))), 'the boss song says how to get it');
   await sleep(400);
-  for (const id of ['auto', 'portal', 'spacelife']) await tapTarget(p, row(id) + ' .track-main');
+  for (const id of ['auto', 'portal', 'spacelife', 'boss']) { await p.locator(row(id)).scrollIntoViewIfNeeded(); await tapTarget(p, row(id) + ' .track-main'); }
+  await p.locator(row('spacelife')).scrollIntoViewIfNeeded();
   await tapTarget(p, row('spacelife') + ' .track-buy');
   await noOverflow(p);
   await shot(p, 'shop-sound');
@@ -1621,13 +1632,170 @@ async function pilot(p) {
   });
 }
 
+test('icons: one set everywhere, all of them drawn, no font symbols left', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, seen: ALL_SEEN, log: { gate: true } }), '?mocklb=12&lat=20');
+  const audit = async (where) => {
+    const bad = await p.evaluate(() => {
+      const out = [];
+      for (const u of document.querySelectorAll('use')) {
+        const t = document.querySelector(u.getAttribute('href'));
+        if (!t) { out.push('missing ' + u.getAttribute('href')); continue; }
+        const b = u.closest('svg').getBoundingClientRect();
+        if (b.width && (b.width < 8 || !u.getBBox().width)) out.push('empty ' + u.getAttribute('href'));
+      }
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) { const n = w.currentNode; if (!/SCRIPT|STYLE/.test(n.parentNode.tagName) && /[^\u0000-\u00ff\u2010-\u203a]/.test(n.data)) out.push('symbol in ' + n.data.trim().slice(0, 30)); }
+      return out;
+    });
+    check(!bad.length, where + ': ' + bad.join(', '));
+  };
+  await audit('menu');
+  check(await p.evaluate(() => Object.keys(PS.ICONS).every((k) => { const b = document.querySelector('#i-' + k + ' path'); return b && b.getAttribute('d').length > 20; })), 'every icon has a shape');
+  for (const [open, back] of [['#btn-shop', '#btn-shop-back'], ['#btn-records', '#btn-records-back'], ['#era', '#btn-journey-back'], ['#btn-board', '#btn-board-back'], ['#btn-settings', '#btn-settings-back']]) {
+    await p.click(open);
+    await sleep(350);
+    if (open === '#btn-shop') { for (const t of ['trail', 'ghost', 'rift', 'sound']) { await p.click(`#shop-tabs [data-tab=${t}]`); await audit('shop ' + t); } }
+    await audit(open);
+    await noOverflow(p);
+    await shot(p, 'icons-' + open.slice(1));
+    await p.click(back);
+    await vis(p, '#menu');
+  }
+  await p.click('#btn-mute');
+  check(await p.locator('#btn-mute .snd-off').isVisible() && !(await p.locator('#btn-mute .snd-on').isVisible()), 'the speaker shows it is muted');
+  await shot(p, 'icons-muted');
+  await p.click('#btn-play');
+  await vis(p, '#hint');
+  await audit('hint');
+  const keys = await p.evaluate(() => {
+    const host = document.querySelector('.hint-text'), k = host.querySelector('kbd').getBoundingClientRect(), a = host.querySelector('kbd .ic').getBoundingClientRect();
+    const r = document.createRange();
+    const w = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+    while (w.nextNode() && !/start/.test(w.currentNode.data));
+    r.selectNodeContents(w.currentNode);
+    const t = [...r.getClientRects()].pop();
+    return { text: Math.abs(k.top + k.height / 2 - t.top - t.height / 2), inside: Math.abs(k.top + k.height / 2 - a.top - a.height / 2) };
+  });
+  check(keys.text < 2 && keys.inside < 1, 'key caps sit on the line of text: ' + JSON.stringify(keys));
+  await shot(p, 'icons-hint');
+  return p;
+}, { timeout: 40000 });
+
+const tipOn = (p) => p.evaluate(() => { const t = document.querySelector('#tip'); return t.classList.contains('on') ? t.textContent : ''; });
+const untipped = (p) => p.evaluate(() => {
+  const out = [];
+  for (const b of document.querySelectorAll('button')) {
+    if (!b.getClientRects().length || b.disabled) continue;
+    const t = b.dataset.tip || '';
+    if (!t || t.length > 44 || /undefined|null|NaN|[<>]/.test(t)) out.push((b.id || b.className || b.textContent) + ': "' + t + '"');
+  }
+  for (const e of document.querySelectorAll('[title]')) out.push('browser tooltip on ' + (e.id || e.className));
+  return out;
+});
+
+test('tooltips: every button has a short one, on every screen', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, seen: ALL_SEEN, log: { gate: true }, name: 'Zed' }), '?bot=1&seed=197&ff=300&go=over&mocklb=12&lat=20');
+  const all = async (where) => { const bad = await untipped(p); check(!bad.length, where + ': ' + bad.join(', ')); };
+  await vis(p, '#over');
+  await sleep(600);
+  await all('over');
+  await p.click('#btn-watch');
+  await vis(p, '#watchbar');
+  await all('watch');
+  await p.click('#btn-watch-exit');
+  await vis(p, '#menu');
+  await sleep(400);
+  await all('menu');
+  for (const [to, back, tabs] of [['#btn-shop', '#btn-shop-back', '#shop-tabs button'], ['#btn-records', '#btn-records-back', '#records-tabs button'], ['#era', '#btn-journey-back', '.j-tab'], ['#btn-board', '#btn-board-back', '#board-tabs button'], ['#btn-settings', '#btn-settings-back', '']]) {
+    await p.click(to);
+    await sleep(300);
+    await all(to);
+    for (let i = 0; tabs && i < await p.locator(tabs).count(); i++) { await p.locator(tabs).nth(i).click(); await sleep(150); await all(to + ' tab ' + i); }
+    await p.click(back);
+    await vis(p, '#menu');
+  }
+  await p.goto(BASE + '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  await p.click('#era');
+  await p.click('#btn-stage-play');
+  await vis(p, '#hint');
+  await startInput(p);
+  await sleep(300);
+  await p.click('#btn-pause');
+  await vis(p, '#pause');
+  await all('stage pause');
+  await p.goto(BASE + '?bot=1&seed=197&ff=300&go=continue');
+  await vis(p, '#continue');
+  await sleep(600);
+  await all('revive');
+  return p;
+}, { timeout: 60000 });
+
+test('tooltips: mouse and keyboard get them, touch never does, and they stay out of the way', async (cfg) => {
+  const p = await open(cfg, base, '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  await sleep(500);
+  if (cfg === 'phone') {
+    await p.locator('#btn-mute').tap();
+    await sleep(600);
+    check(!(await tipOn(p)), 'a tap shows no tooltip');
+    return p;
+  }
+  const inside = () => p.evaluate(() => { const b = document.querySelector('#tip').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; });
+  await p.hover('#btn-shop');
+  check(!(await tipOn(p)), 'it waits a moment');
+  check(await until(p, () => document.querySelector('#tip').classList.contains('on')), 'then it shows');
+  check((await tipOn(p)) === 'New looks and songs', 'the tip: ' + (await tipOn(p)));
+  await sleep(200);
+  await shot(p, 'tip-shop');
+  for (const [q, word] of [['#btn-settings', 'Tweak how it feels'], ['#btn-mute', 'Shh. Sound off.'], ['#btn-play', 'New level, new mistakes']]) {
+    await p.hover(q);
+    await sleep(550);
+    check((await tipOn(p)) === word && await inside(), q + ' on screen: ' + (await tipOn(p)));
+    await shot(p, 'tip-' + q.slice(1));
+  }
+  await p.click('#btn-mute');
+  check(!(await tipOn(p)), 'a click puts it away');
+  await p.mouse.move(5, 400);
+  await p.hover('#btn-mute');
+  await sleep(550);
+  check((await tipOn(p)) === 'Bring the noise back', 'it follows the state');
+  await p.mouse.move(5, 400);
+  await sleep(80);
+  check(!(await tipOn(p)), 'leaving hides it');
+  await p.focus('#btn-mute');
+  if (BROWSER !== 'webkit') {
+    await p.keyboard.press('Tab');
+    await sleep(600);
+    check((await tipOn(p)) === 'Tweak how it feels', 'tabbing shows it: ' + (await tipOn(p)));
+    check((await p.getAttribute('#btn-settings', 'aria-describedby')) === 'tip', 'and screen readers can find it');
+  }
+  await p.click('#btn-shop');
+  await p.locator('#shop-grid .skin.poor').first().scrollIntoViewIfNeeded();
+  await sleep(500);
+  const card = await p.locator('#shop-grid .skin.poor').first().boundingBox();
+  await p.mouse.move(card.x + 20, card.y + 20);
+  await p.mouse.move(card.x + 24, card.y + 24);
+  await sleep(600);
+  check(/^[\d,]+ coins short$/.test(await tipOn(p)), 'a skin says what is missing: ' + (await tipOn(p)));
+  await shot(p, 'tip-poor');
+  await p.click('#btn-shop-back');
+  await p.hover('#btn-play');
+  await sleep(550);
+  await p.click('#btn-play');
+  await sleep(600);
+  check(!(await tipOn(p)), 'nothing in the way of a run');
+  return p;
+});
+
 test('journey: opens from the era card, explains locks, starts a stage', async (cfg) => {
   const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 120, seen: ALL_SEEN }), '?mocklb=12&lat=20');
   await vis(p, '#menu');
   await p.click('#era');
   await vis(p, '#journey');
-  check((await p.locator('#journey .node').count()) === 15, 'fifteen stages');
-  check((await p.locator('#journey .node:not(.shut)').count()) === 4, 'four of them open for a new player');
+  check((await p.locator('.j-tab').count()) === 8 && (await p.locator('.j-tab.shut').count()) === 7, 'eight eras, one open');
+  check(await p.evaluate(() => { const l = [...document.querySelectorAll('.j-tab .ic')].map((i) => i.querySelector('use').getAttribute('href')); return new Set(l).size === 8 && [...document.querySelectorAll('.j-tab .ic')].every((i) => { const a = i.getBoundingClientRect(), b = i.parentNode.getBoundingClientRect(); return a.width > 20 && a.left > b.left && a.right < b.right; }); }), 'every era has its own icon, inside its tab');
+  check((await p.locator('#journey .node').count()) === 5 && (await p.locator('#journey .node:not(.shut)').count()) === 4, 'four of them open for a new player');
   check((await txt(p, '#stage-name')) === 'First steps', 'the next stage is picked for you');
   check((await txt(p, '#stage-goal')) === 'Grab 5 gems for bronze', 'goal: ' + (await txt(p, '#stage-goal')));
   await noOverflow(p);
@@ -1636,8 +1804,12 @@ test('journey: opens from the era card, explains locks, starts a stage', async (
   check(/Win a bronze on the other four/.test(await txt(p, '#stage-tip')) && await p.locator('#btn-stage-play').isDisabled(), 'the boss says how to open it');
   await p.keyboard.press('Enter');
   check(await p.locator('#journey').isVisible(), 'a locked stage cannot be started from the keyboard');
-  await p.click('.node[data-id=stone1]');
-  check(/Survive 3m more to reach the Stone Age/.test(await txt(p, '#stage-tip')), 'a closed era says how long: ' + (await txt(p, '#stage-tip')));
+  await p.click('.j-tab[data-era="1"]');
+  check((await txt(p, '#j-era')) === 'Stone Age' && (await txt(p, '#j-note')) === 'Locked', 'a closed era can be looked at');
+  check((await txt(p, '#stage-tip')) === 'Beat Old bones, the Fossil boss, or survive 3m more.', 'and names both keys: ' + (await txt(p, '#stage-tip')));
+  await noOverflow(p);
+  await shot(p, 'journey-locked');
+  await p.click('.j-tab[data-era="0"]');
   await p.click('.node[data-id=fossil3]');
   await p.click('#btn-stage-play');
   await vis(p, '#hint');
@@ -1700,9 +1872,9 @@ test('journey: a stage flown with real key presses ends in a win screen', async 
 test('journey: losing a stage retries it at once, with medals kept', async (cfg) => {
   const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 0, seen: ALL_SEEN }), '?bot=1&once=1&stage=fossil1&ff=120&mocklb=12&lat=20');
   await vis(p, '#over', 12000);
-  check(/^KILLED BY PAST YOU #\d+$/.test(await txt(p, '#over-title')), 'title: ' + (await txt(p, '#over-title')));
+  check((await txt(p, '#over-title')) === 'SILVER WON' && /^Past You #\d+ got you after that\.$/.test(await txt(p, '#over-sub')), 'passing comes first: ' + (await txt(p, '#over-title')) + ' / ' + (await txt(p, '#over-sub')));
   await until(p, () => document.getElementById('over-score').textContent === '9', null, 3000);
-  check((await txt(p, '#over-best')) === 'gems' && /SILVER\s*5 more for gold/.test(await txt(p, '#over-medal')), 'medal line: ' + (await txt(p, '#over-medal')));
+  check((await txt(p, '#over-best')) === 'gems' && /SILVER\s*\+75\s*5 more for gold/.test(await txt(p, '#over-medal')), 'medal line: ' + (await txt(p, '#over-medal')));
   check((await save(p)).stages.fossil1 === 2, 'silver saved');
   await sleep(600);
   await p.click('#btn-retry');
@@ -1734,7 +1906,7 @@ test('journey: the boss is you, and a retry goes straight to round 2', async (cf
   check(end > 600, 'the rival is the whole first round');
   await noOverflow(p);
   await shot(p, 'boss-round-2');
-  check(/Turn away first/.test(await txt(p, '#hint-extra')), 'and warns about the shared start');
+  check(/leaves a second after you/.test(await txt(p, '#hint-extra')), 'and says when it leaves');
   await startInput(p);
   await p.evaluate(() => { window.__sim.phaseUntil = 260; });
   await until(p, () => window.__sim.step > 200, null, 6000);
@@ -1877,13 +2049,335 @@ test('journey fits every window size, with touchable stages', async (cfg) => {
   for (const [w, h] of FIT_SIZES[cfg]) {
     await p.setViewportSize({ width: w, height: h });
     await sleep(150);
-    await fitsWindow(p, `${w}x${h}`);
-    await noOverflow(p);
-    for (const id of ['fossil1', 'stone3', 'bronze5']) await tapTarget(p, `.node[data-id=${id}]`);
+    for (let era = 0; era < 8; era++) {
+      if (era) await p.keyboard.press('ArrowDown'); else await p.click('.j-tab[data-era="0"]');
+      check(await p.evaluate((e) => document.querySelector('.j-tab.on').dataset.era === String(e), era), 'era ' + era);
+      for (const id of await p.evaluate(() => [...document.querySelectorAll('.node')].map((n) => n.dataset.id))) {
+        await tapTarget(p, `.node[data-id=${id}]`);
+        await p.evaluate((x) => document.querySelector(`.node[data-id=${x}]`).click(), id);
+        await fitsWindow(p, `${id} at ${w}x${h}`);
+        await noOverflow(p);
+      }
+      const tab = await p.evaluate((e) => { const el = document.querySelector(`.j-tab[data-era="${e}"]`), b = el.getBoundingClientRect(); return [b.width, b.height, el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))]; }, era);
+      check(tab[0] >= 28 && tab[1] >= 44 && tab[2], `era tab at ${w}x${h}: ` + tab);
+    }
     await shot(p, `fit-journey-${w}x${h}`);
   }
   return p;
+}, { timeout: 120000 });
+
+const ALL_BRONZE = Object.fromEntries(require('../../src/stages.js').STAGES.filter((x) => !x.loop).map((x) => [x.id, 1]));
+const veteran = (o) => Object.assign({}, base, { v: 2, games: 200, best: 5000, lifeSec: 40000, era: 7, seen: Object.assign({ journey: true }, ALL_SEEN), stages: ALL_BRONZE }, o);
+async function pickStage(p, id) {
+  await p.evaluate((x) => { const s = PS.STAGES.find((q) => q.id === x), t = document.querySelector(`.j-tab[data-era="${s.era}"]`); if (!t.classList.contains('on')) t.click(); }, id);
+  await p.click(`.node[data-id=${id}]`);
+}
+async function flyStage(p, id) {
+  await pickStage(p, id);
+  await p.click('#btn-stage-play');
+  await onStart(p);
+}
+async function onStart(p) {
+  await vis(p, '#hint');
+  await until(p, () => !window.__sim || window.__sim.step === 0);
+}
+
+test('journey map: keys and swipes move through eras and stages', async (cfg) => {
+  const p = await open(cfg, veteran(), '?mocklb=12&lat=20');
+  await p.click('#era');
+  await vis(p, '#journey');
+  check((await txt(p, '#stage-name')) === 'Time Loop', 'what is left is picked: ' + (await txt(p, '#stage-name')));
+  await p.keyboard.press('ArrowLeft');
+  check((await txt(p, '#stage-name')) === 'Three of you' && (await txt(p, '#j-era')) === 'Time Lord', 'left crosses into the era before');
+  await p.keyboard.press('ArrowUp');
+  check((await txt(p, '#j-era')) === 'Atomic Age', 'up goes one era back');
+  for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowUp');
+  check((await txt(p, '#j-era')) === 'Fossil', 'and stops at the first');
+  await p.keyboard.press('ArrowLeft');
+  check((await txt(p, '#stage-name')) === 'First steps', 'nothing before the first stage');
+  await sleep(500);
+  const box = await p.locator('#j-map').boundingBox(), y = box.y + box.height - 8, drag = async (from, to) => { await p.mouse.move(box.x + box.width * from, y); await p.mouse.down(); await p.mouse.move(box.x + box.width * to, y, { steps: 4 }); await p.mouse.up(); };
+  await drag(0.8, 0.2);
+  check((await txt(p, '#j-era')) === 'Stone Age', 'swipe left for the next era');
+  await drag(0.2, 0.8);
+  check((await txt(p, '#j-era')) === 'Fossil', 'swipe right for the one before');
+  await drag(0.5, 0.46);
+  check((await txt(p, '#j-era')) === 'Fossil', 'a small slip changes nothing');
+  await p.keyboard.press('ArrowRight');
+  await p.keyboard.press('Enter');
+  await vis(p, '#hint');
+  check((await txt(p, '#hud-mode')) === 'STAGE 2', 'enter plays the picked stage');
+  return p;
 });
+
+test('journey: every stage starts with its own twists, look and copy', async (cfg) => {
+  const p = await open(cfg, veteran(), '?mocklb=12&lat=20');
+  await tapDraw(p);
+  const list = await p.evaluate(() => PS.STAGES.map((s) => ({ id: s.id, era: PS.ERAS[s.era].id, mods: s.mods || [], perks: (s.perks || []).length, limit: s.limit || 0, boss: !!s.boss })));
+  await p.click('#era');
+  for (const st of list) {
+    await flyStage(p, st.id);
+    await startInput(p);
+    await until(p, () => window.__sim && window.__sim.step > 6, null, 5000);
+    const got = await p.evaluate(() => { const s = window.__sim; return { era: PS.Render.eraId, open: s.warping, live: s.voltOn, hunt: s.hunting, haste: s.hasted, rush: s.twist === 'rush', short: s.twist === 'short', dark: !!window.__opts.dark, perks: document.querySelectorAll('#perks i').length, time: parseFloat(document.getElementById('hud-time').textContent), rules: s.rules }; });
+    check(got.era === st.era && got.rules === 5, `${st.id} wears its era: ${got.era}`);
+    for (const m of ['open', 'live', 'hunt', 'haste', 'rush', 'short', 'dark']) check(!!got[m] === st.mods.includes(m), `${st.id} ${m}: ` + JSON.stringify(got));
+    check(got.perks === st.perks, `${st.id} shows ${st.perks} perks: ${got.perks}`);
+    check(st.limit ? got.time > st.limit - 3 : got.time < 3, `${st.id} clock ${got.time}`);
+    await noOverflow(p);
+    await shot(p, 'play-' + st.id);
+    await p.click('#btn-pause');
+    await vis(p, '#pause');
+    await p.click('#btn-pause-menu');
+    await vis(p, '#journey');
+    check((await p.evaluate(() => document.querySelector('.node.on').dataset.id)) === st.id, 'back on the same stage');
+  }
+  await p.keyboard.press('Escape');
+  await vis(p, '#menu');
+  await until(p, () => PS.Render.eraId === 'end', null, 3000);
+  return p;
+}, { timeout: 120000 });
+
+test('journey: beating a boss opens the next era and hands over a ship', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, coins: 0, lifeSec: 0, seen: ALL_SEEN, stages: BRONZES }), '?mocklb=12&lat=20');
+  await tapDraw(p);
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=trail]');
+  check(/BOSS/.test(await txt(p, '.shape[data-id=lancer]')), 'the shop marks boss prizes');
+  await p.click('.shape[data-id=lancer]');
+  await p.locator('.toast', { hasText: 'Beat Old bones, the Fossil boss' }).waitFor();
+  await p.click('#btn-shop-back');
+  await p.click('#era');
+  check((await txt(p, '#stage-name')) === 'Old bones', 'the boss is next');
+  await p.click('#btn-stage-play');
+  await onStart(p);
+  await startInput(p);
+  await until(p, () => window.__sim.step > 20);
+  await p.evaluate(() => { const s = window.__sim; s.phaseUntil = 1e6; s.gems = 7; });
+  await until(p, () => document.getElementById('hud-mode').textContent === 'ROUND 2', null, 6000);
+  await onStart(p);
+  await startInput(p);
+  await until(p, () => window.__sim.step > 20 && window.__sim.haunt);
+  await p.evaluate(() => { const s = window.__sim; s.gems = 5; });
+  await until(p, async () => JSON.parse(localStorage.getItem('pastself.v1')).stages.fossil5 === 1);
+  await p.evaluate(() => { const s = window.__sim; s.phaseUntil = 0; s.warpUntil = 0; s.voltAt = s.step; s.voltUntil = s.step + 9000; s.x = 12; s.h = PS.C.N_DIR / 2; });
+  await vis(p, '#over');
+  check((await txt(p, '#over-title')) === 'BRONZE WON' && (await txt(p, '#over-sub')) === 'The walls got you after that.', 'title: ' + (await txt(p, '#over-title')) + ' / ' + (await txt(p, '#over-sub')));
+  const news = await txt(p, '#over-news');
+  check(/Stone Age\s+stages are open/.test(news) && /New ship:\s+Lancer/.test(news), 'the news: ' + news.replace(/\n/g, ' '));
+  check((await txt(p, '#btn-again')) === 'NEXT STAGE', 'next stage');
+  await sleep(700);
+  await noOverflow(p);
+  await fitsWindow(p, 'boss prize');
+  await shot(p, 'boss-prize');
+  await p.click('#btn-again');
+  await vis(p, '#hint');
+  check(/Shop day|Stone/.test(await p.evaluate(() => PS.STAGES.find((s) => document.getElementById('hint-extra').textContent.startsWith(s.name)).id.replace('stone1', 'Stone'))), 'which is the first of the Stone Age');
+  check(await p.evaluate(() => PS.Render.eraId === 'stone'), 'with the look of its era');
+  await p.click('#btn-pause').catch(() => {});
+  await p.goto(BASE + '?mocklb=12&lat=20');
+  check((await txt(p, '#era-name')) === 'Fossil', 'your own era still follows your survival time');
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=trail]');
+  await p.click('.shape[data-id=lancer]');
+  check((await save(p)).ship === 'lancer', 'the prize can be flown');
+  return p;
+}, { timeout: 60000 });
+
+test('journey: the clock and the one miss rule end a stage and say why', async (cfg) => {
+  const p = await open(cfg, veteran(), '?mocklb=12&lat=20');
+  await tapDraw(p);
+  await p.evaluate(() => { PS.STAGES.find((s) => s.id === 'industrial4').limit = 4; window.__cue = []; for (const k of ['tick', 'timeUp']) { const f = PS.Sfx[k]; PS.Sfx[k] = function (n) { window.__cue.push(k + (n || '')); return f.apply(this, arguments); }; } });
+  await p.click('#era');
+  await flyStage(p, 'industrial4');
+  await startInput(p);
+  await until(p, () => window.__sim.step > 20);
+  await p.evaluate(() => { window.__sim.phaseUntil = 1e6; });
+  await until(p, () => document.getElementById('hud-time').classList.contains('low'));
+  await vis(p, '#over', 9000);
+  check((await txt(p, '#over-title')) === 'TIME IS UP' && await p.evaluate(() => window.__sim.alive), 'title: ' + (await txt(p, '#over-title')));
+  check((await p.evaluate(() => window.__cue.join())).endsWith('tick3,tick2,tick1,timeUp'), 'the last seconds are counted: ' + (await p.evaluate(() => window.__cue.join())));
+  check(/more for silver/.test(await txt(p, '#over-medal')), 'aims at the next medal: ' + (await txt(p, '#over-medal')));
+  await sleep(600);
+  await p.click('#btn-stages');
+  await flyStage(p, 'industrial3');
+  await startInput(p);
+  await until(p, () => window.__sim.step > 20 && window.__sim.step < 400);
+  await p.evaluate(() => { const s = window.__sim; s.phaseUntil = 1e6; s.expired = 1; });
+  await vis(p, '#over');
+  check((await txt(p, '#over-title')) === 'MISSED ONE', 'title: ' + (await txt(p, '#over-title')));
+  await sleep(700);
+  await noOverflow(p);
+  await shot(p, 'missed-one');
+  return p;
+}, { timeout: 60000 });
+
+test('journey: restart from the pause screen, only in stages', async (cfg) => {
+  const p = await open(cfg, veteran(), '?mocklb=12&lat=20');
+  await tapDraw(p);
+  await p.click('#era');
+  await flyStage(p, 'atomic3');
+  await startInput(p);
+  await until(p, () => window.__sim.step > 60);
+  await p.click('#btn-pause');
+  await vis(p, '#pause');
+  check(await p.locator('#btn-pause-retry').isVisible(), 'restart is offered');
+  await sleep(400);
+  await tapTarget(p, '#btn-pause-retry');
+  await fitsWindow(p, 'pause with restart');
+  await noOverflow(p);
+  await shot(p, 'pause-stage');
+  await p.click('#btn-pause-retry');
+  await onStart(p);
+  check(await p.evaluate(() => window.__sim.step === 0 && window.__sim.hasted), 'the same stage from the start');
+  check((await save(p)).games === 200, 'a restart is not a finished run');
+  const q = await open(cfg, base, '?bot=1&seed=5&mocklb=12&lat=20');
+  await until(q, () => !document.getElementById('hud').classList.contains('hidden'));
+  await sleep(300);
+  await q.click('#btn-pause');
+  await vis(q, '#pause');
+  check(await q.locator('#btn-pause-retry').isHidden(), 'not in normal runs');
+  if (q.errors.length) throw new Error(q.errors.join());
+  return p;
+}, { timeout: 40000 });
+
+test('time loop: rounds stack up to three hunters, and it never ends by itself', async (cfg) => {
+  const p = await open(cfg, veteran({ lifeSec: 0, era: 0 }), '?mocklb=12&lat=20');
+  await tapDraw(p);
+  await p.evaluate(() => { PS.STAGES.find((s) => s.loop).boss = 50; });
+  await p.click('#era');
+  await flyStage(p, 'loop');
+  check(/to close the loop/.test(await txt(p, '#hint-extra')), 'round 1 explains itself');
+  const seeds = [await p.evaluate(() => [window.__sim.gem.x, window.__sim.gem.y].join())];
+  for (let round = 1; round <= 8; round++) {
+    await until(p, (n) => document.getElementById('hud-mode').textContent === 'ROUND ' + n && !document.getElementById('hint').classList.contains('hidden') && window.__sim.step === 0, round, 8000);
+    const foes = await p.evaluate(() => (window.__opts.friend ? [window.__opts.friend] : []).concat(window.__opts.pack || []).map((f) => f.label).join());
+    const want = [1, 2, 3].map((k) => round - k).filter((n) => n > 0).map((n) => 'ROUND ' + n).join();
+    check(foes === want, `round ${round} hunters: ${foes}`);
+    if (round === 5) { check(/Your last 3 rounds hunt you/.test(await txt(p, '#hint-extra')), 'hint: ' + (await txt(p, '#hint-extra'))); await noOverflow(p); }
+    await startInput(p);
+    await until(p, () => window.__sim.step > 1);
+    await p.evaluate(() => { window.__sim.phaseUntil = 1e6; });
+    await until(p, () => window.__sim.step > (window.__sim.haunt ? 330 : 40), null, 9000);
+    if (round === 5) await shot(p, 'time-loop');
+    if (round === 8) break;
+    await p.evaluate(() => { window.__sim.gems = 99; });
+  }
+  check((await save(p)).stages.loop === 3 && (await p.evaluate(() => PS.Save.stageBest('loop'))) === 7, 'seven rounds are gold, kept even if you quit, and it goes on');
+  await p.evaluate(() => { const s = window.__sim, k = s.pack[0].track; s.phaseUntil = 0; s.haunt = null; s.warpUntil = 0; s.x = k.hx[s.step + 4]; s.y = k.hy[s.step + 4]; });
+  await vis(p, '#over');
+  check((await txt(p, '#over-title')) === '7 ROUNDS CLEARED' && /^Round 6 you got you in round 8\.$/.test(await txt(p, '#over-sub')), 'title: ' + (await txt(p, '#over-title')) + ' / ' + (await txt(p, '#over-sub')));
+  await until(p, () => document.getElementById('over-score').textContent === '7', null, 3000);
+  check(/New trail:\s+Ouroboros/.test(await txt(p, '#over-news')), 'the last trail: ' + (await txt(p, '#over-news')));
+  const sv = await save(p);
+  check((await p.evaluate(() => PS.Save.stageBest('loop'))) === 7 && sv.skins.includes('loop') && sv.best === 5000 && !sv.hall.length, 'best round saved, records untouched: ' + JSON.stringify([sv.stageBest, sv.skins, sv.best, sv.hall.length]));
+  await sleep(700);
+  await noOverflow(p);
+  await fitsWindow(p, 'time loop over');
+  await shot(p, 'time-loop-over');
+  await p.click('#btn-again');
+  await onStart(p);
+  await until(p, () => document.getElementById('hud-mode').textContent === 'ROUND 1');
+  seeds.push(await p.evaluate(() => [window.__sim.gem.x, window.__sim.gem.y].join()));
+  check((await txt(p, '#hud-mode')) === 'ROUND 1' && seeds[0] !== seeds[1], 'a retry is a new loop from round 1');
+  await p.goto(BASE + '?mocklb=12&lat=20');
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=trail]');
+  await p.click('#shop-grid .skin:has-text("Ouroboros")');
+  check((await save(p)).skin === 'loop', 'the trail equips');
+  await shot(p, 'shop-loop');
+  await p.goto(BASE + '?bot=1&seed=197&ff=12&mocklb=12&lat=20');
+  await sleep(500);
+  await shot(p, 'loop-trail');
+  return p;
+}, { timeout: 120000 });
+
+test('journey: an old save gets the prizes it already earned', async (cfg) => {
+  const p = await open(cfg, veteran({ era: 2, lifeSec: 1000, stages: Object.assign({ fossil5: 1, stone5: 2, bronze5: 1 }, BRONZES) }), '?mocklb=12&lat=20');
+  await p.click('#btn-shop');
+  await p.click('#shop-tabs [data-tab=ghost]');
+  await p.click('#shop-grid .skin:has-text("Ash")');
+  check((await save(p)).ghostSkin === 'ash', 'ghost colour');
+  await p.click('#shop-grid .skin:has-text("Molten")');
+  await p.locator('.toast', { hasText: 'Beat The machine, the Industrial boss' }).waitFor();
+  check((await save(p)).ghostSkin === 'ash', 'the next one is still to win');
+  await p.click('#shop-tabs [data-tab=rift]');
+  await p.click('.shape[data-id=eclipse]');
+  check((await save(p)).riftShape === 'eclipse', 'rift shape');
+  await noOverflow(p);
+  await shot(p, 'shop-prizes');
+  await p.click('#btn-shop-back');
+  await p.click('#era');
+  check(await p.locator('.j-tab[data-era="3"]:not(.shut)').count() === 1, 'and the era behind the last boss is open');
+  return p;
+});
+
+test('journey: a stage you nearly passed is one tap away after a run', async (cfg) => {
+  const missions = [{ t: 0, target: 400, progress: 1, reward: 90 }, { t: 7, target: 90, progress: 1, reward: 40 }, { t: 3, target: 90000, progress: 0, reward: 40 }];
+  const quiet = veteran({ era: 3, lifeSec: 2500, best: 1e6, coins: 0, log: Object.fromEntries(['gate', 'chapter5', 'shards', 'x10', 'crowd', 'minutes', 'thousand', 'skims', 'grudge', 'gold', 'regular', 'timelord', 'wormhole', 'spare'].map((k) => [k, true])), stageBest: { bronze2: 6 }, stages: { fossil1: 3, fossil2: 3, fossil3: 3, fossil4: 3 }, missions });
+  const p = await open(cfg, quiet, '?bot=1&once=1&seed=197&ff=400&go=over&mocklb=12&lat=20');
+  await vis(p, '#over-goal');
+  const want = await p.evaluate(() => { const g = PS.Save.closest(); return [g.kind, g.id, g.text]; });
+  check(want[0] === 'stage' && (await txt(p, '#goal-text')) === want[2], 'the goal is a stage: ' + JSON.stringify(want));
+  check(await p.locator('#over-goal').isEnabled() && (await txt(p, '#goal-label')) === 'PLAY THIS STAGE ›', 'it can be tapped, and says so');
+  await sleep(900);
+  await tapTarget(p, '#over-goal');
+  await shot(p, 'over-stage-goal');
+  await p.click('#over-goal');
+  await vis(p, '#hint');
+  check(new RegExp('^STAGE \\d$').test(await txt(p, '#hud-mode')), 'and starts it');
+  return p;
+}, { timeout: 40000 });
+
+test('journey: stages play their own song, bosses another, your choice wins', async (cfg) => {
+  const p = await open(cfg, veteran({ era: 2, lifeSec: 1000 }), '?mocklb=12&lat=20');
+  await p.click('#era');
+  await flyStage(p, 'timelord1');
+  await startInput(p);
+  await playing(p, 'midnight');
+  await p.click('#btn-pause');
+  await p.click('#btn-pause-menu');
+  await flyStage(p, 'stone5');
+  await playing(p, 'boss');
+  await p.keyboard.press('Escape');
+  await p.click('#btn-pause-menu');
+  await p.keyboard.press('Escape');
+  await playing(p, 'synthwave');
+  const q = await open(cfg, veteran({ tracks: ['prowler'], track: 'prowler' }), '?mocklb=12&lat=20');
+  await q.click('#era');
+  await flyStage(q, 'stone5');
+  await startInput(q);
+  await playing(q, 'prowler');
+  if (q.errors.length) throw new Error(q.errors.join());
+  return p;
+}, { timeout: 60000 });
+
+test('missions: the new kinds count in real runs, and stages give nothing away', async (cfg) => {
+  const at = Object.fromEntries(require('../../src/storage.js').MISSIONS.map((m, i) => [m.stat, i]));
+  const set = (list) => list.map((k) => ({ t: at[k], target: 9000, progress: 0, reward: 40, age: 0 }));
+  const progress = async (p) => Object.fromEntries((await save(p)).missions.map((m) => [m.t, m.progress]));
+  for (const [kinds, run] of [[['clean', 'early', 'powers'], 'seed=9'], [['burst', 'crowd', 'gems'], 'seed=9'], [['dailies', 'clean', 'early'], 'daily=1']]) {
+    const p = await open(cfg, Object.assign({}, base, { v: 2, seen: ALL_SEEN, missions: set(kinds) }), `?bot=1&once=1&${run}&ff=400&go=over&mocklb=12&lat=20`);
+    await vis(p, '#over', 15000);
+    const got = await progress(p), s = await p.evaluate(() => document.getElementById('st-gems').textContent);
+    for (const k of kinds) check(got[at[k]] > 0, `${k} counted in a run of ${s} gems: ` + JSON.stringify(got));
+    if (p.errors.length) throw new Error(p.errors.join());
+    await p.context().close();
+  }
+  const p = await open(cfg, veteran({ stages: Object.assign({}, ALL_BRONZE, { renaissance3: 0 }), missions: set(['wraps', 'medals', 'gems']) }), '?mocklb=12&lat=20');
+  await tapDraw(p);
+  await p.click('#era');
+  await flyStage(p, 'renaissance3');
+  await startInput(p);
+  await until(p, () => window.__sim.step > 20);
+  await p.evaluate(() => { const s = window.__sim; s.wraps = 6; s.gems = 7; });
+  await until(p, () => JSON.parse(localStorage.getItem('pastself.v1')).stages.renaissance3 === 1);
+  await p.evaluate(() => { const s = window.__sim; s.warpUntil = 0; s.voltAt = s.step; s.voltUntil = s.step + 9000; s.x = 12; s.h = PS.C.N_DIR / 2; });
+  await vis(p, '#over');
+  const got = await progress(p);
+  check(got[at.wraps] === 0 && got[at.medals] === 1, 'open walls are free there, the medal counts: ' + JSON.stringify(got));
+  return p;
+}, { timeout: 60000 });
 
 test('replay links from before the new items still play and verify', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20#w=' + FX.rules1.code);
