@@ -1233,13 +1233,13 @@ test('kill-cam shows the move that got you, and a tap skips it', async (cfg) => 
   return p;
 }, { timeout: 60000 });
 
-test('daily medals: targets on the button, a medal on the over screen', async (cfg) => {
+test('daily medals: the next target on the button, a medal on the over screen', async (cfg) => {
   const p = await open(cfg, Object.assign({}, base, { name: 'Me' }), '?mocklb=12&lat=20');
-  await vis(p, '#daily-medals', 10000);
+  await vis(p, '#daily-medal', 10000);
   const par = (await save(p)).daily.par;
   check(par.length === 3 && par[0] < par[1] && par[1] < par[2], 'targets computed and saved: ' + par);
-  const shown = await p.evaluate(() => [...document.querySelectorAll('#daily-medals .md')].map((e) => e.textContent.replace(/\D/g, '')));
-  check(shown.join() === par.join(), 'button shows the three targets');
+  check((await txt(p, '#daily-medal')) === `Reach ${par[0].toLocaleString('en-US')} for bronze`, 'button shows the first target: ' + (await txt(p, '#daily-medal')));
+  check((await p.locator('#daily-medal .md').count()) === 0, 'no medal icon before one is won');
   if (TODAY_TWIST) check(/^Twist: /.test(await txt(p, '#daily-sub')), 'button names the twist');
   await noOverflow(p);
   await shot(p, 'menu-medals');
@@ -1252,6 +1252,86 @@ test('daily medals: targets on the button, a medal on the over screen', async (c
   await sleep(900);
   await noOverflow(p);
   await shot(p, 'over-medal');
+  await p.click('#btn-over-menu');
+  await vis(p, '#daily-medal');
+  const want = m === 3 ? 'Gold won today' : `Reach ${par[m].toLocaleString('en-US')} for ${['bronze', 'silver', 'gold'][m]}`;
+  check((await txt(p, '#daily-medal')).trim() === want, 'button moves on to the next target: ' + (await txt(p, '#daily-medal')));
+  check((await p.locator('#daily-medal .md').count()) === (m ? 1 : 0), 'the medal shows once won');
+  return p;
+}, { timeout: 60000 });
+
+test('daily medals: every state of the button, and the count in records', async (cfg) => {
+  const par = [430, 960, 1920], lines = ['Reach 430 for bronze', 'Reach 960 for silver', 'Reach 1,920 for gold', 'Gold won today'];
+  let p;
+  for (let m = 0; m < 4; m++) {
+    if (p) { check(!p.errors.length, p.errors.join()); await close(p); }
+    p = await open(cfg, Object.assign({}, base, { name: 'Me', daily: { day: FX.day, best: [0, 500, 1043, 2000][m], medal: m, par }, dailyMedals: [12, 5, 1] }), '?mocklb=12&lat=20');
+    await vis(p, '#daily-medal');
+    check((await txt(p, '#daily-medal')).trim() === lines[m], `medal ${m}: ` + (await txt(p, '#daily-medal')));
+    const has = await p.evaluate(() => [...document.querySelectorAll('#daily-medal .md')].map((e) => e.className + '|' + e.getAttribute('aria-label')));
+    check(has.join() === (m ? `md got m${m}|${['', 'Bronze', 'Silver', 'Gold'][m]} won.` : ''), 'medal icon: ' + has);
+    await noOverflow(p);
+    await shot(p, `menu-medal-${m}`);
+  }
+  await p.click('#btn-records');
+  await vis(p, '#rec-medals');
+  check((await txt(p, '#rec-medals-list')).split(/\s+/).filter(Boolean).join() === '12,5,1', 'lifetime count: ' + (await txt(p, '#rec-medals-list')));
+  await sleep(300);
+  await noOverflow(p);
+  await shot(p, 'records-medals');
+  await p.click('#records-tabs [data-tab=log]');
+  await hidden(p, '#rec-medals');
+  await p.click('#records-tabs [data-tab=runs]');
+  await vis(p, '#rec-medals');
+  await close(p);
+  p = await open(cfg, Object.assign({}, base, { hall: [3, 2, 1].map((n) => ({ score: n * 1000, gems: 20, time: 60, at: 1, daily: 0, chapter: 3, code: 'AAAA' })), form: { normal: [[100, 1], [200, 1], [300, 1], [250, 1], [400, 1]], daily: [] }, dailyMedals: [36, 24, 18] }));
+  await p.setViewportSize({ width: 667, height: 375 });
+  await p.goto(BASE + '?mocklb=12&lat=20');
+  await p.click('#btn-records');
+  await vis(p, '#rec-medals');
+  await sleep(400);
+  const wide = await p.evaluate(() => ({ list: document.querySelector('#records-list').clientHeight, tops: ['#rec-form', '#rec-medals'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().top)) }));
+  check(wide.tops[0] === wide.tops[1] && wide.list >= 110, 'landscape phones keep room for the runs: ' + JSON.stringify(wide));
+  await noOverflow(p);
+  await shot(p, 'records-landscape');
+  return p;
+}, { timeout: 60000 });
+
+test('daily medals: a gold run finished before the targets still pays', async (cfg) => {
+  let p;
+  for (const leave of [false, true]) {
+    if (p) { check(!p.errors.length, p.errors.join()); await close(p); }
+    p = await open(cfg, Object.assign({}, base, { name: 'Me' }));
+    await p.route('**/src/main.js*', async (r) => {
+      const res = await r.fetch();
+      await r.fulfill({ response: res, body: 'PS.Replay.par = () => new Promise((done) => { window.__par = done; });\n' + (await res.text()) });
+    });
+    await p.goto(BASE + '?bot=1&daily=1&ff=300&go=over&mocklb=12&lat=20');
+    await vis(p, '#over', 15000);
+    await until(p, () => !!window.__par);
+    const was = await save(p), best = was.daily.best;
+    check(best > 30 && was.daily.medal === 0 && !was.log.gold, 'the run ends before the targets: ' + best);
+    await sleep(700);
+    if (leave) { await p.click('#btn-over-menu'); await vis(p, '#menu'); }
+    const earned = leave ? 0 : +(await txt(p, '#st-coins')).replace(/\D/g, '');
+    await p.evaluate((b) => window.__par([10, 20, b]), best);
+    await until(p, () => JSON.parse(localStorage.getItem('pastself.v1')).daily.medal === 3);
+    const now = await save(p);
+    check(now.log.gold === true && now.coins === was.coins + 200 && now.dailyMedals.join() === '0,0,1', 'gold is counted and paid: ' + JSON.stringify([was.coins, now.coins, now.dailyMedals]));
+    if (leave) {
+      await vis(p, '#toasts .toast');
+      check(/Gold standard\s*\+200/.test(await txt(p, '#toasts')), 'menu says so: ' + (await txt(p, '#toasts')));
+      check((await txt(p, '#coins')).replace(/\D/g, '') === String(now.coins), 'menu coins are fresh');
+      check((await txt(p, '#daily-medal')).trim() === 'Gold won today', 'button shows gold');
+    } else {
+      check(/Gold standard\s*\+200/.test(await txt(p, '#over-news')), 'end screen says so: ' + (await txt(p, '#over-news')));
+      check(/GOLD/.test(await txt(p, '#over-medal')), 'gold on the end screen');
+      check(+(await txt(p, '#st-coins')).replace(/\D/g, '') === earned + 200, 'coins on the end screen add up');
+    }
+    await sleep(400);
+    await noOverflow(p);
+    await shot(p, leave ? 'late-gold-menu' : 'late-gold-over');
+  }
   return p;
 }, { timeout: 60000 });
 
@@ -1270,7 +1350,7 @@ test('records: best runs are kept, watchable, and the logbook fills in', async (
   await sleep(350);
   await tapTarget(p, '.hall-share');
   await noOverflow(p);
-  const pair = await p.evaluate(() => ['.hall-play', '.hall-share'].map((q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.width, b.height, b.top]; }));
+  const pair = await p.evaluate(() => ['.hall-play', '.hall-share'].map((q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.width, b.height, b.top].map((v) => Math.round(v * 10) / 10); }));
   check(JSON.stringify(pair[0]) === JSON.stringify(pair[1]) && pair[0][0] >= 44, 'play and share are the same size and level: ' + JSON.stringify(pair));
   await shot(p, 'records-runs');
   await p.click('.hall-row');

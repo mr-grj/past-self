@@ -207,15 +207,16 @@
     const left = mins >= 60 ? `${Math.floor(mins / 60)}h left` : `${mins}m left`;
     const tw = TWISTS[twistFor(dayKey())];
     $('daily-sub').textContent = tw ? `Twist: ${tw.name} · ${left}` : `${LB.enabled ? 'Same level for all · ranked' : 'Same level for everyone'} · ${left}`;
-    renderMedals($('daily-medals'), Save.data.daily.medal);
+    renderDailyMedal();
   }
   function medalPar() { const d = Save.data.daily; return d.day === dayKey() && d.par.length === 3 ? d.par : null; }
   const medalTip = (i, v, got) => `${MEDALS[i + 1]}: ${got > i ? 'yours' : `reach ${v.toLocaleString()}`}`;
-  function renderMedals(el, got) {
-    const par = medalPar();
+  function renderDailyMedal() {
+    const par = medalPar(), got = Save.data.daily.medal, el = $('daily-medal');
     el.classList.toggle('hidden', !par);
     if (!par) return;
-    el.innerHTML = par.map((v, i) => `<span class="md m${i + 1}${got > i ? ' got' : ''}" data-tip="${medalTip(i, v, got)}">${icon('medal')}${v.toLocaleString()}</span>`).join('');
+    const have = got ? `<span class="md got m${got}" role="img" aria-label="${MEDALS[got]} won.">${icon('medal')}</span>` : '';
+    el.innerHTML = `${have}<span>${got === 3 ? 'Gold won today' : `Reach ${par[got].toLocaleString()} for ${MEDALS[got + 1].toLowerCase()}`}</span>`;
   }
   let parBusy = false;
   let parSlice = 0;
@@ -232,14 +233,15 @@
     if (parBusy || (cur.day === day && cur.par.length === 3)) return;
     parBusy = true;
     try {
-      const par = await Replay.par(day, parPause), daily = Save.rollDaily(day);
-      daily.par = par; Save.save();
-      if (G.state === 'menu') updateDailyMeta();
-      if (G.state === 'over' && G.daily && G.run && G.runDay === day) {
-        const medal = PS.medalFor(G.run.score, par), up = medal > daily.medal;
-        if (up) { daily.medal = medal; Save.save(); }
-        renderOverMedal({ medal, medalUp: up });
-      }
+      const par = await Replay.par(day, parPause), res = Save.judgeDaily(day, par);
+      const over = G.state === 'over' && G.daily && G.run && G.runDay === day;
+      if (G.state === 'menu') { $('coins').textContent = Save.data.coins.toLocaleString(); updateDailyMeta(); }
+      if (over) renderOverMedal({ medal: PS.medalFor(G.run.score, par), medalUp: res.medalUp });
+      if (over && res.logged.length) {
+        G.earned += res.logged.reduce((a, e) => a + e.reward, 0);
+        G.news = res.logged.map(logNews).concat(G.news);
+        renderEarned(); renderGoal(G.news); fit(true); Sfx.coin();
+      } else for (const e of res.logged) toast(logNews(e), 4000);
     } catch (e) { console.warn(e); } finally { parBusy = false; }
   }
   setInterval(() => { if (G.state === 'menu') updateDailyMeta(); }, 20000);
@@ -433,6 +435,8 @@
     list.innerHTML = '';
     $('records-empty').classList.toggle('hidden', !runs || d.hall.length > 0);
     renderForm(runs);
+    $('rec-top').classList.toggle('hidden', !runs);
+    $('rec-medals-list').innerHTML = d.dailyMedals.map((n, i) => `<span class="md m${i + 1}${n ? ' got' : ''}" role="img" aria-label="${n} ${MEDALS[i + 1].toLowerCase()}">${icon('medal')}${n.toLocaleString()}</span>`).join('');
     if (runs) {
       d.hall.forEach((r, i) => {
         const li = document.createElement('li');
@@ -1246,6 +1250,11 @@
     line.textContent = st.line || `${5 - n} more run${5 - n === 1 ? '' : 's'} to see your trend`;
     line.className = st.tone ? 'f-' + st.tone : '';
   }
+  const logNews = (e) => `Logbook: ${e.name} <b>+${e.reward}</b>${COIN}`;
+  function renderEarned() {
+    $('st-coins').textContent = '+' + G.earned.toLocaleString();
+    renderUnlock(true);
+  }
   const STAGE_NEWS = (i) => (i === ERAS.length - 1 ? 'The <b>Time Loop</b> is open' : `<b>${ERAS[i].name}</b> stages are open`);
   function renderGoal(news) {
     const box = $('over-goal'), list = $('over-news');
@@ -1308,12 +1317,11 @@
     renderOverMedal(res);
     $('st-time').textContent = s.time.toFixed(1) + 's';
     G.earned = res.coins + res.completed.reduce((a, m) => a + m.reward, 0) + res.logged.reduce((a, e) => a + e.reward, 0) + (stage ? stage.coins : 0);
-    $('st-coins').textContent = '+' + G.earned.toLocaleString();
-    renderUnlock(true);
-    const news = (stage && stage.opened ? [STAGE_NEWS(stage.opened)] : []).concat(stage ? stage.gifts.map((x) => `New ${x.kind}: <b>${x.name}</b>`) : [], res.ships.map((x) => `New ship: <b>${x.name}</b>`))
+    renderEarned();
+    const news = G.news = (stage && stage.opened ? [STAGE_NEWS(stage.opened)] : []).concat(stage ? stage.gifts.map((x) => `New ${x.kind}: <b>${x.name}</b>`) : [], res.ships.map((x) => `New ship: <b>${x.name}</b>`))
       .concat(res.shapes.map((x) => `New rift shape: <b>${x.name}</b>`), res.songs.map((x) => `New song: <b>${x.name}</b>`), res.skins.map((x) => `New trail: <b>${x.name}</b>`))
       .concat(res.nemesisBonus ? [`Outlasted nemesis #${G.nem.n} <b>+${res.nemesisBonus}</b>${COIN}`] : [])
-      .concat(res.logged.map((e) => `Logbook: ${e.name} <b>+${e.reward}</b>${COIN}`), res.completed.map((m) => `${m.text} <b>+${m.reward}</b>${COIN}`));
+      .concat(res.logged.map(logNews), res.completed.map((m) => `${m.text} <b>+${m.reward}</b>${COIN}`));
     renderGoal(news);
     if (news.length) setTimeout(() => Sfx.coin(), 700);
     renderAgain();

@@ -508,7 +508,9 @@ button.chip.violet:hover { background: rgba(180,140,255,0.26); }
 .news .more { color: var(--dim); }
 .news .more::before { visibility: hidden; }
 .panel h2.won { color: var(--yellow); }
-#rec-form { margin-bottom: 10px; }
+.rec-top { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.rec-medals { flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+.rec-medals-list { display: flex; gap: 12px; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
 
 .j-eras { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; margin-bottom: 8px; }
 .j-tab { position: relative; height: 44px; padding: 0 0 5px; display: grid; place-items: center; border-radius: 11px; background: rgba(255,255,255,0.05); border: 1.5px solid transparent; color: var(--ink); }
@@ -591,6 +593,9 @@ button.goal:focus-visible, .j-tab:focus-visible { outline: 2px solid var(--viole
   .over .score { font-size: 46px; }
   .over .goal { display: none; }
   #journey .panel { max-width: 740px; padding: 12px 16px; }
+  #records .panel { max-width: 640px; }
+  .rec-top { flex-direction: row; }
+  .rec-top > .form { flex: 1 1 0; min-width: 0; }
   #journey .panel-head { margin-bottom: 8px; }
   .j-body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .j-map { display: flex; flex-direction: column; }
@@ -614,8 +619,7 @@ button.goal:focus-visible, .j-tab:focus-visible { outline: 2px solid var(--viole
   #continue .panel > .acts { grid-column: 2; grid-row: 3; align-self: start; margin-top: 4px; }
 }
 
-.medals { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 5px; padding: 3px 10px; border-radius: 999px; background: rgba(12,6,34,0.42); font-size: 11px; font-weight: 800; letter-spacing: 0.3px; font-variant-numeric: tabular-nums; }
-.medals::before { content: 'MEDALS'; font-size: 9px; letter-spacing: 1.2px; color: rgba(255,255,255,0.6); }
+.daily-medal { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 5px; padding: 3px 10px; border-radius: 999px; background: rgba(12,6,34,0.42); font-size: 12px; font-weight: 800; letter-spacing: 0.3px; font-variant-numeric: tabular-nums; }
 .md { display: inline-flex; align-items: center; gap: 4px; opacity: 0.8; }
 .md .ic, .medal-line .ic { width: 15px; height: 15px; margin: -2px 0; }
 .md:not(.got) .ic { opacity: 0.55; }
@@ -702,7 +706,7 @@ button.goal:focus-visible, .j-tab:focus-visible { outline: 2px solid var(--viole
 #menu.fit3 .era-bar { margin-bottom: 0; }
 #menu.fit3 .missions li { font-size: 12px; gap: 3px 8px; }
 #menu.fit3 .missions li.m-nem { padding-top: 6px; }
-#menu.fit3 .medals { margin-top: 3px; }
+#menu.fit3 .daily-medal { margin-top: 3px; }
 #menu.fit4 .tag, #menu.fit4 .missions h3 { display: none; }
 #menu.fit4 .era { padding: 7px 14px 8px; }
 #menu.fit4 .missions { padding: 6px 14px; }

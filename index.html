@@ -107,7 +107,7 @@
       <button id="btn-daily" data-tip="One level, one day, everyone" class="btn big daily mode">
         <span class="mode-title">DAILY CHALLENGE <span id="daily-num" class="num"></span></span>
         <small id="daily-sub">Same level for everyone today</small>
-        <span id="daily-medals" class="medals hidden" aria-label="Medal targets"></span>
+        <span id="daily-medal" class="daily-medal hidden"></span>
       </button>
       <nav class="acts tiles" aria-label="More">
         <button id="btn-shop" data-tip="New looks and songs" class="btn sec"><svg class="ic t-skins" aria-hidden="true"><use href="#i-palette"/></svg><span>CUSTOMISE</span></button>
@@ -268,9 +268,15 @@
         <button data-tab="runs" data-tip="Your top five" class="on">BEST RUNS</button>
         <button data-tab="log" data-tip="Feats that pay coins">LOGBOOK</button>
       </div>
-      <div id="rec-form" class="form hidden">
-        <svg id="form-svg" class="spark" viewBox="0 0 132 34" width="132" height="34" aria-hidden="true"></svg>
-        <span class="form-txt"><small id="form-label"></small><b id="form-line"></b></span>
+      <div id="rec-top" class="rec-top">
+        <div id="rec-form" class="form hidden">
+          <svg id="form-svg" class="spark" viewBox="0 0 132 34" width="132" height="34" aria-hidden="true"></svg>
+          <span class="form-txt"><small id="form-label"></small><b id="form-line"></b></span>
+        </div>
+        <div id="rec-medals" class="form rec-medals">
+          <span class="form-txt"><small>DAILY MEDALS</small><b>Best of each day</b></span>
+          <span id="rec-medals-list" class="rec-medals-list"></span>
+        </div>
       </div>
       <p id="records-empty" class="board-status hidden">Your five best runs land here, ready to watch and share.</p>
       <ol id="records-list" class="scroll records-list"></ol>

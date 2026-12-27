@@ -213,6 +213,7 @@
       stick: false, raceFx: true, haptics: true, shake: true,
       missions: [], missionLevel: {}, recent: [],
       daily: { day: '', best: 0, tries: 0, replay: '', sent: '', medal: 0, par: [] },
+      dailyMedals: [0, 0, 0],
       streak: { last: '', count: 0 },
       name: '', player: '',
     };
@@ -252,6 +253,11 @@
     const p = v.map((x) => int(x, 1e7));
     return p[0] > 0 && p[0] < p[1] && p[1] < p[2] ? p : [];
   }
+  function cleanMedals(raw, d) {
+    if (Array.isArray(raw.dailyMedals) && raw.dailyMedals.length === 3) return raw.dailyMedals.map((n) => int(n, 1e5));
+    const today = d.daily.medal;
+    return [today === 1 ? 1 : 0, today === 2 ? 1 : 0, today === 3 || d.log.gold ? 1 : 0];
+  }
   const won = (d, x) => (d.stages[x.won[0]] || 0) >= x.won[1];
   const hasTrack = (d, t) => (t.price ? d.tracks.includes(t.id) : t.won ? won(d, t) : d.era >= t.era);
   const hasShape = (d, s) => (s.won ? won(d, s) : s.era ? d.era >= s.era : !s.log || d.log[s.log] === true);
@@ -281,6 +287,7 @@
     if (Array.isArray(raw.recent)) d.recent = raw.recent.filter((t) => Number.isInteger(t) && MISSIONS[t]).slice(-MISSION_GAP);
     if (isObj(raw.missionLevel)) for (const k of Object.keys(raw.missionLevel)) if (MISSIONS[+k]) d.missionLevel[+k] = int(raw.missionLevel[k], 1e4);
     if (isObj(raw.daily)) d.daily = { day: text(raw.daily.day, 10), best: int(raw.daily.best), tries: int(raw.daily.tries), replay: text(raw.daily.replay, 60000), sent: text(raw.daily.sent, 40), medal: int(raw.daily.medal, 3), par: cleanPar(raw.daily.par) };
+    d.dailyMedals = cleanMedals(raw, d);
     if (isObj(raw.streak)) d.streak = { last: text(raw.streak.last, 10), count: int(raw.streak.count, 1e5) };
     d.deaths = cleanDeaths(raw.deaths);
     if (isObj(raw.form)) d.form = { normal: cleanForm(raw.form.normal), daily: cleanForm(raw.form.daily) };
@@ -305,11 +312,32 @@
   const freshDaily = (day) => ({ day, best: 0, tries: 0, replay: '', sent: '', medal: 0, par: [] });
   const medalFor = (score, par) => (par && par.length === 3 ? par.filter((p) => score >= p).length : 0);
 
+  function winDaily(d, medal) {
+    const had = d.daily.medal;
+    if (medal <= had) return false;
+    if (had) d.dailyMedals[had - 1] = Math.max(0, d.dailyMedals[had - 1] - 1);
+    d.dailyMedals[medal - 1]++;
+    d.daily.medal = medal;
+    return true;
+  }
+  function logFeat(d, e) {
+    d.log[e.id] = true; d.coins += e.reward;
+    return { name: e.name, text: e.text, reward: e.reward };
+  }
+
   const Save = {
     data: defaults(),
     rollDaily(day) {
       if (this.data.daily.day !== day) this.data.daily = freshDaily(day);
       return this.data.daily;
+    },
+    judgeDaily(day, par) {
+      const d = this.data, daily = this.rollDaily(day), gold = LOG.find((e) => e.id === 'gold');
+      daily.par = par;
+      const medal = medalFor(daily.best, par), medalUp = winDaily(d, medal);
+      const logged = medal === 3 && !d.log.gold ? [logFeat(d, gold)] : [];
+      this.save();
+      return { medalUp, logged };
     },
     load() {
       let raw = null;
@@ -477,7 +505,7 @@
         d.daily.tries++;
         if (run.score > d.daily.best) { d.daily.best = run.score; d.daily.replay = run.replay || ''; dailyBest = true; }
         medal = medalFor(run.score, d.daily.par);
-        if (medal > d.daily.medal) { d.daily.medal = medal; medalUp = true; }
+        medalUp = winDaily(d, medal);
       }
       let hallRank = 0;
       if (!haunt && run.score > 0 && run.replay && run.replay.length <= HALL_CODE) {
@@ -514,8 +542,7 @@
       const runStats = Object.assign({}, run, { medal });
       for (const e of LOG) {
         if (d.log[e.id] || !e.test(runStats, { nemesisBonus }, d)) continue;
-        d.log[e.id] = true; d.coins += e.reward;
-        logged.push({ name: e.name, text: e.text, reward: e.reward });
+        logged.push(logFeat(d, e));
         shapes.push(...SHAPES.filter((s) => s.log === e.id));
         ships.push(...SHIPS.filter((s) => s.log === e.id));
       }
