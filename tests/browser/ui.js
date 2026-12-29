@@ -620,7 +620,7 @@ test('settings: gear right of sound, toggles persist, back and escape', async (c
   await p.click('#btn-settings');
   await vis(p, '#settings');
   const hasVib = await p.evaluate(() => typeof navigator.vibrate === 'function');
-  check((await p.locator('.set-row').count()) === (hasVib ? 5 : 4), 'vibration row only where supported');
+  check((await p.locator('.set-row').count()) === (hasVib ? 6 : 5) + (cfg === 'phone' ? 1 : 0), 'vibration row only where supported');
   const st = (k) => p.getAttribute(`.set-row[data-key=${k}]`, 'aria-checked');
   check(await st('stick') === 'false' && await st('raceFx') === 'true' && await st('shake') === 'true', 'defaults');
   await tapTarget(p, '.set-row[data-key=stick]');
@@ -1250,9 +1250,9 @@ test('daily medals: the next target on the button, a medal on the over screen', 
   await vis(p, '#daily-medal', 10000);
   const par = (await save(p)).daily.par;
   check(par.length === 3 && par[0] < par[1] && par[1] < par[2], 'targets computed and saved: ' + par);
-  check((await txt(p, '#daily-medal')) === `Reach ${par[0].toLocaleString('en-US')} for bronze`, 'button shows the first target: ' + (await txt(p, '#daily-medal')));
+  check((await txt(p, '#daily-medal')) === `${par[0].toLocaleString('en-US')} for bronze`, 'button shows the first target: ' + (await txt(p, '#daily-medal')));
   check((await p.locator('#daily-medal .md').count()) === 0, 'no medal icon before one is won');
-  if (TODAY_TWIST) check(/^Twist: /.test(await txt(p, '#daily-sub')), 'button names the twist');
+  if (TODAY_TWIST) check((await txt(p, '#daily-sub')).startsWith(require('../../src/storage.js').TWISTS[TODAY_TWIST].name), 'button names the twist');
   await noOverflow(p);
   await shot(p, 'menu-medals');
   await p.goto(BASE + '?bot=1&daily=1&ff=300&go=over&mocklb=12&lat=20');
@@ -1266,14 +1266,14 @@ test('daily medals: the next target on the button, a medal on the over screen', 
   await shot(p, 'over-medal');
   await p.click('#btn-over-menu');
   await vis(p, '#daily-medal');
-  const want = m === 3 ? 'Gold won today' : `Reach ${par[m].toLocaleString('en-US')} for ${['bronze', 'silver', 'gold'][m]}`;
+  const want = m === 3 ? 'Gold won' : `${par[m].toLocaleString('en-US')} for ${['bronze', 'silver', 'gold'][m]}`;
   check((await txt(p, '#daily-medal')).trim() === want, 'button moves on to the next target: ' + (await txt(p, '#daily-medal')));
   check((await p.locator('#daily-medal .md').count()) === (m ? 1 : 0), 'the medal shows once won');
   return p;
 }, { timeout: 60000 });
 
 test('daily medals: every state of the button, and the count in records', async (cfg) => {
-  const par = [430, 960, 1920], lines = ['Reach 430 for bronze', 'Reach 960 for silver', 'Reach 1,920 for gold', 'Gold won today'];
+  const par = [430, 960, 1920], lines = ['430 for bronze', '960 for silver', '1,920 for gold', 'Gold won'];
   let p;
   for (let m = 0; m < 4; m++) {
     if (p) { check(!p.errors.length, p.errors.join()); await close(p); }
@@ -1334,7 +1334,7 @@ test('daily medals: a gold run finished before the targets still pays', async (c
       await vis(p, '#toasts .toast');
       check(/Gold standard\s*\+200/.test(await txt(p, '#toasts')), 'menu says so: ' + (await txt(p, '#toasts')));
       check((await txt(p, '#coins')).replace(/\D/g, '') === String(now.coins), 'menu coins are fresh');
-      check((await txt(p, '#daily-medal')).trim() === 'Gold won today', 'button shows gold');
+      check((await txt(p, '#daily-medal')).trim() === 'Gold won', 'button shows gold');
     } else {
       check(/Gold standard\s*\+200/.test(await txt(p, '#over-news')), 'end screen says so: ' + (await txt(p, '#over-news')));
       check(/GOLD/.test(await txt(p, '#over-medal')), 'gold on the end screen');
@@ -1371,9 +1371,9 @@ test('records: best runs are kept, watchable, and the logbook fills in', async (
   await vis(p, '#records');
   await p.click('#records-tabs [data-tab=log]');
   await sleep(450);
-  check((await p.locator('#records-list .log').count()) === 14, 'fourteen logbook entries');
+  check((await p.locator('#records-list .log').count()) === 17, 'seventeen logbook entries');
   const got = await p.locator('#records-list .log.got').count();
-  check((await txt(p, '#records-count')) === `${got}/14`, 'logbook count');
+  check((await txt(p, '#records-count')) === `${got}/17`, 'logbook count');
   await noOverflow(p);
   const sizes = await p.evaluate(() => {
     const row = document.querySelector('#records-list .log:not(.got)'), mid = (b) => b.top + b.height / 2;
@@ -2482,6 +2482,264 @@ test('replay links from before the new items still play and verify', async (cfg)
   check(/verified/.test(await txt(p, '#we-sub')), 'old replay verified');
   return p;
 }, { timeout: 60000 });
+
+const peek = (p) => p.evaluate(() => window.PS.DriftPlay.peek());
+const stick = (p, type, y) => p.evaluate(([t, v]) => document.getElementById('sky').dispatchEvent(new PointerEvent(t, { pointerId: 7, clientX: 90, clientY: v, bubbles: true, cancelable: true })), [type, y]);
+const flownSave = Object.assign({}, base, { v: 2, lifeSec: 100, drift: { best: 900, flights: 4, era: 1, seen: {} } });
+
+test('drift opens from the menu, fills the screen and steers up and down', async (cfg) => {
+  const p = await open(cfg, base, '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  check((await txt(p, '#drift-best')) === 'New', 'a new player sees that it is new');
+  await rowFits(p, '#btn-play', '#menu .acts');
+  await tapTarget(p, '#btn-drift');
+  await noOverflow(p);
+  await p.click('#btn-drift');
+  await vis(p, '#sky');
+  const a = await peek(p), box = await p.locator('#sky').boundingBox(), size = p.viewportSize();
+  check(a.phase === 'fly' && a.sim.n === 1, 'flying at once');
+  check(box.width === size.width && box.height === size.height, 'the sky fills the window');
+  for (const id of ['#menu', '#hud', '#rail', '#side', '#topbar', '#game']) check(!(await p.locator(id).isVisible()), id + ' is out of the way');
+  if (cfg === 'desktop') {
+    await p.keyboard.down('ArrowUp'); await sleep(500); const b = await peek(p); await p.keyboard.up('ArrowUp');
+    check(b.sim.y < a.sim.y - 60, 'arrow up climbs');
+    await p.keyboard.down('KeyS');
+    await until(p, (y) => window.PS.DriftPlay.peek().sim.y > y + 60, b.sim.y);
+    await p.keyboard.up('KeyS');
+  } else {
+    await stick(p, 'pointerdown', 420); await stick(p, 'pointermove', 340); await sleep(1200);
+    const b = await peek(p), want = (80 * 1.5) / b.scale;
+    check(Math.abs(a.sim.y - b.sim.y - want) < 18, `a drag moves the ship with the finger (${Math.round(a.sim.y - b.sim.y)} of ${Math.round(want)})`);
+    await stick(p, 'pointerup', 340);
+  }
+  check(await until(p, () => +document.getElementById('d-dist').textContent > 20), 'distance counts up');
+  const map = await p.locator('#radar').boundingBox();
+  check(map.x + map.width <= size.width - 8 && map.y + map.height <= size.height - 8 && map.x > size.width / 2 && map.width * map.height < size.width * size.height * 0.05, 'the radar is small and in the bottom right: ' + JSON.stringify(map));
+  await shot(p, 'drift-start');
+  const song = await until(p, () => { const m = window.PS.Music.peek(); return m.id && m; }, null, 15000);
+  check(song.id === 'singularity', 'plays its own song: ' + song.id);
+  return p;
+});
+
+test('drift pauses, shows its own field guide and resumes', async (cfg) => {
+  const p = await open(cfg, flownSave, '?drift=1&seed=9');
+  await vis(p, '#sky');
+  await sleep(400);
+  if (cfg === 'desktop') await p.keyboard.press('Escape'); else await p.click('#btn-d-pause');
+  await vis(p, '#pause');
+  const a = await peek(p); await sleep(400);
+  check((await peek(p)).sim.x === a.sim.x, 'the world stops');
+  await vis(p, '#pause-how');
+  check((await p.locator('#pause-how .gi').count()) === 10 && !(await p.locator('#pause-guide-list').isVisible()), 'how it works comes first');
+  await shot(p, 'drift-how');
+  await p.click('#pause-tabs [data-tab=guide]');
+  await vis(p, '#pause-guide-list');
+  const names = await p.locator('#pause-guide-list .gi b').allInnerTexts();
+  check(names.length === 20 && names.includes('GEM') && names.filter((n) => n === '???').length === 18, 'twenty things, two known: ' + names.join());
+  check(await p.evaluate(() => { const s = document.getElementById('pause'); return s.scrollHeight <= s.clientHeight; }), 'the guide fits without scrolling');
+  check((await txt(p, '#btn-pause-menu')) === 'END FLIGHT', 'ending is not quitting');
+  await noOverflow(p);
+  await shot(p, 'drift-pause');
+  if (cfg === 'desktop') { await p.keyboard.press('ArrowUp'); await sleep(100); check(await p.locator('#pause').isVisible(), 'steering keys do not resume'); }
+  await p.click('#btn-pause-settings');
+  await vis(p, '#settings');
+  const radar = p.locator('.set-row[data-key=radar]');
+  await radar.click();
+  check((await save(p)).radar === false, 'the radar can be turned off');
+  await hidden(p, '#radar');
+  await radar.click();
+  check((await p.locator('.set-row[data-key=driftHold]').count()) === (cfg === 'phone' ? 1 : 0), 'the touch setting only shows on touch screens');
+  await noOverflow(p);
+  await p.click('#btn-settings-back');
+  await p.click('#btn-resume');
+  await sleep(300);
+  check((await peek(p)).sim.x > a.sim.x, 'and flies on');
+  return p;
+});
+
+test('menu buttons: play leads, daily and drift are an even pair, nothing touches', async (cfg) => {
+  const p = await open(cfg, flownSave, '?mocklb=12&lat=20');
+  for (const [w, h] of cfg === 'phone' ? [[390, 844], [320, 568], [360, 640], [430, 932]] : [[1440, 900], [1280, 720], [1920, 1080]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await vis(p, '#daily-medal', 10000); await sleep(250);
+    const b = await p.evaluate(() => ['btn-play', 'btn-daily', 'btn-drift', 'btn-shop', 'era'].map((id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(), cut = [...e.querySelectorAll('span, small')].some((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== 'inline'); return { l: r.left, r: r.right, t: r.top, b: r.bottom, h: r.height, w: r.width, cut }; }));
+    const [play, daily, drift, shop, era] = b, at = ` at ${w}x${h}: ` + JSON.stringify(b.map((x) => [Math.round(x.t), Math.round(x.b), Math.round(x.w)]));
+    check(Math.abs(daily.h - drift.h) < 1 && Math.abs(daily.w - drift.w) < 1 && Math.abs(daily.t - drift.t) < 1, 'the pair matches' + at);
+    check(Math.abs(daily.l - play.l) < 1 && Math.abs(drift.r - play.r) < 1, 'and lines up with play' + at);
+    check(daily.t - play.b > 6.5 && shop.t - daily.b > 6.5 && era.t - shop.b > 5.5, 'room between the rows' + at);
+    check(!b.some((x) => x.cut), 'no text cut off' + at);
+  }
+  await p.setViewportSize(CONFIGS[cfg].viewport); await sleep(200);
+  await shot(p, 'menu-modes');
+  return p;
+});
+
+test('a first flight explains everything, in order, in plain words', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2 }), '?drift=1&pilot=casual&seed=12');
+  await vis(p, '#sky');
+  const heard = [];
+  const box = async (sel) => p.locator(sel).boundingBox();
+  const next = async (want, sec) => {
+    const t0 = Date.now();
+    for (;;) {
+      const now = await p.evaluate((w) => { const d = window.PS.DriftPlay; for (let i = 0; i < 12 && d.peek().coach !== w; i++) d.fast(0.1); return d.peek().coach; }, want);
+      if (now && heard[heard.length - 1] !== now) heard.push(now);
+      if (now === want) break;
+      if (Date.now() - t0 > (sec || 12) * 1000) throw new Error(`never said ${want}, heard ${heard.join(', ')}`);
+    }
+    await sleep(260);
+    const c = await box('#coach'), m = await box('#radar'), v = p.viewportSize();
+    check(c.x >= 8 && c.x + c.width <= v.width - 8 && (c.x + c.width < m.x || c.y + c.height < m.y), `${want} is on screen and off the radar`);
+  };
+  for (const say of ['STEER UP AND DOWN', 'GEM', '1 PAST YOU WILL COME BACK']) await next(say);
+  const count = await p.evaluate(() => [document.getElementById('d-back-n').textContent, window.PS.DriftPlay.sim().line.gems.length]);
+  check(+count[0] === count[1] && count[1] > 0, 'the counter shows how many will come back: ' + count);
+  for (const say of ['YOU HAVE 3 LIGHTS', 'RADAR, BOTTOM RIGHT', 'YOU WILL MEET THIS PATH AGAIN', 'GATE', 'THIS IS THE PATH YOU JUST FLEW', 'SHARD']) { await next(say); if (say === 'GATE') await shot(p, 'drift-coach'); }
+  check((await txt(p, '#d-where')) === 'FOSSIL · STRETCH 2' && (await p.locator('#d-pips .on').count()) >= 2, 'where you are and your lights are always shown');
+  await p.evaluate(() => { const s = window.PS.DriftPlay.sim(); s.truceUntil = s.clock + 600; s.hasteUntil = s.clock + 300; });
+  await until(p, () => document.querySelectorAll('.d-power').length === 2);
+  check((await txt(p, '#d-powers')).replace(/\s+/g, ' ') === 'TRUCE HASTE', 'active powers are named: ' + (await txt(p, '#d-powers')));
+  await p.evaluate(() => { const s = window.PS.DriftPlay.sim(); s.truceUntil = s.hasteUntil = 0; s.lights = 1; s.safeUntil = 0; s.hit('ghost', false, null); });
+  await until(p, () => window.PS.DriftPlay.peek().coach === 'NO LIGHTS LEFT');
+  check((await p.locator('#d-lights.low').count()) === 1 && (await p.locator('#d-pips .on').count()) === 0, 'running out of lights is said and shown');
+  await shot(p, 'drift-no-lights');
+  await p.click('#btn-d-pause'); await vis(p, '#pause-how');
+  check((await p.locator('.gi-mine .gi').count()) === (await p.evaluate(() => window.PS.DriftPlay.sim().perks.length)), 'your perks are explained on pause');
+  return p;
+}, { timeout: 90000 });
+
+test('ending a flight keeps the rewards and touches nothing else', async (cfg) => {
+  const p = await open(cfg, flownSave, '?drift=1&pilot=good&seed=5&ff=75');
+  await vis(p, '#sky');
+  const before = await save(p), a = await peek(p);
+  check(a.sim.coins > 20 && a.sim.n >= 2, 'earned something: ' + JSON.stringify(a.sim));
+  await p.click('#btn-d-pause');
+  await p.click('#btn-pause-menu');
+  await vis(p, '#flight');
+  await sleep(1900);
+  const s = await save(p);
+  check(s.drift.flights === 5 && s.drift.best > 900, 'best and flights saved');
+  check(s.coins >= before.coins + a.sim.coins, 'coins paid');
+  check(s.lifeSec > 150 && s.lifeSec < 200, 'time in the air counts towards eras: ' + s.lifeSec);
+  before.daily.par = s.daily.par;
+  for (const k of ['best', 'games', 'hall', 'form', 'daily', 'deaths', 'stages', 'dailyMedals']) check(JSON.stringify(s[k]) === JSON.stringify(before[k]), k + ' untouched');
+  check(/^NEW BEST · [\d,]+ further than ever$/.test(await txt(p, '#fl-best')), 'says how much further: ' + (await txt(p, '#fl-best')));
+  check((await txt(p, '#fl-title')) === 'STILL OUT THERE', 'nobody crashed');
+  await noOverflow(p);
+  check(await p.evaluate(() => { const c = document.getElementById('flight'); return c.scrollHeight <= c.clientHeight + 1; }), 'everything fits');
+  await shot(p, 'drift-end');
+  await tapTarget(p, '#btn-fl-menu');
+  if (cfg === 'desktop') await p.keyboard.press('Space'); else await p.click('#btn-fl-again');
+  await sleep(300);
+  const b = await peek(p);
+  check(b.phase === 'fly' && b.sim.x < 400, 'flies again at once');
+  return p;
+});
+
+test('a hit rewinds, and running out of lights ends the flight', async (cfg) => {
+  const p = await open(cfg, flownSave, '?drift=1&pilot=casual&seed=77&from=9');
+  await vis(p, '#sky');
+  await until(p, () => { const d = window.PS.DriftPlay; d.skip(4, (s) => s.rewinding); return d.peek().sim.rewinding; }, null, 60000);
+  const a = await peek(p); await sleep(250); const b = await peek(p);
+  check(b.sim.x < a.sim.x && b.sim.lights === 2 && b.sim.scar, 'time runs backwards and takes a light');
+  await shot(p, 'drift-rewind');
+  await until(p, () => { const d = window.PS.DriftPlay; d.skip(8); return d.peek().phase !== 'fly'; }, null, 60000);
+  await vis(p, '#flight');
+  check(/no lights left$/.test(await txt(p, '#fl-why')), 'and why it ended: ' + (await txt(p, '#fl-why')));
+  check(['YOU FLEW INTO YOURSELF', 'YOU FORGOT THE WAY', 'OUT OF TIME', 'YOU MET HALFWAY', 'YOUR PAST CAUGHT UP'].includes(await txt(p, '#fl-title')), 'says what got you');
+  return p;
+});
+
+test('leaving drift puts the normal game back exactly as it was', async (cfg) => {
+  const p = await open(cfg, flownSave, '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  const look = () => p.evaluate(() => ['#game', '#bg', '#menu', '#topbar', '#rail', '#btn-play', '#era'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, getComputedStyle(document.querySelector(q)).display, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }));
+  await sleep(500);
+  const a = await look();
+  check((await txt(p, '#drift-best')) === 'Best 900', 'the button shows your best');
+  await p.click('#btn-drift'); await sleep(500);
+  await p.click('#btn-d-pause'); await p.click('#btn-pause-menu'); await vis(p, '#flight');
+  await p.click('#btn-fl-menu'); await vis(p, '#menu'); await sleep(500);
+  const b = await look();
+  check(JSON.stringify(a) === JSON.stringify(b), 'same layout\n' + JSON.stringify(a) + '\n' + JSON.stringify(b));
+  check(!(await peek(p)).on && (await p.evaluate(() => document.getElementById('sky').width)) === 1, 'the big canvas is released');
+  await p.click('#btn-play'); await startInput(p); await sleep(900);
+  check(!(await p.locator('#sky').isVisible()) && parseFloat(await txt(p, '#hud-time')) > 0.3, 'a normal run plays');
+  if (cfg === 'phone') { await p.click('#btn-pause'); await vis(p, '#pause'); }
+  const guide = await p.locator(cfg === 'phone' ? '#pause-guide-list .gi' : '#guide-list .gi').count();
+  check(guide === 14, 'and its field guide has no drift items: ' + guide);
+  return p;
+});
+
+test('drift late game: dark, warp, truce and three old lines draw cleanly', async (cfg) => {
+  const p = await open(cfg, flownSave, '?drift=1&pilot=good&seed=21&from=14&free=1&ff=10');
+  await vis(p, '#sky');
+  for (const [name, want] of [['dark', (s) => s.dark], ['truce', (s) => s.allies > 2]]) {
+    await p.evaluate((k) => {
+      const d = window.PS.DriftPlay, s = d.sim();
+      if (k === 'dark') s.spring({ type: 'blackout', x: s.x, y: s.y });
+      else { s.darkUntil = 0; d.skip(20, (q) => q.ghosts.filter((g) => !g.gone && g.x > q.x && g.x < q.x + 900).length > 3); s.truceUntil = s.clock + 700; d.skip(3, (q) => q.allies.length > 2); }
+    }, name);
+    check(want((await peek(p)).sim), name);
+    await sleep(350);
+    await shot(p, 'drift-' + name);
+  }
+  await until(p, () => { const d = window.PS.DriftPlay; d.skip(5); return d.peek().sim.era === 7; }, null, 60000);
+  await sleep(500);
+  check(await p.locator('#radar').isVisible(), 'radar on');
+  await shot(p, 'drift-late');
+  return p;
+});
+
+test('drift works offline from the leaderboard: it never calls the server', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, flownSave, { name: 'Me' }), '?drift=1&pilot=casual&seed=3&ff=30');
+  await sleep(1800);
+  const calls = [];
+  p.on('request', (r) => { if (/supabase/.test(r.url())) calls.push(r.url()); });
+  await p.click('#btn-d-pause'); await p.click('#btn-pause-menu'); await vis(p, '#flight'); await sleep(600);
+  check(!calls.length, 'no requests: ' + calls.join());
+  return p;
+}, { only: 'phone' });
+
+test('drift fits every window size, with the guide full and three unlocks at once', async (cfg) => {
+  const seen = Object.fromEntries(require('../../src/storage.js').DRIFT_ITEMS.map((i) => [i.id, true]));
+  const sizes = cfg === 'phone' ? [[320, 568], [360, 640], [390, 844], [430, 932], [568, 320], [740, 360], [844, 390], [768, 1024]] : [[800, 450], [907, 510], [1080, 607], [1366, 768], [1920, 1080], [3440, 1440]];
+  const p = await open(cfg, Object.assign({}, flownSave, { drift: { best: 900, flights: 4, era: 1, seen } }), '?mocklb=12&lat=20');
+  const bad = [];
+  const fits = async (id, where) => {
+    await sleep(150);
+    const r = await p.evaluate((q) => {
+      const el = document.getElementById(q), out = [];
+      if (el.scrollHeight > el.clientHeight + (innerHeight < 360 ? 24 : 1)) out.push(`scrolls by ${el.scrollHeight - el.clientHeight}`);
+      for (const b of el.querySelectorAll('button, .gi, .fl-stats, h2')) { const x = b.getBoundingClientRect(); if (x.width && (x.left < 0 || x.right > innerWidth + 1 || x.top < 0 || x.bottom > innerHeight + (innerHeight < 360 ? 24 : 1))) out.push((b.id || b.textContent.slice(0, 20)) + ' cut'); }
+      for (const b of el.querySelectorAll('.gi small')) if (b.scrollWidth > b.clientWidth + 1) out.push(b.textContent + ' clipped');
+      return out.slice(0, 3);
+    }, id);
+    if (r.length) bad.push(`${where} ${id}: ${r.join(', ')}`);
+  };
+  for (const [w, h] of sizes) {
+    const at = `${w}x${h}`;
+    await p.setViewportSize({ width: w, height: h });
+    await vis(p, '#menu'); await fits('menu', at);
+    if (SHOOT) await p.screenshot({ path: path.join(SHOTS, `drift-${at}-menu.png`) });
+    await p.click('#btn-drift'); await vis(p, '#sky'); await sleep(250);
+    await p.evaluate(() => { const s = window.PS.DriftPlay.sim(); s.perks.push('magnet', 'net', 'short', 'dare', 'long'); });
+    if (SHOOT) await p.screenshot({ path: path.join(SHOTS, `drift-${at}-fly.png`) });
+    await p.click('#btn-d-pause'); await vis(p, '#pause'); await fits('pause', at + ' how');
+    if (SHOOT) await p.screenshot({ path: path.join(SHOTS, `drift-${at}-how.png`) });
+    await p.click('#pause-tabs [data-tab=guide]'); await fits('pause', at);
+    if (SHOOT) await p.screenshot({ path: path.join(SHOTS, `drift-${at}-pause.png`) });
+    await p.click('#btn-pause-settings'); await vis(p, '#settings'); await fits('settings', at); await p.click('#btn-settings-back');
+    await p.evaluate(() => { const S = window.PS.Save, real = S.applyDrift; S.applyDrift = function (f) { this.data.log = {}; return real.call(this, Object.assign(f, { allies: 6, steady: 3, era: 7, coins: 1234 })); }; window.__undo = () => { S.applyDrift = real; }; });
+    await p.click('#btn-pause-menu'); await vis(p, '#flight'); await fits('flight', at);
+    await sleep(700);
+    if (SHOOT) await p.screenshot({ path: path.join(SHOTS, `drift-${at}-end.png`) });
+    await p.evaluate(() => window.__undo());
+    await p.click('#btn-fl-menu');
+  }
+  check(!bad.length, bad.join(' | '));
+  return p;
+}, { timeout: 90000 });
 
 (async () => {
   await serve(REPO, PORT);

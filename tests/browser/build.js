@@ -257,6 +257,39 @@ test('runs smoothly on a slow phone (6x CPU throttle)', async () => {
   return p;
 }, { devices: ['phone'], browsers: ['chromium'] });
 
+test('drift: the packaged game opens it, keeps its logic light on a slow phone and works offline', async () => {
+  const p = await open({ save: base, q: '' });
+  await vis(p, '#menu');
+  const cost = await benchmark(p), rate = BROWSER === 'chromium' ? Math.max(2, Math.min(6, (6 * REFERENCE_MS) / cost)) : 1;
+  await p.evaluate(() => navigator.serviceWorker.register('sw.js'));
+  await until(p, () => navigator.serviceWorker.ready.then(() => true), null, 8000);
+  await p.reload();
+  await until(p, () => !!navigator.serviceWorker.controller, null, 8000);
+  await p.click('#btn-drift');
+  await vis(p, '#sky');
+  await until(p, () => PS.Music.peek().id === 'singularity', null, 15000);
+  if (BROWSER === 'chromium') {
+    const cdp = await p.context().newCDPSession(p);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    const ms = await p.evaluate(() => { const t = []; for (let i = 0; i < 300; i++) { const a = performance.now(); PS.DriftPlay.skip(1 / 60); t.push(performance.now() - a); } return t.sort((a, b) => a - b); });
+    console.log(`      drift logic at ${rate.toFixed(1)}x throttle: median ${ms[150].toFixed(2)}ms, p95 ${ms[285].toFixed(2)}ms a frame`);
+    check(ms[150] < 2 && ms[285] < 5, 'light enough for 60 fps');
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  }
+  if (BROWSER !== 'firefox') {
+    await until(p, () => caches.open('pastselfsongs-1').then((c) => c.keys()).then((k) => k.length >= 2), null, 8000);
+    await p.context().setOffline(true);
+    await p.reload();
+    await vis(p, '#menu');
+    await p.click('#btn-drift');
+    await until(p, () => PS.Music.peek().id === 'singularity' && PS.DriftPlay.peek().sim.x > 100, null, 15000);
+    await p.context().setOffline(false);
+  }
+  check(p.sb.calls.every((c) => !/submit/.test(c.fn)), 'nothing was sent');
+  p.errors = p.errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|NetworkError|network connection/i.test(e));
+  return p;
+}, { devices: ['phone'], timeout: 60000 });
+
 test('privacy notice is visible to new players', async () => {
   const p = await open({ save: base, q: '' });
   await vis(p, '#menu');

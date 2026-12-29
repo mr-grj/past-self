@@ -1,0 +1,369 @@
+(function () {
+  'use strict';
+  const { Drift, D, DriftWorld: World, DriftView: V, Render, Sfx, Music, Save, SKINS, GHOSTS, SHIPS, ERAS, DRIFT_ITEMS, DRIFT_SONG, PERK_INFO, icon } = window.PS;
+  const $ = (id) => document.getElementById(id);
+  const ITEM = Object.fromEntries(DRIFT_ITEMS.map((i) => [i.id, i]));
+  const COARSE = matchMedia('(pointer: coarse)');
+  const ENDS = {
+    ghost: ['YOU FLEW INTO YOURSELF', 'A past you hit you, with no lights left'],
+    wall: ['YOU FORGOT THE WAY', 'You hit a memory wall, with no lights left'],
+    clock: ['OUT OF TIME', 'A clock hand hit you, with no lights left'],
+    mirror: ['YOU MET HALFWAY', 'You hit your mirror, with no lights left'],
+    shadow: ['YOUR PAST CAUGHT UP', 'The shadow caught you, with no lights left'],
+  };
+  const MARK = {
+    steer: '<svg viewBox="0 0 16 16"><path d="M8 1 12.4 6H3.6zM8 15l4.4-5H3.6z" fill="#5cf2ff"/></svg>',
+    light: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.4" fill="#fff" fill-opacity="0.25"/><circle cx="8" cy="8" r="3.4" fill="#fff"/></svg>',
+    path: '<svg viewBox="0 0 16 16"><path d="M1 11C5 11 5 5 9 5s3 3 6 3" fill="none" stroke="var(--ghost)" stroke-width="2.2" stroke-dasharray="2.4 2"/></svg>',
+    hit: '<svg viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13" stroke="#ff5a50" stroke-width="2.8" stroke-linecap="round"/></svg>',
+    radar: '<svg viewBox="0 0 16 16"><rect x="1" y="3" width="14" height="10" rx="2" fill="none" stroke="#c9c2ea" stroke-width="1.5"/><path d="M3.4 6.2 6.4 8 3.4 9.8z" fill="#5cf2ff"/><circle cx="10.6" cy="8" r="1.4" fill="#ffe45c"/></svg>',
+    arrow: '<svg viewBox="0 0 16 16"><path d="M12 2.5v11L3.5 8z" fill="#ff5a50"/></svg>',
+  };
+  MARK.undo = icon('rewind');
+  const past = () => `<span style="color:var(--ghost)">${icon('ghost')}</span>`;
+  const PERK_TEXT = Object.assign(Object.fromEntries(PERK_INFO.map((p) => [p.id, p.text])), { net: 'One slow gem per stretch keeps your speed', dare: 'Close calls count triple', short: 'Past yous have shorter tails' });
+  const HOW = [
+    ['steer', 'STEER', 'Up and down, nothing else'],
+    ['path', 'YOUR PATH', 'Returns one stretch later'],
+    ['past', 'PAST YOUS', 'Fly back on it, one per gem'],
+    ['light', 'LIGHTS', 'Each dot survives one hit'],
+    ['undo', 'A HIT', 'Time rewinds, you try again'],
+    ['shard', 'NEW LIGHT', 'From shards and close calls'],
+    ['hit', 'THE END', 'A hit with no lights left'],
+    ['gate', 'GATE', 'Ends a stretch, gives a perk'],
+    ['radar', 'RADAR', 'Everything ahead of you'],
+    ['arrow', 'ARROWS', 'Danger about to arrive'],
+  ];
+  const LESSON = {
+    steer: ['steer', 'STEER UP AND DOWN', () => (!COARSE.matches ? 'Arrow keys, or W and S. The ship flies on by itself' : Save.data.driftHold ? 'Hold the top or bottom half of the screen' : 'Drag your finger up and down, anywhere')],
+    back: ['past', '1 PAST YOU WILL COME BACK', () => 'Every gem sends one at you next stretch. Count: top left'],
+    lights: ['light', 'YOU HAVE 3 LIGHTS', () => 'The dots around your ship. Each one survives a hit'],
+    radar: ['radar', 'RADAR, BOTTOM RIGHT', () => 'Everything ahead of you, in the same colours'],
+    record: ['path', 'YOU WILL MEET THIS PATH AGAIN', () => 'After the gate, the path you are flying now lies ahead of you'],
+    line: ['path', 'THIS IS THE PATH YOU JUST FLEW', () => 'Past yous fly back along it. Do not touch them'],
+    hit: ['undo', 'HIT: 1 LIGHT LOST', () => 'Time rewinds and you fly that part again'],
+    close: ['light', 'CLOSE CALL', () => 'Near misses and shards fill the bar for a new light'],
+  };
+  const SILENT = new Proxy({}, { get: () => () => {} });
+  const DYING = 1.5, LOG_MAX = 2400;
+
+  const metres = (x) => Math.floor(x / 10), say = (n) => n.toLocaleString();
+  const TALK = { list: [], left: 0, gap: 0, now: '' };
+  const S = { on: false, phase: '', sim: null, pilot: null, look: null, acc: 0, hold: 0, slow: 0, lit: 0, heat: 0, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', met: new Set(), draw: 0, dist: 0, leftFull: -1e9, times: [], host: null };
+
+  function begin(opts) {
+    const d = Save.data, dr = d.drift;
+    if (!V.g) V.init($('sky'));
+    S.on = true;
+    S.look = { skin: Save.skin() || SKINS[0], ghost: (Save.ghost() || GHOSTS[0]).color, form: Save.ship() || SHIPS[0] };
+    V.ghostCol = S.look.ghost; V.calm = !d.shake;
+    V.resize(); V.reset();
+    const s = S.sim = new Drift(opts.seed === undefined ? (Math.random() * 2 ** 32) >>> 0 : opts.seed, { from: opts.from || 1, free: !!opts.free, brisk: dr.flights >= 3 && dr.era >= 2 });
+    s.px = s.x; s.py = s.y; s.drain();
+    Object.assign(S, { phase: 'fly', pilot: opts.pilot || null, acc: 0, hold: 0, heat: 0.1, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', draw: 0 });
+    S.met.clear();
+    World.enter(s.era, true); song(); announce();
+    V.look(s, s.x, s.y, 0, true); V.best = dr.best * 10;
+    $('d-perks').innerHTML = $('d-powers').innerHTML = ''; $('d-dist').textContent = '0';
+    $('d-best').textContent = dr.best ? `BEST ${say(dr.best)}` : '';
+    S.panel = {}; TALK.list.length = 0; TALK.left = TALK.gap = 0; hush(); status(s);
+    $('btn-d-full').classList.toggle('hidden', !canFull());
+    teach('steer');
+  }
+  function leave() {
+    if (!S.on) return;
+    S.on = false; S.phase = ''; S.sim = null; S.pilot = null;
+    V.free();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+  function song() {
+    const d = Save.data;
+    Music.use(d.track === 'auto' ? DRIFT_SONG : Save.track(), !d.muted && d.music);
+    Music.arm();
+  }
+  function announce() { const era = S.sim.era, l = World.LOOKS[era]; V.title(ERAS[era].name, l.year, l.glow); }
+
+  const known = (id) => Save.data.drift.seen[id] || 0;
+  function learn(id) { if (!S.pilot) { Save.data.drift.seen[id] = Math.min(2, known(id) + 1); Save.save(); } }
+  function tell(mark, name, text, color, urgent) {
+    const m = { mark: MARK[mark] || (mark === 'past' ? past() : ITEM[mark] ? S.host.itemIcon(ITEM[mark], true) : icon(mark)), name, text, color: color || '#ffffff' };
+    if (urgent) { TALK.list.unshift(m); TALK.left = TALK.gap = 0; } else if (TALK.list.length < 4) TALK.list.push(m);
+  }
+  function teach(id, urgent) {
+    if (S.met.has(id) || known(id) >= 2) return;
+    S.met.add(id); learn(id);
+    const [mark, name, text] = LESSON[id];
+    tell(mark, name, text(), '', urgent);
+  }
+  function hush() { TALK.now = ''; $('coach').classList.remove('on'); $('radar').classList.remove('point'); }
+  function talk(dt) {
+    if (TALK.left > 0) { if ((TALK.left -= dt) <= 0) { hush(); TALK.gap = 0.35; } return; }
+    if ((TALK.gap -= dt) > 0 || !TALK.list.length) return;
+    const m = TALK.list.shift();
+    TALK.now = m.name; TALK.left = 2.4 + (m.name.length + m.text.length) * 0.042;
+    $('coach-ic').innerHTML = m.mark; $('coach-name').textContent = m.name; $('coach-name').style.color = m.color; $('coach-text').textContent = m.text;
+    $('coach').classList.add('on'); $('radar').classList.toggle('point', /^RADAR/.test(m.name));
+  }
+  function meet(id, at) {
+    if (S.met.has(id)) return;
+    S.met.add(id);
+    if (known(id) >= 2) return;
+    learn(id);
+    const it = ITEM[id], bad = it.kind === 'avoid', name = bad ? `AVOID: ${it.name}` : it.name;
+    if (at) V.say(at, it.name, bad ? V.DANGER : it.color);
+    tell(id, name, it.text, bad ? '#ff8a80' : it.color);
+  }
+  function spot(s) {
+    const edge = V.camX + V.vw * 0.84;
+    if (V.tag && V.tag.life > 0.6) return;
+    const see = (id, list, ok) => {
+      if (S.met.has(id)) return;
+      for (const q of list) if (q.x < edge && q.x > s.x + 60 && q.y > 0 && Math.abs(q.y - V.camY) < V.vh / 2 - 60 && (!ok || ok(q))) { meet(id, q); return; }
+    };
+    const line = s.n > 1 && s.lineOf(s.n - 1);
+    if (line && s.x > s.line.x0 + 420) teach('line');
+    if (line) see('shard', s.shards, (q) => !q.taken);
+    if (s.n === 1) { if (s.progress > 0.3) teach('lights'); if (s.progress > 0.48 && Save.data.radar) teach('radar'); if (s.progress > 0.66) teach('record'); }
+    see('clock', s.clocks); see('amber', s.ambers); see('wall', s.walls); see('mirror', s.mirrors, (q) => q.axis > 0);
+    for (const q of s.traps) if (!q.hit) see(q.type, [q]);
+    for (const q of s.gems) if (!q.taken && !S.met.has(q.twin ? 'fork' : q.type)) see(q.twin ? 'fork' : q.type, [q]);
+    for (const q of s.gates) if (q.x < edge && q.x > s.x + 60) meet('gate', { x: q.x, y: q.y2, r: 44 });
+  }
+
+  const light = () => { S.lit = 2.2; $('dhud').classList.add('lit'); };
+  const HEARD = {
+    gem(e, s, fx) { V.burst(e.x, e.y, V.COL.gem, 14, 230, 0.6, 5, 160); V.ring(e.x, e.y, V.COL.gem, 12, 62, 0.45, 3); fx.gem(e.flow); S.gems.push(S.log.length); S.host.vibrate(12); teach('back'); light(); },
+    shard(e, s, fx) { V.burst(e.x, e.y, V.COL.shard, 5, 130, 0.4, 3.4, 160); fx.shard(); },
+    light(e, s, fx) { V.ring(s.x, s.y, '#ffffff', 60, 24, 0.6, 3); V.float(s.x, s.y - 52, 'A LIGHT BACK', '#ffffff', 18); fx.pass(); },
+    graze(e, s, fx) { V.float(e.x + 20, e.y - 34, 'CLOSE CALL', '#ffffff', 17); V.burst(e.x, e.y, '#ffffff', 7, 200, 0.35, 3); fx.graze(); teach('close'); },
+    power(e, s, fx) {
+      const c = V.COL[e.power];
+      V.burst(e.x, e.y, c, 26, 320, 0.8, 5, 160); V.ring(e.x, e.y, c, 16, 210, 0.7, 5); V.pop(c, 0.14); V.float(s.x + 60, s.y - 56, ITEM[e.power].name, c, 20);
+      fx[{ truce: 'revive', leap: 'warp' }[e.power] || e.power]();
+    },
+    erase(e) { V.float(e.x, e.y - 30, '1 PAST YOU GONE', V.COL.rewind, 16); V.burst(e.x, e.y, S.look.ghost, 16, 190, 0.6, 4); V.ring(e.x, e.y, V.COL.rewind, 8, 70, 0.5, 3); },
+    fade(e) { V.burst(e.x, e.y, S.look.ghost, 8, 120, 0.5, 3); },
+    ally(e) { V.ring(e.x, e.y, V.COL.truce, 8, 60, 0.5, 3); },
+    truceEnd(e, s, fx) { fx.phaseEnd(); },
+    caught(e, s, fx) { V.burst(e.x, e.y, V.COL.hunt, 20, 260, 0.7, 5); V.ring(e.x, e.y, V.COL.hunt, 10, 90, 0.5, 4); V.float(e.x, e.y - 30, 'CAUGHT', V.COL.hunt, 18); fx.caught(e.n); },
+    trap(e, s, fx) { V.burst(e.x, e.y, V.COL[e.kind], 18, 240, 0.6, 5); V.kick(8); fx[e.kind](); V.float(s.x + 60, s.y - 56, ITEM[e.kind].name, V.COL[e.kind], 20); },
+    split(e) { V.ring(e.x, e.y, V.COL.echo, 6, 70, 0.6, 4); V.burst(e.x, e.y, V.COL.echo, 12, 160, 0.6, 4); },
+    shadow(e, s, fx) { fx.nemesis(); if (S.phase === 'fly') meet('shadow', { x: s.x + 220, y: s.y - 30 }); },
+    shaken(e, s, fx) { V.float(s.x, s.y - 50, 'SHAKEN OFF', '#ffffff', 18); fx.pass(); },
+    wrap(e, s, fx) {
+      V.burst(e.x, e.from, V.COL.warp, 16, 260, 0.6, 5); V.ring(e.x, e.y, V.COL.warp, 10, 120, 0.6, 4); V.pop(V.COL.warp, 0.1); fx.wrap();
+      s.py = s.y; V.camY += Math.sign(s.y - e.from) * Math.min(Math.abs(s.y - e.from), Math.max(0, D.H + 140 - V.vh));
+      if (S.touch) { S.touch.from = s.y; S.touch.y0 = S.touch.y; }
+    },
+    gate(e, s, fx) {
+      V.ring(e.x, e.y, '#ffffff', 40, 620, 1.1, 5); V.pop('#ffffff', 0.16); Music.lift();
+      if (!e.perk) { fx.pass(); return; }
+      const p = V.PERK[e.perk];
+      V.burst(e.x, e.y, World.LOOKS[World.to].glow, 34, 380, 0.9, 5, 120); V.float(s.x + 40, s.y - 64, p.name, '#ffffff', 22);
+      fx.gate(); fx.perk(); S.host.vibrate(20);
+      tell(p.icon, e.perk === 'light' ? 'HALF A LIGHT' : `${p.name}: YOURS FOR THIS FLIGHT`, e.perk === 'light' ? 'No perks left to give, so the bar fills up instead' : PERK_TEXT[e.perk], '', true);
+      $('d-perks').innerHTML = s.perks.map((id) => `<i role="img" aria-label="${V.PERK[id].name}: ${PERK_TEXT[id]}">${icon(V.PERK[id].icon)}<small>${V.PERK[id].name}</small></i>`).join('');
+      light();
+    },
+    stretch(e, s, fx) {
+      if (e.fresh) { World.enter(e.era); announce(); fx.era(); }
+      if (e.n % 5 === 4) World.whale();
+      if (e.n % 4 === 3) World.shower(5);
+    },
+    hit(e, s, fx) {
+      S.hold = 0.11; V.kick(16); V.pop(S.look.ghost, 0.3); V.ring(e.x, e.y, '#ffffff', 6, 130, 0.5, 5); V.burst(e.x, e.y, Render.skinSolid(S.look.skin), 30, 380, 0.8, 5);
+      S.hits.push([e.x, e.y]); fx.zap(); Music.rewind(); S.host.vibrate(30); light();
+      if (!e.lights) tell('hit', 'NO LIGHTS LEFT', 'The next hit ends the flight. Shards and close calls bring one back', '#ff8a80', true); else teach('hit', true);
+    },
+    resume(e, s) { V.ring(s.x, s.y, '#ffffff', 90, 20, 0.5, 3); if (S.touch) { S.touch.from = s.y; S.touch.y0 = S.touch.y; } },
+    end(e, s, fx) { V.kick(26); V.pop('#ffffff', 0.4); V.burst(e.x, e.y, Render.skinSolid(S.look.skin), 90, 520, 1.6, 6); V.ring(e.x, e.y, '#ffffff', 10, 420, 1.3, 6); S.hits.push([e.x, e.y]); fx.death(); S.host.vibrate([60, 40, 120]); },
+  };
+
+  function steer(s) {
+    const up = S.keys.ArrowUp || S.keys.KeyW, down = S.keys.ArrowDown || S.keys.KeyS, t = S.touch;
+    if (up || down) return (down ? 1 : 0) - (up ? 1 : 0);
+    if (!t) return 0;
+    if (Save.data.driftHold) return t.y < V.h / 2 ? -1 : 1;
+    let want = t.from + ((t.y - t.y0) * 1.5) / V.s;
+    if (!s.warping && (want < D.EDGE || want > D.H - D.EDGE)) { want = want < D.EDGE ? D.EDGE : D.H - D.EDGE; t.from = want; t.y0 = t.y; }
+    return Math.round(Math.max(-1, Math.min(1, (want - s.y - s.vy * 0.1) / 38)) * 16) / 16;
+  }
+  function record(s) {
+    if (s.rewinding) {
+      while (S.log.length > 2 && S.log[S.log.length - 2] > s.x) S.log.length -= 2;
+      S.logAt = Math.min(S.logAt, s.x + S.logGap);
+      return;
+    }
+    if (s.x < S.logAt) return;
+    S.log.push(s.x, s.y); S.logAt = s.x + S.logGap;
+    if (S.log.length <= LOG_MAX) return;
+    const half = [];
+    for (let i = 0; i < S.log.length; i += 4) half.push(S.log[i], S.log[i + 1]);
+    S.log = half; S.logGap *= 2; S.gems = S.gems.map((i) => (i >> 2) * 2);
+  }
+  function advance(dt, silent) {
+    const s = S.sim;
+    S.acc += dt;
+    while (S.acc >= D.DT) {
+      S.acc -= D.DT; s.px = s.x; s.py = s.y;
+      s.update(S.pilot ? S.pilot.turn(s) : steer(s));
+      if (s.events.length) for (const e of s.drain()) if (HEARD[e.type]) HEARD[e.type](e, s, silent ? SILENT : Sfx);
+      record(s);
+      if (S.hold > 0) { S.acc = 0; s.px = s.x; s.py = s.y; break; }
+      if (!s.alive) { S.phase = 'dying'; S.slow = DYING; break; }
+    }
+  }
+
+  function flight() {
+    const s = S.sim, t = s.stats;
+    return { far: metres(s.x), era: s.era, sec: s.liveSec, coins: s.coins, ride: t.bestRide, rings: t.rings, allies: t.allies, steady: t.steady };
+  }
+  function finish() {
+    if (S.phase === 'end' || !S.sim) return;
+    S.phase = 'end'; S.draw = 0; S.drawn = false; S.endAt = performance.now(); S.touch = null; S.keys = {};
+    const s = S.sim, f = flight(), res = S.host.settle(f), next = ERAS[s.era + 1], left = metres(s.startOf((s.era + 1) * D.ERA_EVERY + 1)) - f.far;
+    S.dist = f.far; V.card = V.tag = null; V.floats.length = 0;
+    $('fl-era').textContent = `${ERAS[s.era].name.toUpperCase()} · ${World.LOOKS[s.era].year}`;
+    const why = ENDS[s.killer] || ['STILL OUT THERE', 'You ended this flight yourself'];
+    $('fl-title').textContent = why[0]; $('fl-why').textContent = why[1]; hush();
+    $('fl-dist').textContent = '0';
+    $('fl-best').textContent = res.best && res.was ? `NEW BEST · ${say(f.far - res.was)} further than ever` : res.best ? 'Your first flight. Now beat it' : next && left > 0 && left < 420 ? `${next.name} was only ${say(left)} away` : `Best ${say(Save.data.drift.best)}`;
+    $('fl-best').classList.toggle('up', res.best && res.was > 0);
+    const time = `${Math.floor(s.time / 60)}:${String(Math.floor(s.time % 60)).padStart(2, '0')}`;
+    $('fl-stats').innerHTML = [[s.stats.gems, 'gems'], [s.stats.grazes, 'close calls'], [time, 'in the air'], [`+${say(res.earned)}`, 'coins']].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join('');
+    S.host.show('flight');
+    if (res.best && res.was) setTimeout(() => Sfx.best(), 300); else if (res.news) setTimeout(() => Sfx.coin(), 700);
+  }
+  function portrait(p) {
+    const c = $('fl-line'), r = c.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), w = r.width, h = r.height, L = S.log;
+    if (!w || !h) return;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const g = c.getContext('2d'), sim = S.sim;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    if (L.length < 6) return;
+    let lo = 1e9, hi = -1e9;
+    for (let i = 1; i < L.length; i += 2) { lo = Math.min(lo, L[i]); hi = Math.max(hi, L[i]); }
+    const x0 = L[0], x1 = L[L.length - 2], mid = (lo + hi) / 2, span = Math.max(260, hi - lo);
+    const X = (x) => 12 + ((x - x0) / (x1 - x0)) * (w - 24), Y = (y) => h / 2 + ((y - mid) / span) * (h - 34), glow = (n) => World.LOOKS[Math.min(7, Math.floor((n - 1) / D.ERA_EVERY))].glow;
+    const grad = g.createLinearGradient(12, 0, w - 12, 0);
+    for (let n = 1; n <= Math.min(16, sim.n); n++) {
+      const at = (sim.startOf(n) - x0) / (x1 - x0);
+      if (at < 0 || at > 1) continue;
+      grad.addColorStop(at, glow(n));
+      if (n > 1 && glow(n) !== glow(n - 1)) { g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(X(sim.startOf(n)), 0, 1, h); }
+    }
+    grad.addColorStop(1, glow(sim.n));
+    g.save(); g.beginPath(); g.rect(0, 0, 12 + (w - 24) * p, h); g.clip();
+    g.strokeStyle = grad; g.lineJoin = 'round'; g.lineCap = 'round';
+    for (const [width, a] of [[11, 0.12], [5, 0.25], [1.8, 1]]) {
+      g.lineWidth = width; g.globalAlpha = a; g.beginPath();
+      for (let i = 0; i < L.length; i += 2) if (i && Math.abs(L[i + 1] - L[i - 1]) < D.JUMP) g.lineTo(X(L[i]), Y(L[i + 1])); else g.moveTo(X(L[i]), Y(L[i + 1]));
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    const mark = (x, y, q, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(x, y - q * 1.5); g.lineTo(x + q, y); g.lineTo(x, y + q * 1.5); g.lineTo(x - q, y); g.fill(); };
+    for (const i of S.gems) if (i < L.length) mark(X(L[i]), Y(L[i + 1]), 2.6, V.COL.gem);
+    for (const [x, y] of S.hits) mark(X(Math.max(x0, Math.min(x1, x))), Y(y), 4, S.look.ghost);
+    g.restore();
+    if (p >= 1) { g.fillStyle = '#ffffff'; g.beginPath(); g.arc(X(x1), Y(L[L.length - 1]), 3.6, 0, Math.PI * 2); g.fill(); }
+  }
+
+  function hud(s, x, real) {
+    spot(s); status(s); talk(real);
+    const d = say(metres(x)), dr = Save.data.drift;
+    if (d !== S.shown) { S.shown = d; $('d-dist').textContent = d; }
+    if (S.lit > 0 && (S.lit -= real) <= 0) $('dhud').classList.remove('lit');
+    if (dr.best && !S.beat && metres(x) > dr.best) {
+      S.beat = true; light(); $('d-best').textContent = 'NEW BEST';
+      V.float(s.x + 60, s.y - 70, 'FURTHER THAN EVER', '#ffffff', 22); Sfx.best();
+    }
+    if (s.n % D.ERA_EVERY === 0 && s.progress > 0.55) World.prepare(Math.min(7, s.era + 1));
+  }
+  const POWERS = [['phase', D.PHASE], ['stasis', D.STASIS], ['hunt', D.HUNT], ['truce', D.TRUCE], ['leap', D.LEAP], ['warp', D.WARP], ['haste', D.HASTE], ['dark', D.DARK]];
+  function put(key, value, fn) { if (S.panel[key] === value) return false; S.panel[key] = value; fn(value); return true; }
+  function status(s) {
+    put('where', `${ERAS[s.era].name.toUpperCase()} · STRETCH ${s.n}`, (v) => { $('d-where').textContent = v; });
+    const pips = `${s.lights}/${s.maxLights}`;
+    if (put('pips', pips, () => { $('d-pips').innerHTML = Array.from({ length: s.maxLights }, (_, i) => `<i${i < s.lights ? ' class="on"' : ''}></i>`).join(''); $('d-lights').setAttribute('aria-label', `${s.lights} of ${s.maxLights} lights left`); $('d-lights').classList.toggle('low', !s.lights); })) light();
+    put('spark', s.lights < s.maxLights ? Math.round(Math.min(1, s.spark / s.lightCost) * 20) : -1, (v) => { $('d-spark').style.width = Math.max(0, v) * 5 + '%'; $('d-spark').parentNode.classList.toggle('hidden', v < 0); });
+    put('back', s.line.gems.length, (v) => { $('d-back').classList.toggle('hidden', !v); $('d-back-n').textContent = v; });
+    const on = POWERS.filter(([id]) => s[id + 'Until'] > s.clock);
+    put('on', on.map((q) => q[0]).join(), () => { $('d-powers').innerHTML = on.map(([id]) => { const it = ITEM[id === 'dark' ? 'blackout' : id]; return `<span class="d-power${it.kind === 'avoid' ? ' bad' : ''}" style="--c:${it.color}">${S.host.itemIcon(it, true)}${it.name}<i></i></span>`; }).join(''); });
+    on.forEach(([id, len], i) => { const el = $('d-powers').children[i], long = s.has('long') && !['leap', 'haste', 'dark'].includes(id) ? D.LONG : 1; if (el) el.lastChild.style.transform = `scaleX(${Math.min(1, (s[id + 'Until'] - s.clock) / (len * D.HZ * long)).toFixed(3)})`; });
+  }
+  function how(list) {
+    const row = (mark, name, text) => `<li class="gi">${mark}<span class="gi-t"><b>${name}</b><small>${text}</small></span></li>`;
+    const perks = S.sim ? S.sim.perks.map((id) => row(icon(V.PERK[id].icon), V.PERK[id].name, PERK_TEXT[id])).join('') : '';
+    list.innerHTML = HOW.map(([m, name, text]) => row(MARK[m] || (m === 'past' ? past() : S.host.itemIcon(ITEM[m], true)), name, text)).join('') + (perks ? `<li class="gi-mine"><div class="gi-head"><b>YOUR PERKS</b><small>Until this flight ends</small></div><ul>${perks}</ul></li>` : '');
+  }
+  function pace(real) {
+    S.times.push(real);
+    if (S.times.length < 90) return;
+    const slow = S.times.sort((a, b) => a - b)[60];
+    S.times.length = 0;
+    if (slow > 0.0225 && V.quality > 0.5 && !document.hidden) { V.quality = Math.max(0.5, V.quality - 0.2); V.resize(); }
+  }
+  function frame(real, paused) {
+    const s = S.sim;
+    let dt = paused || S.phase === 'end' ? 0 : real;
+    if (S.hold > 0 && !paused) { S.hold -= real; dt = 0; }
+    if (S.phase === 'dying' && !paused) { S.slow -= real; dt = real * 0.35; if (S.slow <= 0) { finish(); dt = 0; } }
+    if (S.phase === 'fly' && dt) advance(dt);
+    const f = S.phase === 'fly' && S.hold <= 0 ? S.acc / D.DT : 1, x = s.px + (s.x - s.px) * f, y = s.py + (s.y - s.py) * f, flying = S.phase === 'fly' && !paused;
+    if (S.phase === 'end') { S.draw = Math.min(1, S.draw + real / 1.5); const p = 1 - Math.pow(1 - S.draw, 3); if (S.draw < 1 || !S.drawn) { portrait(p); $('fl-dist').textContent = say(Math.floor(S.dist * p)); } S.drawn = S.draw >= 1; }
+    const goal = s.leaping ? 1 : Math.min(1, Math.max(0.05, s.heat(Math.max(0, s.progress)) * 0.72 + (s.flow / D.FLOW_MAX) * 0.34));
+    S.heat += (goal - S.heat) * Math.min(1, dt * 0.9);
+    World.tick(paused ? 0 : real, s.n > 1 && s.progress > 0.86 ? 1 : Math.max(0, 1 - S.heat * 1.7));
+    V.tick(paused ? 0 : dt || real * 0.2, s);
+    V.look(s, x, y, paused ? 0 : real);
+    if (flying) hud(s, x, real);
+    V.draw(s, f, { skin: S.look.skin, ghost: S.look.ghost, form: S.look.form, hide: !s.alive, quiet: !flying, radar: Save.data.radar && S.phase === 'fly' });
+    const heat = Math.round((1 + 9 * S.heat) * 2) / 2;
+    Music.mood(S.phase === 'end' || paused ? 'hush' : 'play', heat, s.inAmber || s.frozen, s.hasted, s.dark, S.phase === 'dying');
+    if (!paused) pace(real);
+  }
+
+  const canFull = () => !!(document.documentElement.requestFullscreen && document.fullscreenEnabled);
+  function full() {
+    if (!canFull()) return;
+    (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
+  }
+  function key(e, down) {
+    if (!down) { delete S.keys[e.code]; return; }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^(Arrow|Space|Page)/.test(e.code)) e.preventDefault();
+    if (e.code === 'KeyF') { if (!e.repeat) full(); return; }
+    if (e.code === 'KeyM') { if (!e.repeat) { Save.data.radar = !Save.data.radar; Save.save(); } return; }
+    S.keys[e.code] = true;
+  }
+  function bind(host) {
+    S.host = host;
+    const cv = $('sky');
+    const end = (e) => { if (S.touch && S.touch.id === e.pointerId) S.touch = null; };
+    cv.addEventListener('pointerdown', (e) => {
+      if (S.phase !== 'fly') return;
+      e.preventDefault(); Sfx.init();
+      S.touch = { id: e.pointerId, y: e.clientY, y0: e.clientY, from: S.sim.y };
+      try { cv.setPointerCapture(e.pointerId); } catch (err) { S.touch.loose = true; }
+    });
+    cv.addEventListener('pointermove', (e) => { if (S.touch && S.touch.id === e.pointerId) S.touch.y = e.clientY; });
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) S.leftFull = performance.now(); });
+  }
+
+  const DriftPlay = {
+    bind, begin, leave, frame, key, full, finish, song, how,
+    get active() { return S.on; },
+    get settled() { return S.phase === 'end' && performance.now() - S.endAt > 550; },
+    escaping() { return !!document.fullscreenElement || performance.now() - S.leftFull < 500; },
+    release() { S.keys = {}; S.touch = null; S.acc = 0; },
+    resize() { if (S.on) { V.resize(); V.look(S.sim, S.sim.x, S.sim.y, 0, true); S.drawn = false; } },
+    settings() { if (S.on) V.calm = !Save.data.shake; },
+    skip(seconds, stop) { for (let i = 0; i < seconds * 60 && S.phase === 'fly' && !(stop && stop(S.sim)); i++) { S.hold = 0; advance(1 / 60, true); World.tick(1 / 60, 0.3); V.tick(1 / 60, S.sim); V.look(S.sim, S.sim.x, S.sim.y, 1 / 60); } },
+    sim: () => S.sim,
+    fast(seconds) { const draw = V.draw; V.draw = () => {}; for (let t = 0; t < seconds && S.on; t += 1 / 60) frame(1 / 60, false); V.draw = draw; },
+    peek() { const s = S.sim; return { on: S.on, phase: S.phase, quality: V.quality, scale: V.s, coach: TALK.now, sim: s && { x: s.x, y: s.y, vy: s.vy, n: s.n, era: s.era, lights: s.lights, alive: s.alive, coins: s.coins, hits: s.stats.hits, gems: s.stats.gems, wraps: s.stats.wraps, rewinding: s.rewinding, dark: s.dark, truce: s.truce, allies: s.allies.length, scar: !!s.scar } }; },
+  };
+  window.PS = Object.assign(window.PS || {}, { DriftPlay });
+})();

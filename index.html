@@ -23,6 +23,24 @@
   <canvas id="bg" aria-hidden="true"></canvas>
   <div id="tint" aria-hidden="true"></div>
   <canvas id="game"></canvas>
+  <canvas id="sky"></canvas>
+  <canvas id="radar" class="hidden" role="img" aria-label="Radar"></canvas>
+  <div id="coach" class="coach" role="status"><i id="coach-ic" aria-hidden="true"></i><span><b id="coach-name"></b><small id="coach-text"></small></span></div>
+
+  <div id="dhud" class="off">
+    <div class="d-l">
+      <div class="d-far"><b id="d-dist">0</b><small id="d-best"></small></div>
+      <div id="d-where" class="d-where"></div>
+      <div id="d-lights" class="d-row" role="img"><span class="d-name">LIGHTS</span><span id="d-pips" class="d-pips"></span><span class="d-fill"><i id="d-spark"></i></span></div>
+      <div id="d-back" class="d-row d-back hidden"><svg class="ic" aria-hidden="true"><use href="#i-ghost"/></svg><b id="d-back-n">0</b><span class="d-name">COMING BACK<em> AFTER THE GATE</em></span></div>
+      <div id="d-powers" class="d-powers"></div>
+    </div>
+    <div class="d-r">
+      <div id="d-perks" class="d-perks" aria-label="Perks"></div>
+      <button id="btn-d-full" data-tip="Fill the whole screen" class="chip" aria-label="Fullscreen"><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg></button>
+      <button id="btn-d-pause" data-tip="Stop time for a bit" class="chip" aria-label="Pause"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg></button>
+    </div>
+  </div>
 
   <div id="hud" class="bar hidden">
     <div class="hud-l">
@@ -104,11 +122,18 @@
         <span class="mode-title">PLAY</span>
         <small>New random level every run</small>
       </button>
-      <button id="btn-daily" data-tip="One level, one day, everyone" class="btn big daily mode">
-        <span class="mode-title">DAILY CHALLENGE <span id="daily-num" class="num"></span></span>
-        <small id="daily-sub">Same level for everyone today</small>
-        <span id="daily-medal" class="daily-medal hidden"></span>
-      </button>
+      <div class="modes">
+        <button id="btn-daily" data-tip="One level, one day, everyone" class="btn big daily mode">
+          <span class="mode-title">DAILY <span id="daily-num" class="num"></span></span>
+          <small id="daily-sub">Same level for everyone</small>
+          <span id="daily-medal" class="mode-chip hidden"></span>
+        </button>
+        <button id="btn-drift" data-tip="No end, no rush" class="btn big drift mode">
+          <span class="mode-title">DRIFT</span>
+          <small>Endless and calm</small>
+          <span id="drift-best" class="mode-chip"></span>
+        </button>
+      </div>
       <nav class="acts tiles" aria-label="More">
         <button id="btn-shop" data-tip="New looks and songs" class="btn sec"><svg class="ic t-skins" aria-hidden="true"><use href="#i-palette"/></svg><span>CUSTOMISE</span></button>
         <button id="btn-records" data-tip="Your best runs and feats" class="btn sec"><svg class="ic t-rec" aria-hidden="true"><use href="#i-trophy"/></svg><span>RECORDS</span></button>
@@ -313,14 +338,34 @@
     <div class="panel center">
       <h2>PAUSED</h2>
       <section class="guide pause-guide" aria-label="Field guide">
+        <div id="pause-tabs" class="tabs"><button data-tab="how" data-tip="How a flight works" class="on">HOW IT WORKS</button><button data-tab="guide" data-tip="What everything does">FIELD GUIDE</button></div>
         <div class="guide-head"><span class="side-title">FIELD GUIDE</span><span class="guide-key"><svg class="ic tiny" aria-hidden="true"><use href="#i-gem"/></svg>GRAB</span></div>
         <ul id="pause-guide-list" class="guide-list"></ul>
+        <ul id="pause-how" class="guide-list how"></ul>
       </section>
       <button id="btn-resume" data-tip="Back to dodging yourself" class="btn big">RESUME</button>
       <div class="acts tiles">
         <button id="btn-pause-settings" data-tip="Tweak how it feels" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span>SETTINGS</span></button>
         <button id="btn-pause-retry" data-tip="Pretend that never happened" class="btn sec hidden"><svg class="ic" aria-hidden="true"><use href="#i-retry"/></svg><span>RESTART</span></button>
         <button id="btn-pause-menu" data-tip="Give up. Nobody saw." class="btn sec warn"><svg class="ic" aria-hidden="true"><use href="#i-exit"/></svg><span>QUIT RUN</span></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="flight" class="screen hidden">
+    <div class="flight">
+      <small id="fl-era" class="fl-era"></small>
+      <h2 id="fl-title"></h2>
+      <p id="fl-why" class="fl-why"></p>
+      <canvas id="fl-line" class="fl-line" role="img" aria-label="The path you flew"></canvas>
+      <div class="fl-key"><span>YOUR PATH</span><span class="k-gem"><i></i>GEM</span><span class="k-hit"><i></i>HIT</span></div>
+      <div class="fl-far"><small>DISTANCE</small><div id="fl-dist" class="fl-dist">0</div></div>
+      <div id="fl-best" class="fl-best"></div>
+      <div id="fl-stats" class="fl-stats"></div>
+      <ul id="fl-news" class="news hidden" aria-label="Unlocked"></ul>
+      <button id="btn-fl-again" data-tip="One more. Just one." class="btn big drift">FLY AGAIN</button>
+      <div class="acts">
+        <button id="btn-fl-menu" data-tip="Back to the menu" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span>MENU</span></button>
       </div>
     </div>
   </section>
@@ -349,6 +394,10 @@
   <script src="src/audio.js"></script>
   <script src="src/leaderboard.js"></script>
   <script src="src/render.js"></script>
+  <script src="src/drift.js"></script>
+  <script src="src/drift-world.js"></script>
+  <script src="src/drift-view.js"></script>
+  <script src="src/drift-play.js"></script>
   <script src="src/main.js"></script>
 </body>
 </html>

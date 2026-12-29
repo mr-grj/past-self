@@ -21,6 +21,7 @@ and it fills up anyway.
 
 ## Features
 
+- **Drift:** an endless flight to the right, up and down only. It starts calm and stays as calm as you do: the path you fly lies ahead of you again a stretch later, and every gem you took on it sends a past self back along it. A hit rewinds time and lets you try again, until your lights run out. Travel from the age of fossils to the end of time, and see your whole flight drawn as one line.
 - **Journey:** 35 short stages across seven eras, each with a bronze, silver and gold target, and rules of their own: live walls, one miss, against the clock. Every era ends in a boss fight against your own earlier rounds. Beat it to open the next era and win something coins can't buy. After the last one comes the Time Loop, which has no end.
 - **Daily challenge:** one level for everyone, every day, with a global leaderboard.
 - **Race your best:** on the daily, today's best run flies alongside you as a harmless outline, with a live ahead or behind count.

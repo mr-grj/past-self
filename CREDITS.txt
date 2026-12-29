@@ -20,6 +20,22 @@ assets/music/synthwave.mp3
   Changes: 60s loop cut from the original, level adjusted
   SHA-256: 798be6117f84a1a300450f1b168e0f0715c372d30e1953cb457723a8fe1fb4a3
 
+assets/music/drift.mp3
+  Title:   Singularity (calm version)
+  Author:  vitalezzz
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/singularity-0
+  Changes: 61.9s loop cut from the original, level adjusted
+  SHA-256: 71f6dbf144724327e1f59b22bcb1049f8b6ad5410812a6c86e1ed0b2f94c91aa
+
+assets/music/drift-over.mp3
+  Title:   Singularity (action version)
+  Author:  vitalezzz
+  Licence: CC0 1.0
+  Source:  https://opengameart.org/content/singularity-0
+  Changes: The same 61.9s cut as drift.mp3, level adjusted
+  SHA-256: 28031d880282a97ae97a194330deff64a785f0c7cd86d3e1fc7011c7307c703d
+
 assets/music/portal.mp3
   Title:   Through the Portal
   Author:  section31

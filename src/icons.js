@@ -52,9 +52,10 @@
   const symbol = (id, inner, size) => `<symbol id="i-${id}" viewBox="0 0 ${size} ${size}">${inner}</symbol>`;
   const shape = (id) => `<path fill-rule="${id === 'medal' ? 'evenodd' : 'nonzero'}" d="${ICONS[id]}"`;
   const LOOP = '<path fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" d="M12 12c2-3 3.8-4.5 6-4.5a4.5 4.5 0 0 1 0 9c-2.2 0-4-1.5-6-4.5S8.2 7.5 6 7.5a4.5 4.5 0 0 0 0 9c2.2 0 4-1.5 6-4.5z"/>';
+  const FULL = '<path fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>';
   const sprite = Object.keys(ICONS).map((id) => symbol(id, shape(id) + '/>', 512)).join('')
     + Object.keys(TURNED).map((id) => symbol(id, `${shape(TURNED[id][0])} transform="rotate(${TURNED[id][1]} 256 256)"/>`, 512)).join('')
-    + symbol('loop', LOOP, 24);
+    + symbol('loop', LOOP, 24) + symbol('full', FULL, 24);
   document.body.insertAdjacentHTML('afterbegin', `<svg id="icons" aria-hidden="true">${sprite}</svg>`);
   const icon = (id, cls) => `<svg class="ic${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
   root.PS = Object.assign(root.PS || {}, { ICONS, icon });

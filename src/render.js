@@ -115,6 +115,39 @@
   }
   const ERA_BG = ['#120d26', 'rgba(140,120,255,0.07)', 'rgba(150,130,255,0.35)'];
 
+  function gemMark(ctx, type, x, y) {
+    ctx.strokeStyle = '#0b0818'; ctx.lineWidth = type === 'spare' ? 2.2 : 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    if (type === 'stasis') {
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI) / 3 + Math.PI / 2, cx = Math.cos(a) * 5.5, cy = Math.sin(a) * 5.5;
+        ctx.moveTo(x - cx, y - cy); ctx.lineTo(x + cx, y + cy);
+      }
+    } else if (type === 'warp') {
+      ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y);
+      ctx.moveTo(x - 2.6, y - 2.6); ctx.lineTo(x - 5, y); ctx.lineTo(x - 2.6, y + 2.6);
+      ctx.moveTo(x + 2.6, y - 2.6); ctx.lineTo(x + 5, y); ctx.lineTo(x + 2.6, y + 2.6);
+    } else if (type === 'hunt') {
+      ctx.arc(x, y, 3.4, 0, Math.PI * 2);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * 3.4, y + dy * 3.4); ctx.lineTo(x + dx * 6.2, y + dy * 6.2); }
+    } else { ctx.moveTo(x - 4.5, y); ctx.lineTo(x + 4.5, y); ctx.moveTo(x, y - 4.5); ctx.lineTo(x, y + 4.5); }
+    ctx.stroke();
+  }
+  function trapMark(ctx, type, x, y) {
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    if (type === 'haste') {
+      for (const dx of [-2.5, 2]) { ctx.moveTo(x + dx - 2, y - 3.5); ctx.lineTo(x + dx + 1.5, y); ctx.lineTo(x + dx - 2, y + 3.5); }
+    } else if (type === 'volt') {
+      ctx.moveTo(x + 1.5, y - 5); ctx.lineTo(x - 2, y + 0.5); ctx.lineTo(x + 2, y - 0.5); ctx.lineTo(x - 1.5, y + 5);
+    } else if (type === 'blackout') {
+      ctx.moveTo(x + 3.4, y + 2.6); ctx.arc(x, y, 4.3, 0.65, Math.PI * 1.65); ctx.quadraticCurveTo(x - 1.6, y + 1.6, x + 3.4, y + 2.6);
+    } else {
+      ctx.arc(x - 2, y, 2.6, 0, Math.PI * 2); ctx.moveTo(x + 4.6, y); ctx.arc(x + 2, y, 2.6, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+
   const R = {
     canvas: null, ctx: null, dpr: 1, w: 0, h: 0,
     scale: 1, ox: 0, oy: 0,
@@ -465,7 +498,7 @@
 
       if (!opts.hidePlayer) {
         const phasing = sim.phasing;
-        const n = 60, start = Math.max(0, sim.step - n);
+        const n = skin.trail === 'long' ? 180 : 60, start = Math.max(0, sim.step - n);
         const heat = this.heat = (this.heat || 0) + ((sim.mult - 1) / 9 - (this.heat || 0)) * 0.08, wide = C.PR * 1.7 * (1 + 0.35 * heat), glow = phasing ? 0.35 : 0.7 + 0.3 * heat;
         ctx.lineCap = 'round';
         ctx.globalCompositeOperation = 'lighter';
@@ -514,29 +547,9 @@
       ctx.fillStyle = col;
       ctx.beginPath(); ctx.moveTo(0, -C.GEM_R * 0.9); ctx.lineTo(C.GEM_R * 0.65, 0); ctx.lineTo(0, C.GEM_R * 0.9); ctx.lineTo(-C.GEM_R * 0.65, 0); ctx.closePath(); ctx.fill();
       ctx.restore();
-      if (gem.type === 'stasis') {
-        ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
-        for (let i = 0; i < 3; i++) {
-          const a = (i * Math.PI) / 3 + Math.PI / 2, cx = Math.cos(a) * 5.5, cy = Math.sin(a) * 5.5;
-          ctx.beginPath(); ctx.moveTo(x - cx, y + bob - cy); ctx.lineTo(x + cx, y + bob + cy); ctx.stroke();
-        }
-      } else if (gem.type === 'warp') {
-        ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        const cy = y + bob;
-        ctx.beginPath();
-        ctx.moveTo(x - 5, cy); ctx.lineTo(x + 5, cy);
-        ctx.moveTo(x - 2.6, cy - 2.6); ctx.lineTo(x - 5, cy); ctx.lineTo(x - 2.6, cy + 2.6);
-        ctx.moveTo(x + 2.6, cy - 2.6); ctx.lineTo(x + 5, cy); ctx.lineTo(x + 2.6, cy + 2.6);
-        ctx.stroke();
-      } else if (gem.type === 'hunt') {
-        const cy = y + bob;
-        ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.arc(x, cy, 3.4, 0, Math.PI * 2);
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * 3.4, cy + dy * 3.4); ctx.lineTo(x + dx * 6.2, cy + dy * 6.2); }
-        ctx.stroke();
-      } else if (gem.type === 'spare') {
-        ctx.strokeStyle = '#0b0818'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(x - 4.5, y + bob); ctx.lineTo(x + 4.5, y + bob); ctx.moveTo(x, y + bob - 4.5); ctx.lineTo(x, y + bob + 4.5); ctx.stroke();
+      if (gem.type === 'stasis' || gem.type === 'warp' || gem.type === 'hunt') gemMark(ctx, gem.type, x, y + bob);
+      else if (gem.type === 'spare') {
+        gemMark(ctx, 'spare', x, y + bob);
         ctx.strokeStyle = hexA('#ffffff', 0.35 + 0.3 * Math.sin(t * 6)); ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(x, y + bob, C.GEM_R + 3 + Math.sin(t * 6) * 2, 0, Math.PI * 2); ctx.stroke();
       } else if (gem.type !== 'gem') {
@@ -835,18 +848,7 @@
       ctx.fillStyle = '#12060d';
       ctx.beginPath(); ctx.arc(0, 0, C.TRAP_R * 0.72 * grow, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.beginPath();
-      if (tp.type === 'haste') {
-        for (const dx of [-2.5, 2]) { ctx.moveTo(tp.x + dx - 2, tp.y - 3.5); ctx.lineTo(tp.x + dx + 1.5, tp.y); ctx.lineTo(tp.x + dx - 2, tp.y + 3.5); }
-      } else if (tp.type === 'volt') {
-        ctx.moveTo(tp.x + 1.5, tp.y - 5); ctx.lineTo(tp.x - 2, tp.y + 0.5); ctx.lineTo(tp.x + 2, tp.y - 0.5); ctx.lineTo(tp.x - 1.5, tp.y + 5);
-      } else if (tp.type === 'blackout') {
-        ctx.moveTo(tp.x + 3.4, tp.y + 2.6); ctx.arc(tp.x, tp.y, 4.3, 0.65, Math.PI * 1.65); ctx.quadraticCurveTo(tp.x - 1.6, tp.y + 1.6, tp.x + 3.4, tp.y + 2.6);
-      } else {
-        ctx.arc(tp.x - 2, tp.y, 2.6, 0, Math.PI * 2); ctx.moveTo(tp.x + 4.6, tp.y); ctx.arc(tp.x + 2, tp.y, 2.6, 0, Math.PI * 2);
-      }
-      ctx.stroke();
+      trapMark(ctx, tp.type, tp.x, tp.y);
       ctx.globalAlpha = 1;
     },
 
@@ -967,5 +969,5 @@
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
   }
 
-  window.PS = Object.assign(window.PS || {}, { Render: R, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, HUNT, chapterCol });
+  window.PS = Object.assign(window.PS || {}, { Render: R, gemMark, trapMark, FONT, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, HUNT, chapterCol });
 })();

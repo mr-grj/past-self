@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const PS = window.PS;
-  const { Sim, C, RULES, rulesFor, twistFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, ITEMS, LOG, MEDALS, TWISTS, Sfx, Music, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, HUNT, chapterCol, STAGES, GOALS, FOREVER, stageMedal, stageMods, stageRounds, roundTarget, roundGoal, stageTags, stageOver, stageSim, roundTrack, icon, PERK_INFO, ERAS, ERA_GIFT, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE } = PS;
+  const { Sim, C, RULES, rulesFor, twistFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, ITEMS, LOG, MEDALS, TWISTS, Sfx, Music, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, HUNT, chapterCol, STAGES, GOALS, FOREVER, stageMedal, stageMods, stageRounds, roundTarget, roundGoal, stageTags, stageOver, stageSim, roundTrack, icon, PERK_INFO, ERAS, ERA_GIFT, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE, DriftPlay, DRIFT_ITEMS } = PS;
   const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
   const PERK = Object.fromEntries(PERK_INFO.map((p) => [p.id, p]));
   const cfg = window.PS_CONFIG || {};
@@ -46,7 +46,7 @@
     run: null, rec: null, replayCode: '', contTimer: 0, overAt: 0,
     haunt: null, stage: null, tally: null, goal: null, pick: '', mapEra: 0, race: null, nem: null, killers: [], lastKill: null, kill: null, nemSpawn: -1, scoreLog: null, paceKey: null, eraFlash: false,
     drawOpts: { ghost: GHOST, best: null, friend: null, pack: null, rift: null, shape: null, ship: null, dark: false, kill: null },
-    watch: null, shopTab: 'trail', boardDay: 'today',
+    watch: null, drift: false, shopTab: 'trail', boardDay: 'today',
     ghostCol: GHOST, skin: SKINS[0],
     hud: {},
     bot: flag('bot') === '1',
@@ -55,7 +55,7 @@
 
   const DYING = 1.4, CLEAR = 1.1, SKIP_AFTER = 0.35;
   const attractState = () => ['menu', 'shop', 'board', 'settings', 'records', 'journey'].includes(G.state);
-  const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend', 'settings', 'records', 'journey'];
+  const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend', 'settings', 'records', 'journey', 'flight'];
   const FIT = ['fit1', 'fit2', 'fit3', 'fit4', 'fit5'];
   function fit(reset) {
     const el = SCREENS.map($).find((s) => !s.classList.contains('hidden'));
@@ -80,6 +80,7 @@
     const inGame = !id || ['pause', 'continue', 'over', 'watchend'].includes(id);
     $('hud').classList.toggle('hidden', !(G.sim && inGame));
     $('topbar').classList.toggle('hidden', id !== 'menu');
+    $('dhud').classList.toggle('off', !!id);
     $('watchbar').classList.toggle('hidden', G.state !== 'watch');
     document.body.classList.toggle('watching', G.state === 'watch');
     $('btn-pause').classList.toggle('hidden', G.state === 'watch' || G.state === 'watchend');
@@ -173,6 +174,7 @@
         `<small class="m-sub"><b>NEMESIS</b> It got you ${nem.kills} times · bonus every run</small>`;
       ul.appendChild(li);
     }
+    $('drift-best').textContent = d.drift.best ? `Best ${d.drift.best.toLocaleString()}` : 'New';
     renderEra();
   }
   const goalLine = (goal, n) => { const t = goal.text(n); return t[0].toLowerCase() + t.slice(1); };
@@ -206,7 +208,7 @@
     const mins = Math.max(1, Math.ceil((next - now) / 60000));
     const left = mins >= 60 ? `${Math.floor(mins / 60)}h left` : `${mins}m left`;
     const tw = TWISTS[twistFor(dayKey())];
-    $('daily-sub').textContent = tw ? `Twist: ${tw.name} · ${left}` : `${LB.enabled ? 'Same level for all · ranked' : 'Same level for everyone'} · ${left}`;
+    $('daily-sub').textContent = tw ? `${tw.name} · ${left}` : `Same for all · ${left}`;
     renderDailyMedal();
   }
   function medalPar() { const d = Save.data.daily; return d.day === dayKey() && d.par.length === 3 ? d.par : null; }
@@ -216,7 +218,7 @@
     el.classList.toggle('hidden', !par);
     if (!par) return;
     const have = got ? `<span class="md got m${got}" role="img" aria-label="${MEDALS[got]} won.">${icon('medal')}</span>` : '';
-    el.innerHTML = `${have}<span>${got === 3 ? 'Gold won today' : `Reach ${par[got].toLocaleString()} for ${MEDALS[got + 1].toLowerCase()}`}</span>`;
+    el.innerHTML = `${have}<span>${got === 3 ? 'Gold won' : `${par[got].toLocaleString()} for ${MEDALS[got + 1].toLowerCase()}`}</span>`;
   }
   let parBusy = false;
   let parSlice = 0;
@@ -246,7 +248,15 @@
   }
   setInterval(() => { if (G.state === 'menu') updateDailyMeta(); }, 20000);
 
+  function leaveDrift() {
+    if (!G.drift) return;
+    G.drift = false;
+    document.body.classList.remove('drift');
+    DriftPlay.leave();
+    Guide.render();
+  }
   function goMenu() {
+    leaveDrift();
     G.state = 'menu'; G.sim = null; G.watch = null; G.haunt = null; G.stage = null; G.race = null; G.kill = null;
     applyLook();
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -299,6 +309,8 @@
     return x.won[1] > 1 ? `Win gold in the <b>${st.name}</b>` : `Beat <b>${st.name}</b>, the ${ERAS[st.era].name} boss`;
   }
   const short = (price) => `${(price - Save.data.coins).toLocaleString()} coins short`;
+  const featOf = (x) => LOG.find((e) => e.id === x.log);
+  const lockTag = (s) => (s.won ? wonTag(s) : s.era ? ERAS[s.era].name.toUpperCase() : s.log ? 'LOGBOOK' : COIN + s.price.toLocaleString());
   function lookTip(x, has, eq, feat) {
     if (eq) return G.shopTab === 'ghost' ? 'Your ghosts wear this' : G.shopTab === 'rift' ? 'Your rift wears this' : "You're wearing it";
     if (has) return 'Try it on';
@@ -314,7 +326,7 @@
     const picks = document.createElement('div');
     picks.className = 'picks';
     for (const s of riftTab ? SHAPES : SHIPS) {
-      const has = Save.hasShape(s), eq = d[key] === s.id, feat = !has && LOG.find((e) => e.id === s.log);
+      const has = Save.hasShape(s), eq = d[key] === s.id, feat = !has && featOf(s);
       const card = document.createElement('button');
       card.className = 'skin shape' + (eq ? ' eq' : '') + (has ? '' : ' locked');
       card.dataset.id = s.id;
@@ -398,15 +410,16 @@
       if (s.months && !has && !PS.inSeason(s, now)) continue;
       const card = document.createElement('button');
       card.className = 'skin' + (eq ? ' eq' : '') + (!has && !s.price ? ' locked' : !has && d.coins < s.price ? ' poor' : '');
-      card.dataset.tip = lookTip(s, has, eq);
+      card.dataset.tip = lookTip(s, has, eq, featOf(s));
       const paint = riftTab && s.color === 'ghost' ? Save.ghost().color : s.color;
       const sw = form.file ? formSwatch(form, paint) : `<i class="sw" style="${swatchStyle(s, ghostTab, riftTab)}"></i>`;
       const ltd = s.months && !has ? '<span class="ltd">LIMITED</span>' : '';
-      card.innerHTML = `${ltd}${sw}<b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : s.won ? wonTag(s) : s.era ? ERAS[s.era].name.toUpperCase() : COIN + s.price.toLocaleString()}</small>`;
+      card.innerHTML = `${ltd}${sw}<b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : lockTag(s)}</small>`;
       card.onclick = () => {
         Sfx.click();
         if (!has && s.won) { toast(wonHint(s)); return; }
         if (!has && s.era) { toast(`Reach the <b>${eraWord(s.era)}</b> to unlock`); return; }
+        if (!has && s.log) { toast(`Logbook: <b>${featOf(s).name}</b>. ${featOf(s).text}`); return; }
         if (!has) {
           if (d.coins < s.price) { toast(`Need ${(s.price - d.coins).toLocaleString()} more ${COIN}`); return; }
           d.coins -= s.price; owned.push(s.id); Sfx.coin(); toast(`Unlocked <b>${s.name}</b>!`);
@@ -774,21 +787,25 @@
   function itemIcon(it, known) {
     const paint = known ? `fill="${it.color}"` : 'fill="none" stroke="currentColor" stroke-width="1.3"';
     const ring = known ? `fill="none" stroke="${it.color}" stroke-width="2" stroke-dasharray="3 2"` : 'fill="none" stroke="currentColor" stroke-width="1.3"';
-    const shape = it.kind === 'avoid' ? `<polygon points="${STAR}" fill="${known ? it.color : 'currentColor'}"/><circle cx="8" cy="8" r="2.5" fill="#12060d"/>` : it.kind === 'gate' ? `<circle cx="8" cy="8" r="5.6" ${ring}/>`
+    const ink = known ? it.color : 'currentColor';
+    const own = { clock: `<circle cx="8" cy="8" r="6" fill="none" stroke="${ink}" stroke-width="1.4" stroke-dasharray="2.4 1.6"/><path d="M8 8 12 4.6" stroke="${ink}" stroke-width="2" stroke-linecap="round"/>`, wall: `<path d="M6 1h4v4.6H6zM6 10.4h4V15H6z" fill="${ink}"/>`, mirror: `<path d="M1 8h14" stroke="${ink}" stroke-width="1"/><path d="M4 5.6h8L8 1.4zM4 10.4h8L8 14.6z" fill="${ink}"/>`, shadow: `<path d="M1.5 8h6" stroke="${ink}" stroke-width="3" stroke-linecap="round"/><circle cx="11" cy="8" r="3.6" fill="${ink}"/>` };
+    const shape = own[it.id] ? own[it.id] : it.kind === 'avoid' ? `<polygon points="${STAR}" fill="${known ? it.color : 'currentColor'}"/><circle cx="8" cy="8" r="2.5" fill="#12060d"/>` : it.kind === 'gate' ? `<circle cx="8" cy="8" r="5.6" ${ring}/>`
+      : it.id === 'amber' ? `<ellipse cx="8" cy="8" rx="6.6" ry="4" ${known ? `fill="${it.color}" fill-opacity="0.35" stroke="${it.color}"` : paint}/>`
       : it.id === 'shard' ? `<path d="M8 4 10.4 8 8 12 5.6 8z" ${paint}/>` : it.id === 'fork' ? `<path d="M5 2.5 7.6 6.6 5 10.7 2.4 6.6zM11 5.3 13.6 9.4 11 13.5 8.4 9.4z" ${paint}/>` : `<path d="M8 1.6 12.6 8 8 14.4 3.4 8z" ${paint}/>`;
     return `<svg viewBox="0 0 16 16" aria-hidden="true">${shape}</svg>`;
   }
   const Guide = {
     key: '', lists: [], rows: [], bars: {},
-    known(it) { return !it.fresh || !!Save.data.seen[it.id]; },
+    known(it) { return !it.fresh || !!(G.drift ? Save.data.drift.seen : Save.data.seen)[it.id]; },
     render() {
+      const items = G.drift ? DRIFT_ITEMS : ITEMS;
       const row = (it) => {
         const known = this.known(it);
         return `<li class="gi ${it.kind}${known ? '' : ' unknown'}" data-id="${it.id}" style="--c:${it.color}">${itemIcon(it, known)}` +
           `<span class="gi-t"><b>${known ? it.name : '???'}</b><small>${known ? it.text : `Can appear ${it.from}`}</small></span><i class="gi-bar"><i></i></i></li>`;
       };
-      const pick = (avoid) => ITEMS.filter((it) => (it.kind === 'avoid') === avoid).map(row).join('');
-      const html = `${pick(false)}<li class="gi-avoid"><div class="gi-head"><b>AVOID</b><small>Skim past for points</small></div><ul>${pick(true)}</ul></li>`;
+      const pick = (avoid) => items.filter((it) => (it.kind === 'avoid') === avoid).map(row).join('');
+      const html = `${pick(false)}<li class="gi-avoid"><div class="gi-head"><b>AVOID</b><small>${G.drift ? 'Keep clear of these' : 'Skim past for points'}</small></div><ul>${pick(true)}</ul></li>`;
       this.lists = [$('guide-list'), $('pause-guide-list')];
       this.lists.forEach((ul) => { ul.innerHTML = html; });
       this.rows = this.lists.flatMap((ul) => [...ul.querySelectorAll('.gi')]);
@@ -828,7 +845,7 @@
   const Side = {
     rows: null, mine: null, err: false, busy: false, timer: 0, key: '', liveRank: 0, flashUntil: 0, lastDraw: 0,
     get wide() { return window.innerWidth >= 980 && window.innerHeight >= 560; },
-    get railed() { return this.wide && !['shop', 'board', 'settings', 'records', 'journey', 'boot'].includes(G.state); },
+    get railed() { return this.wide && !G.drift && !['shop', 'board', 'settings', 'records', 'journey', 'boot'].includes(G.state); },
     get visible() { return LB.enabled && this.railed; },
     get live() { return G.daily && G.sim && ['ready', 'play', 'dying', 'continue', 'pause'].includes(G.state); },
     layout() {
@@ -836,6 +853,7 @@
       document.body.classList.toggle('wide', wide);
       Render.sideW = wide ? SIDE_W : 0;
       Render.resize();
+      DriftPlay.resize();
       this.sync();
       fit(true);
     },
@@ -1053,7 +1071,26 @@
     });
   }
 
+  function startDrift(opts) {
+    G.sim = null; G.watch = null; G.haunt = null; G.stage = null; G.race = null; G.kill = null; G.daily = false;
+    G.drift = true; G.state = 'drift';
+    document.body.classList.add('drift');
+    $('hint').classList.add('hidden');
+    DriftPlay.begin(opts || {});
+    Guide.render();
+    show(null);
+  }
+  function settleDrift(flight) {
+    const res = Save.applyDrift(flight), news = newsOf(res), list = $('fl-news');
+    G.state = 'flight'; G.overAt = performance.now();
+    if (res.eraUp) { news.unshift(`New era: <b>${res.eraUp.name}</b>`); G.eraFlash = true; setTimeout(() => Sfx.era(), 450); }
+    list.classList.toggle('hidden', !news.length);
+    list.innerHTML = newsList(news);
+    return { best: res.best, was: res.was, news: news.length, earned: res.coins + res.completed.reduce((a, m) => a + m.reward, 0) + res.logged.reduce((a, e) => a + e.reward, 0) };
+  }
+
   function startRun(daily, haunt, stage) {
+    leaveDrift();
     G.haunt = haunt || null;
     G.stage = stage || null;
     G.daily = !haunt && !stage && !!daily;
@@ -1256,11 +1293,18 @@
     renderUnlock(true);
   }
   const STAGE_NEWS = (i) => (i === ERAS.length - 1 ? 'The <b>Time Loop</b> is open' : `<b>${ERAS[i].name}</b> stages are open`);
+  const newsOf = (res) => res.ships.map((x) => `New ship: <b>${x.name}</b>`)
+    .concat(res.shapes.map((x) => `New rift shape: <b>${x.name}</b>`), res.songs.map((x) => `New song: <b>${x.name}</b>`), res.skins.map((x) => `New trail: <b>${x.name}</b>`))
+    .concat(res.nemesisBonus ? [`Outlasted nemesis #${G.nem.n} <b>+${res.nemesisBonus}</b>${COIN}`] : [])
+    .concat(res.logged.map(logNews), res.completed.map((m) => `${m.text} <b>+${m.reward}</b>${COIN}`));
+  function newsList(news) {
+    const max = 3, more = news.length - max;
+    return news.slice(0, more > 0 ? max - 1 : max).map((h) => `<li>${h}</li>`).join('') + (more > 0 ? `<li class="more">and ${more + 1} more</li>` : '');
+  }
   function renderGoal(news) {
     const box = $('over-goal'), list = $('over-news');
-    const max = 3, more = news.length - max;
     list.classList.toggle('hidden', !news.length);
-    list.innerHTML = news.slice(0, more > 0 ? max - 1 : max).map((h) => `<li>${h}</li>`).join('') + (more > 0 ? `<li class="more">and ${more + 1} more</li>` : '');
+    list.innerHTML = newsList(news);
     box.classList.toggle('hidden', !!news.length);
     if (news.length) return;
     const g = G.goal = Save.closest(G.stage && G.stage.def.id);
@@ -1318,10 +1362,7 @@
     $('st-time').textContent = s.time.toFixed(1) + 's';
     G.earned = res.coins + res.completed.reduce((a, m) => a + m.reward, 0) + res.logged.reduce((a, e) => a + e.reward, 0) + (stage ? stage.coins : 0);
     renderEarned();
-    const news = G.news = (stage && stage.opened ? [STAGE_NEWS(stage.opened)] : []).concat(stage ? stage.gifts.map((x) => `New ${x.kind}: <b>${x.name}</b>`) : [], res.ships.map((x) => `New ship: <b>${x.name}</b>`))
-      .concat(res.shapes.map((x) => `New rift shape: <b>${x.name}</b>`), res.songs.map((x) => `New song: <b>${x.name}</b>`), res.skins.map((x) => `New trail: <b>${x.name}</b>`))
-      .concat(res.nemesisBonus ? [`Outlasted nemesis #${G.nem.n} <b>+${res.nemesisBonus}</b>${COIN}`] : [])
-      .concat(res.logged.map(logNews), res.completed.map((m) => `${m.text} <b>+${m.reward}</b>${COIN}`));
+    const news = G.news = (stage && stage.opened ? [STAGE_NEWS(stage.opened)] : []).concat(stage ? stage.gifts.map((x) => `New ${x.kind}: <b>${x.name}</b>`) : [], newsOf(res));
     renderGoal(news);
     if (news.length) setTimeout(() => Sfx.coin(), 700);
     renderAgain();
@@ -1392,19 +1433,30 @@
     startRun(daily === undefined ? G.daily : daily, daily === undefined ? G.haunt : null);
   }
   function pause() {
-    if (G.state !== 'play' && G.state !== 'ready') return;
+    if (G.state !== 'play' && G.state !== 'ready' && G.state !== 'drift') return;
     G.state = 'pause';
     releaseInput();
+    const quit = $('btn-pause-menu');
+    quit.lastElementChild.textContent = G.drift ? 'END FLIGHT' : 'QUIT RUN';
+    quit.dataset.tip = G.drift ? 'Keep what you earned' : 'Give up. Nobody saw.';
     $('btn-pause-retry').classList.toggle('hidden', !G.stage);
+    if (G.drift) { DriftPlay.how($('pause-how')); pauseTab('how'); }
     show('pause');
+  }
+  function pauseTab(tab) {
+    document.querySelectorAll('#pause-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    $('pause').classList.toggle('how', tab === 'how');
+    fit(true);
   }
   function resume() {
     if (G.state !== 'pause') return;
+    if (G.drift) { G.state = 'drift'; DriftPlay.release(); show(null); return; }
     toReady();
   }
 
   function cleanName(n) { return NAME_RE.test(n || '') ? n : ''; }
   function startWatch(rep, from, extra) {
+    leaveDrift();
     extra = extra || {};
     rep.name = cleanName(rep.name);
     const haunt = rep.haunt ? extra.haunt : null;
@@ -1793,6 +1845,8 @@
   const SETTINGS = [
     { key: 'music', tips: ['Bring the beat', 'Fly in silence'], name: 'Music', sub: 'Opens up as your multiplier climbs' },
     { key: 'stick', tips: ['Steer with a joystick', 'Go back to holding sides'], name: 'Joystick', sub: 'Drag anywhere to steer, instead of holding a side' },
+    { key: 'driftHold', tips: ['Hold to steer in Drift', 'Go back to dragging'], name: 'Hold to drift', sub: 'In Drift, hold the top or bottom half instead of dragging', when: () => matchMedia('(pointer: coarse)').matches },
+    { key: 'radar', tips: ['See what is coming', 'Fly by eye'], name: 'Radar', sub: 'A small map of the sky ahead in Drift' },
     { key: 'raceFx', tips: ['Chase your best run', 'Race nobody'], name: 'Race your best', sub: 'Show today\'s best run as a ring in daily runs' },
     { key: 'haptics', tips: ['Feel every crash', 'Stop the buzzing'], name: 'Vibration', sub: 'Buzz on gems, near misses and crashes', when: () => canVibrate },
     { key: 'shake', tips: ['Feel the impact', 'Keep it steady'], name: 'Screen shake', sub: 'Shake and flash on crashes and big moments' },
@@ -1806,6 +1860,7 @@
     const d = Save.data;
     document.body.classList.toggle('stick', d.stick);
     Render.calm = !d.shake;
+    DriftPlay.settings();
     $('hint-how').innerHTML = d.stick ? `Touch and drag anywhere to steer ${KEYS}` : `Hold left / right side ${KEYS} to start`;
   }
   function renderSettings() {
@@ -1828,7 +1883,7 @@
     Sfx.init(); Sfx.click();
     d[key] = !d[key]; Save.save();
     if (key === 'haptics') vibrate(15);
-    if (key === 'music') { syncMusic(); if (d.music) Music.arm(true); }
+    if (key === 'music') { if (G.drift) DriftPlay.song(); else syncMusic(); if (d.music) Music.arm(true); }
     if (key === 'raceFx' && G.setFrom === 'pause' && G.sim) {
       G.race = d.raceFx && G.daily ? raceTrack(G.sim.seed) : null;
       G.paceKey = null;
@@ -1878,7 +1933,7 @@
     G.stick = null;
     $('stick').classList.remove('on');
   }
-  function releaseInput() { G.keys.left = G.keys.right = false; G.pointers.clear(); stickUp(); }
+  function releaseInput() { G.keys.left = G.keys.right = false; G.pointers.clear(); stickUp(); if (G.drift) DriftPlay.release(); }
 
   function turnInput() {
     let l = G.keys.left, r = G.keys.right;
@@ -1903,7 +1958,9 @@
     window.addEventListener('keydown', (e) => {
       if (e.target && e.target.tagName === 'INPUT') return;
       if ((e.code === 'Enter' || e.code === 'Space') && e.target && e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible') && e.target.getClientRects().length) return;
+      if (e.code === 'Escape' && DriftPlay.escaping()) return;
       if (settingsOpen()) { if (e.code === 'Escape') { e.preventDefault(); Sfx.click(); closeSettings(); } return; }
+      if (G.state === 'drift' && e.code !== 'Escape' && e.code !== 'KeyP') { DriftPlay.key(e, true); return; }
       if (G.state === 'journey') {
         const flat = KEYL.includes(e.code) ? -1 : KEYR.includes(e.code) ? 1 : 0, deep = e.code === 'ArrowUp' ? -1 : e.code === 'ArrowDown' ? 1 : 0;
         if (flat || deep) { e.preventDefault(); if (flat) stepMap(flat); else turnMap(deep); return; }
@@ -1919,17 +1976,20 @@
         else if (G.state === 'over' && performance.now() - G.overAt > 550) goAgain();
         else if (G.state === 'journey') $('btn-stage-play').click();
         else if (G.state === 'ready') beginPlay();
-        else if (G.state === 'pause') resume();
+        else if (G.state === 'pause') { if (e.code !== 'ArrowUp' || !G.drift) resume(); }
+        else if (G.state === 'flight') { if (e.code !== 'ArrowUp' && DriftPlay.settled) startDrift(); }
         else if (G.state === 'watch') cycleSpeed();
         else if (G.state === 'watchend') $('btn-we-play').click();
       } else if (e.code === 'Escape' || e.code === 'KeyP') {
         if (G.state === 'pause') resume();
         else if (G.state === 'watch' || G.state === 'watchend') exitWatch();
         else if (G.state === 'journey') goMenu();
+        else if (e.code === 'KeyP' && e.repeat) return;
         else pause();
       } else if (e.code === 'ArrowDown' || e.code === 'PageDown' || e.code === 'PageUp') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
+      if (G.drift) DriftPlay.key(e, false);
       if (KEYL.includes(e.code)) G.keys.left = false;
       if (KEYR.includes(e.code)) G.keys.right = false;
     });
@@ -1961,6 +2021,12 @@
     const on = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); Sfx.init(); Sfx.click(); fn(e); });
     on('btn-play', () => startRun(false));
     on('btn-daily', () => startRun(true));
+    on('btn-drift', () => startDrift());
+    on('btn-fl-again', () => { if (DriftPlay.settled) startDrift(); });
+    on('btn-fl-menu', goMenu);
+    document.querySelectorAll('#pause-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); pauseTab(b.dataset.tab); }));
+    on('btn-d-pause', pause);
+    on('btn-d-full', () => DriftPlay.full());
     on('btn-shop', () => openShop());
     on('btn-records', () => openRecords('runs'));
     on('btn-records-back', goMenu);
@@ -2017,7 +2083,7 @@
     on('btn-skip', () => { if (G.state === 'continue') finishRun(); });
     on('btn-pause', pause);
     on('btn-resume', resume);
-    on('btn-pause-menu', () => { if (G.stage) openJourney(G.stage.def.id); else goMenu(); });
+    on('btn-pause-menu', () => { if (G.drift) DriftPlay.finish(); else if (G.stage) openJourney(G.stage.def.id); else goMenu(); });
     on('btn-speed', cycleSpeed);
     on('btn-watch-exit', exitWatch);
     on('btn-we-again', () => startWatch(G.watch.rep, G.watch.from, { code: G.watch.code, haunt: G.watch.haunt }));
@@ -2111,6 +2177,7 @@
     const dt = Math.min(0.1, (now - (G.last || now)) / 1000);
     G.last = now;
     const st = G.state;
+    if (G.drift) { DriftPlay.frame(dt, st === 'pause'); requestAnimationFrame(frame); return; }
     if (st === 'play') {
       G.acc += dt;
       while (G.acc >= C.DT) {
@@ -2208,6 +2275,7 @@
     Guide.render();
     bindInput();
     bindButtons();
+    DriftPlay.bind({ show, vibrate, itemIcon, settle: settleDrift });
     if (window.ResizeObserver) {
       let pending = 0;
       const ro = new ResizeObserver(() => { if (!pending) pending = requestAnimationFrame(() => { pending = 0; fit(false); }); });
@@ -2226,6 +2294,11 @@
     setTimeout(warmPar, 700);
     setTimeout(() => resendDaily().then(() => Side.refresh()), 1500);
     const dev = flag('stage') && STAGES.find((x) => x.id === flag('stage'));
+    if (flag('drift')) {
+      if (flag('pilot')) await loadScript('tools/drift-pilot.js').catch((e) => console.warn(e));
+      startDrift({ from: +flag('from') || 0, seed: flag('seed') ? +flag('seed') >>> 0 : undefined, free: flag('free') === '1', pilot: PS.Pilot && new PS.Pilot(flag('pilot'), 1) });
+      DriftPlay.skip(+flag('ff') || 0);
+    }
     if (G.bot && dev) startStage(dev);
     else if (G.bot && !link) startRun(flag('daily') === '1');
     if ('serviceWorker' in navigator && location.protocol === 'https:') {

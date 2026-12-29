@@ -79,7 +79,8 @@
     M.out = ctx.createGain(); M.out.gain.value = VOL;
     M.lp.connect(M.hp); M.hp.connect(M.out); M.out.connect(ctx.destination);
   }
-  const glide = (param, v, tau) => param.setTargetAtTime(v, ctx.currentTime, tau);
+  const glide = (param, v, tau, at) => { const t = at || ctx.currentTime; param.cancelScheduledValues(t); param.setTargetAtTime(v, t, tau); };
+  const nextBeat = (v) => { const beat = v.beat / v.rate, now = ctx.currentTime; return v.beat ? now + beat - (posAt(v, now) % v.beat) / v.rate : now; };
   const eased = (v, d) => Math.exp(-d / v.tau);
   function posAt(v, t) {
     const d = Math.max(0, t - v.t);
@@ -91,21 +92,29 @@
     const pos = posAt(v, t) % v.len, from = v.rate + (v.from - v.rate) * eased(v, Math.max(0, t - v.t));
     v.pos = pos; v.from = from; v.rate = rate; v.tau = tau; v.t = t;
     glide(v.src.playbackRate, rate, tau);
+    if (v.over) glide(v.over.src.playbackRate, rate, tau);
   }
   function drop(v, tau) {
     if (!v) return;
     glide(v.gain.gain, 0, tau);
     v.src.stop(ctx.currentTime + tau * 6);
+    if (v.over) v.over.src.stop(ctx.currentTime + tau * 6);
   }
   function retune() { key = M.on && M.cur ? M.cur.key : eraKey; }
-  function startTrack(t, buf) {
-    const src = ctx.createBufferSource(), gain = ctx.createGain(), now = ctx.currentTime;
-    drop(M.cur, 0.35); stopReverse();
-    src.buffer = buf; src.loop = true; src.loopStart = PAD; src.loopEnd = PAD + t.len;
-    gain.gain.value = 0;
-    src.connect(gain); gain.connect(M.lp);
+  function voice(buf, len, into, vol, now) {
+    const src = ctx.createBufferSource(), gain = ctx.createGain();
+    src.buffer = buf; src.loop = true; src.loopStart = PAD; src.loopEnd = PAD + len;
+    gain.gain.value = vol;
+    src.connect(gain); gain.connect(into);
     src.start(now, PAD);
-    M.cur = { id: t.id, key: t.key, len: t.len, src, gain, buf, t: now, pos: 0, rate: 1, from: 1, tau: 0.1 };
+    return { src, gain, buf };
+  }
+  function startTrack(t, bufs) {
+    const now = ctx.currentTime + (bufs[1] ? 0.03 : 0), gain = ctx.createGain();
+    drop(M.cur, 0.35); stopReverse();
+    gain.gain.value = 0; gain.connect(M.lp);
+    const base = voice(bufs[0], t.len, gain, 1, now), over = bufs[1] ? voice(bufs[1], t.len, gain, 0, now) : null;
+    M.cur = { id: t.id, key: t.key, len: t.len, beat: t.beat || 0, src: base.src, base, over, blend: 0, gain, buf: base.buf, t: now, pos: 0, rate: 1, from: 1, tau: 0.1 };
     for (const id of M.bufs.keys()) if (id !== t.id) M.bufs.delete(id);
     retune();
     M.want = -1;
@@ -120,7 +129,7 @@
     if (buf) { startTrack(t, buf); return; }
     if (M.loading === t.id) return;
     M.loading = t.id;
-    decode(t.file).then((b) => { M.bufs.set(t.id, b); }).then(() => { if (M.loading === t.id) M.loading = ''; sync(); }, () => { if (M.loading === t.id) M.loading = ''; });
+    Promise.all([t.file].concat(t.over || []).map(decode)).then((b) => { M.bufs.set(t.id, b); }).then(() => { if (M.loading === t.id) M.loading = ''; sync(); }, () => { if (M.loading === t.id) M.loading = ''; });
   }
   function playReverse(v) {
     const sr = v.buf.sampleRate, n = Math.floor(REV * sr), size = Math.floor(v.len * sr), pad = Math.floor(PAD * sr);
@@ -157,8 +166,13 @@
     const play = M.kind === 'play';
     let f = M.dead ? 5200 : play ? (lifted ? OPEN : 900 * Math.pow(OPEN / 900, Math.pow((M.heat - 1) / 9, 1.35))) : M.kind === 'menu' ? 1500 : 420;
     if (play && M.dark && !M.dead) f = Math.min(f, 2200);
-    const level = play || M.dead ? VOL : M.kind === 'menu' ? VOL * 0.8 : VOL * 0.6;
-    if (f !== M.cutoff || M.want < 0) glide(M.lp.frequency, f, f > M.cutoff ? 0.3 : 0.15);
+    if (v.over && play && !M.dead) f = M.slow ? 620 : lifted ? OPEN : 420 * Math.pow(OPEN / 420, Math.min(1, (M.heat - 1) / 5.8));
+    const level = play || M.dead ? VOL : M.kind === 'menu' ? VOL * 0.8 : VOL * 0.6, soft = !!v.over && play && !M.dead && !M.slow && M.want >= 0;
+    if (f !== M.cutoff || M.want < 0) glide(M.lp.frequency, f, soft ? 0.9 : f > M.cutoff ? 0.3 : 0.15, soft ? nextBeat(v) : 0);
+    if (v.over) {
+      const blend = play && !M.dead ? Math.max(0, Math.min(1, (M.heat - 4.8) / 4)) : 0;
+      if (blend !== v.blend) { const at = soft ? nextBeat(v) : 0; glide(v.over.gain.gain, blend, 0.8, at); glide(v.base.gain.gain, 1 - blend * 0.85, 0.8, at); v.blend = blend; }
+    }
     if (level !== M.level || M.want < 0) glide(M.out.gain, level, 0.2);
     glide(M.hp.frequency, M.tense && play && !M.dead ? 340 : 20, 0.12);
     M.cutoff = f; M.level = level;
@@ -193,9 +207,21 @@
       shape();
       M.want = want;
     },
+    rewind() {
+      const v = M.cur;
+      if (!v || M.dead || !M.on || muted) return;
+      const from = v.blend > 0.5 ? v.over.buf : v.buf, sr = from.sampleRate, n = Math.floor(sr * 0.72), t = ctx.currentTime;
+      const pos = Math.floor((PAD + (posAt(v, t) % v.len)) * sr), b = ctx.createBuffer(from.numberOfChannels, n, sr);
+      for (let c = 0; c < b.numberOfChannels; c++) { const to = b.getChannelData(c); from.copyFromChannel(to, c, Math.max(0, pos - n)); to.reverse(); }
+      const s = ctx.createBufferSource(), g = ctx.createGain();
+      s.buffer = b; s.playbackRate.setValueAtTime(1, t); s.playbackRate.linearRampToValueAtTime(1.6, t + 0.42);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.05); g.gain.setValueAtTime(1, t + 0.36); g.gain.linearRampToValueAtTime(0, t + 0.5);
+      s.connect(g); g.connect(M.out); s.start(t);
+      glide(v.gain.gain, 0, 0.03); glide(v.gain.gain, 1, 0.12, t + 0.5);
+    },
     lift() { if (M.cur) M.lift = ctx.currentTime + 0.9; },
     peek() {
-      return { on: M.on, armed: M.armed, loading: M.loading, id: M.cur ? M.cur.id : '', want: M.track ? M.track.id : '', cutoff: Math.round(M.cutoff), rate: M.cur ? M.cur.rate : 0, pos: M.cur ? posAt(M.cur, ctx.currentTime) % M.cur.len : 0, reverse: !!M.rev, key, buffers: M.bufs.size, state: ctx ? ctx.state : '', samples: Object.keys(samples).filter((k) => samples[k]).length };
+      return { on: M.on, armed: M.armed, loading: M.loading, id: M.cur ? M.cur.id : '', want: M.track ? M.track.id : '', cutoff: Math.round(M.cutoff), rate: M.cur ? M.cur.rate : 0, pos: M.cur ? posAt(M.cur, ctx.currentTime) % M.cur.len : 0, reverse: !!M.rev, blend: M.cur ? M.cur.blend : 0, key, buffers: M.bufs.size, state: ctx ? ctx.state : '', samples: Object.keys(samples).filter((k) => samples[k]).length };
     },
   };
 
