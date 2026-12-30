@@ -87,6 +87,11 @@
     const el = SCREENS.map($).find((s) => !s.classList.contains('hidden'));
     if (!el) return;
     if (reset) el.classList.remove(...FIT);
+    for (const e of el.querySelectorAll('.sbar.on, .smore.on')) e.classList.remove('on');
+    squeeze(el);
+    Scroll.sync();
+  }
+  function squeeze(el) {
     if (el.id === 'records' || el.id === 'museum') return;
     for (const c of FIT) {
       if (el.scrollHeight <= el.clientHeight && (el.id !== 'journey' || !tight(el.querySelector('.j-body')))) break;
@@ -195,7 +200,7 @@
       const over = getComputedStyle(box).position === 'fixed' ? 5 : 3;
       end.bar.style.cssText = `z-index:${over};left:${Math.min(x + 1, end.panel.offsetWidth - 13)}px;top:${y}px;height:${h}px`;
       end.bar.firstChild.style.cssText = `height:${size}px;transform:translateY(${((h - size) * box.scrollTop) / room}px)`;
-      end.more.style.cssText = `z-index:${over};left:${x - a.width / k / 2}px;top:${y + h - 31}px`;
+      end.more.style.cssText = `z-index:${over};left:${x - a.width / k / 2}px;top:${Math.min(y + h - 31, end.panel.offsetHeight - 45)}px`;
     },
     key(e) {
       const step = { ArrowDown: 60, ArrowUp: -60, PageDown: 0.85, PageUp: -0.85, Home: -1e6, End: 1e6 }[e.code], box = step && [...document.querySelectorAll('.screen:not(.hidden) [data-scroll]')].find((b) => { const q = this.ends.get(b); return q && q.bar.classList.contains('on'); });

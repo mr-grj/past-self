@@ -160,7 +160,7 @@ test('menu: every door opens, by touch, mouse and keyboard, and comes back', asy
   for (const [id, scr, back] of doors) {
     if (cfg === 'phone') await p.locator('#' + id).tap(); else await p.click('#' + id);
     await vis(p, scr); await p.click(back); await vis(p, '#menu');
-    if (cfg === 'desktop' && BROWSER !== 'webkit') { await p.focus('#' + id); await p.keyboard.press('Enter'); await vis(p, scr); await p.click(back); await vis(p, '#menu'); }
+    if (cfg === 'desktop' && BROWSER !== 'webkit') { for (let i = 0; i < 24; i++) { await p.keyboard.press('Tab'); if ((await p.evaluate(() => document.activeElement.id)) === id) break; } await p.keyboard.press('Enter'); await vis(p, scr); await p.click(back); await vis(p, '#menu'); }
   }
   await p.click('#btn-settings');
   check(/public/.test(await txt(p, '#set-privacy')), 'privacy is one tap away, in the settings');

@@ -203,7 +203,7 @@
     const line = s.n > 1 && !s.cross && s.lineOf(s.n - 1);
     for (const q of s.frames) if (!q.waiting && !q.taken && q.x < V.camX + V.vw * 1.3 && q.x > s.x + 200) { teach('frame'); if (q.close) teach('guest'); }
     if (s.cross) return;
-    if (line) { teach('line', true); if (s.n > 2 || s.progress > 0.3) see('shard', s.shards, (q) => !q.taken); if (s.n > 2 && Save.data.radar) teach('radar', false, true); }
+    if (line) { teach('line', s.n === 2); if (s.n > 2 || s.progress > 0.3) see('shard', s.shards, (q) => !q.taken); if (s.n > 2 && Save.data.radar) teach('radar', false, true); }
     see('clock', s.clocks); see('amber', s.ambers); see('wall', s.walls); see('mirror', s.mirrors, (q) => q.axis > 0);
     for (const q of s.traps) if (!q.hit) see(q.type, [q]);
     for (const q of s.gems) if (!q.taken && !S.met.has(q.twin ? 'fork' : q.type)) see(q.twin ? 'fork' : q.type, [q]);
