@@ -28,6 +28,11 @@
     ERA_EVERY: 2, SECOND: 6, THIRD: 9, CROWD: 11, CROWD_GAP: 120,
     FORK: 4, FORK_P: 0.3, FORK_GAP: 105, SPARE: 8, SPARE_P: 0.03,
     JUMP: 400, EFFORT: 300, STEADY: 7,
+    CROSS: 2350, CROSS_FROM: 300, CROSS_WAKE: 560, TURN: 420, RISE: 620,
+    FRAME_W: 62, FRAME_H: 50, FRAME_AT: [[0.46, 0.86], [0.3, 0.68], [0.25, 0.72]], POCKET: 480, CLEAR: 330, BOMB_X: 150, BOMB_Y: 110,
+    HOLE_R: 92, PULL: 125, PULL_AT: 230, HOLE_AT: 1560,
+    PULSE: 155, GAP: 215, GAP_PUSH: 440, GAP_WAVE: 1500, GAP_RISE: 230,
+    PLANET_R: 150, PLANET_AT: 1250, PLANET_V: 0.3, SLING: 8, SLING_X: 1.35, SLING_SLOW: 0.85, HUM: 0.45,
   };
   const PERKS = ['magnet', 'net', 'short', 'dare', 'long'];
   const NEW = { 3: 'clock', 4: 'amber', 5: 'wall', 6: 'truce', 7: 'warp', 8: 'mirror', 9: 'leap', 10: 'shadow', 11: 'hunt', 12: 'haste', 13: 'echo', 14: 'blackout' };
@@ -57,13 +62,18 @@
     const f = clamp(s / D.GRID, 0, line.known), i = Math.floor(f), j = Math.min(i + 1, line.known), a = line.y[i], b = line.y[j];
     return a - b > D.JUMP || b - a > D.JUMP ? (f - i < 0.5 ? a : b) : a + (b - a) * (f - i);
   }
-  const eraOf = (n) => Math.min(7, Math.floor((n - 1) / D.ERA_EVERY));
+  const CROSSINGS = ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark'];
+  const smooth = (v) => { const u = clamp(v, 0, 1); return u * u * (3 - 2 * u); };
 
   class Drift {
     constructor(seed, opts) {
       this.seed = seed >>> 0;
       this.rng = mulberry32(this.seed);
       this.step = 0; this.clock = 0;
+      this.base = clamp((opts && opts.era) | 0, 0, 7);
+      this.quests = (opts && opts.quests) || [];
+      this.luck = mulberry32((this.seed ^ 0x5bd1e995) >>> 0);
+      this.space = null; this.cross = null; this.frames = []; this.asked = {}; this.slingUntil = 0; this.slung = 0;
       this.first = opts && opts.brisk ? D.BRISK : D.FIRST;
       this.x = 0; this.y = D.H / 2; this.vy = 0; this.spd = D.SPEED * 0.6;
       this.alive = true; this.killer = '';
@@ -76,7 +86,7 @@
       this.phaseUntil = 0; this.stasisUntil = 0; this.huntUntil = 0; this.truceUntil = 0; this.leapUntil = 0; this.warpUntil = 0; this.hasteUntil = 0; this.darkUntil = 0; this.spared = false;
       this.inAmber = false; this.pastV = 0;
       this.perks = [];
-      this.stats = { gems: 0, shards: 0, grazes: 0, hits: 0, caught: 0, gates: 0, rings: 0, powers: 0, met: 0, wraps: 0, allies: 0, ride: 0, bestRide: 0, steady: 0, coins: 0, live: 0 };
+      this.stats = { gems: 0, shards: 0, grazes: 0, hits: 0, caught: 0, gates: 0, rings: 0, powers: 0, met: 0, wraps: 0, allies: 0, ride: 0, bestRide: 0, steady: 0, coins: 0, live: 0, shots: 0, bombs: 0 };
       this.purse = 0; this.effort = 0; this.since = 0; this.hurt = 0;
       this.hx = new Float64Array(D.HIST); this.hy = new Float64Array(D.HIST); this.hv = new Float64Array(D.HIST);
       this.hg = new Float64Array(D.HIST); this.hs = new Float64Array(D.HIST); this.hp = new Float64Array(D.HIST);
@@ -92,7 +102,8 @@
 
     has(p) { return this.perks.includes(p); }
     get time() { return this.step * D.DT; }
-    get era() { return eraOf(this.n); }
+    eraOf(n) { return Math.min(7, this.base + Math.floor((n - 1) / D.ERA_EVERY)); }
+    get era() { return this.eraOf(this.n); }
     get phasing() { return this.clock < this.phaseUntil; }
     get frozen() { return this.clock < this.stasisUntil; }
     get hunting() { return this.clock < this.huntUntil; }
@@ -107,7 +118,29 @@
     get progress() { return (this.x - this.line.x0) / this.line.len; }
     get lightCost() { return D.LIGHT_COST + D.LIGHT_UP * (this.n - 1); }
     lenOf(n) { return n === 1 ? this.first : D.LEN; }
-    startOf(n) { return n === 1 ? 0 : this.first + (n - 2) * D.LEN; }
+    startOf(n) { return n === 1 ? 0 : this.first + (n - 2) * D.LEN + D.CROSS * Math.min(Math.floor((n - 1) / D.ERA_EVERY), 7 - this.base); }
+    endOf(n) { return this.startOf(n) + this.lenOf(n); }
+    crossAfter(n) { return n % D.ERA_EVERY === 0 && this.base + n / D.ERA_EVERY <= 7; }
+    fresh(n) { return n > 1 && this.crossAfter(n - 1); }
+    spotX(era, spot) { const k = era - this.base, from = this.startOf(2 * k + 1); return [from + (spot * (this.endOf(2 * k + 2) - from)) / 3, (this.endOf(2 * k + 2) - from) / 3]; }
+    where(x, out) {
+      const o = out || {}, last = 7 - this.base;
+      let k = 0;
+      while (k < last && x >= this.startOf(2 * k + 3) - D.RISE) k++;
+      const from = this.startOf(2 * k + 1), to = this.endOf(2 * k + 2), part = (to - from) / 3;
+      o.era = this.base + k; o.roll = 0; o.f = 0; o.from = from; o.part = part;
+      if (x >= to - 160 && k < last) {
+        o.spot = 3; o.next = 3; o.roll = clamp((x - to) / D.CROSS, 0, 1);
+        if (x < to + D.RISE) { o.spot = 2; o.f = smooth((x - to + 160) / (D.RISE + 160)); }
+        return o;
+      }
+      if (x < from) { o.spot = -1; o.next = 0; o.f = smooth((x - from + D.RISE) / (D.RISE + 160)); o.roll = clamp((x - from + D.CROSS) / D.CROSS, 0, 1); return o; }
+      if (k > 0 && x < from + 160) { o.spot = -1; o.next = 0; o.f = smooth((x - from + D.RISE) / (D.RISE + 160)); o.roll = 1; return o; }
+      const at = clamp((x - from) / part, 0, 2.999), i = Math.floor(at), near = Math.max(1, Math.round(at)), gap = x - from - near * part;
+      o.spot = i; o.next = i;
+      if (near < 3 && gap > -D.TURN && gap < D.TURN) { o.spot = near - 1; o.next = near; o.f = smooth((gap + D.TURN) / (2 * D.TURN)); o.roll = o.f; }
+      return o;
+    }
     lineOf(n) { for (const l of this.lines) if (l.n === n) return l; return null; }
     emit(type, extra) { this.events.push(Object.assign({ type, x: this.x, y: this.y }, extra)); }
     drain() { const e = this.events; this.events = []; return e; }
@@ -126,7 +159,7 @@
       const line = { n, x0: this.startOf(n), len, y: reuse && reuse.y.length === size ? reuse.y : new Float32Array(size), known: 0, gems: [] };
       line.y[0] = y || this.y;
       this.lines.push(line); this.line = line; this.n = n; this.netUsed = 0;
-      this.emit('stretch', { n, era: eraOf(n), fresh: eraOf(n) !== eraOf(n - 1) || n === 1 });
+      this.emit('stretch', { n, era: this.eraOf(n), fresh: n === 1 || this.eraOf(n) !== this.eraOf(n - 1) });
     }
 
     skipTo(n) {
@@ -142,6 +175,7 @@
       this.trails[0].next = this.x + 950; this.trails[1].next = this.x + 1500;
       this.y = this.line.y[this.line.known];
       this.begin(n, this.y);
+      for (let e = 0; e < this.eraOf(n); e++) this.asked[e] = 2;
       this.events = this.events.slice(-1);
     }
 
@@ -157,10 +191,12 @@
       const cursor = this.x + D.AHEAD;
       for (;;) {
         const n = this.slotN, x0 = this.startOf(n), len = this.lenOf(n), x = x0 + D.SLOT_FROM + this.slotJ * D.SLOT;
+        this.ask(cursor);
         if (x > x0 + len - D.SLOT_TO) {
           const gx = x0 + len;
           if (gx > cursor) break;
           this.addGate(gx);
+          if (this.crossAfter(n)) this.openSpace(n);
           this.slotN++; this.slotJ = 0; this.quietTo = -1;
           continue;
         }
@@ -190,7 +226,7 @@
           const s = line.gems[line[key]];
           if (x0 + s > cursor) break;
           line[key]++;
-          if (s < 900 || s > this.lenOf(n) - 400) continue;
+          if (s < (this.fresh(n) ? D.CROSS_WAKE : 900) || s > this.lenOf(n) - 400) continue;
           this.ghosts.push({ line, x0, x: x0 + s, from: x0 + s, y: lineY(line, s), age, near: false, grazed: false, id: ++this.stats.met });
           if (n > D.CROWD && (s * 7) % 10 < n - D.CROWD) this.follow(line, x0, x0 + s + D.CROWD_GAP, age);
         }
@@ -206,6 +242,12 @@
       const rng = this.rng, line = n > 1 ? this.lineOf(n - 1) : null, p = s / len, h = n === this.n ? this.heat(p) : 0.12;
       if (line) this.scatter(n, line, s, x);
       this.strew(n, x, x + D.SLOT, x - s, line, h, j <= this.quietTo);
+      this.fill(n, j, x, s, line, h);
+      if (this.frames.length) this.hush();
+    }
+
+    fill(n, j, x, s, line, h) {
+      const rng = this.rng;
       const fresh = NEW[n];
       if (fresh && j === 4) { this.introduce(fresh, x + 60, line, s + 60); this.quietTo = j + (fresh === 'shadow' || fresh === 'blackout' ? 6 : 3); return; }
       if (fresh && j === 3) return;
@@ -232,7 +274,102 @@
       for (const w of this.walls) if (Math.abs(w.x - x) < 60 && y > w.top - 30 && y < w.bottom + 30 && Math.abs(y - w.y) > w.gap - 34) return true;
       return false;
     }
-    addGem(x, y) { if (!this.solid(x, y)) this.gems.push({ x, y, type: 'gem', taken: false }); }
+    addGem(x, y) {
+      for (const f of this.frames) if (Math.abs(x - f.x) < 105 && Math.abs(y - f.y) < 100) return;
+      if (!this.solid(x, y)) this.gems.push({ x, y, type: 'gem', taken: false });
+    }
+
+    ask(cursor) {
+      const k = Math.floor((this.slotN - 1) / D.ERA_EVERY), era = this.base + k, q = this.quests[era], tries = this.asked[era] || 0;
+      if (era > 7 || !q || tries > 1) return;
+      const from = this.startOf(2 * k + 1), part = (this.endOf(2 * k + 2) - from) / 3, x = from + (q.slot + D.FRAME_AT[q.slot][tries]) * part;
+      if (x - D.POCKET - D.SLOT > cursor) return;
+      const side = this.luck() < 0.5 ? -1 : 1, y = this.y + side * (110 + this.luck() * 300);
+      this.asked[era] = tries + 1;
+      if (x < cursor - 900) return;
+      this.frames.push({ x, y: y < 250 || y > D.H - 250 ? clamp(this.y - side * 260, 250, D.H - 250) : y, era, id: q.id, fresh: !!q.fresh, last: tries === 1, waiting: this.frames.some((f) => f.era === era && !f.passed), taken: false });
+      this.hush();
+    }
+    hush() {
+      for (const f of this.frames) {
+        const near = (o, r) => o.x > f.x - D.POCKET - r && o.x < f.x + 240 + r && Math.abs(o.y - f.y) < D.CLEAR + r;
+        this.clocks = this.clocks.filter((c) => !near(c, c.r));
+        this.traps = this.traps.filter((t) => !near(t, 40));
+        this.walls = this.walls.filter((w) => w.x < f.x - D.POCKET || w.x > f.x + 300);
+        this.mirrors = this.mirrors.filter((m) => m.from < f.x - 500 || m.from > f.x + 900);
+        this.plan = this.plan.filter((p) => p.done || p.at < f.x - 2300 || p.at > f.x + 200);
+      }
+    }
+    look() {
+      const list = this.frames;
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        if (f.waiting || f.taken) continue;
+        if (Math.abs(f.x - this.x) < D.FRAME_W && Math.abs(f.y - this.y) < D.FRAME_H + D.PR) { this.snap(f); break; }
+        if (f.passed || f.x > this.x - 90) continue;
+        f.passed = true;
+        if (f.last) this.emit('missed', { id: f.id }); else if (list[i + 1]) list[i + 1].waiting = false;
+      }
+      if (list.length && list[0].x < this.x - 900) list.shift();
+    }
+    snap(f) {
+      const close = (o) => !o.gone && Math.abs(o.x - f.x) < D.BOMB_X && Math.abs(o.y - f.y) < D.BOMB_Y, bomb = this.ghosts.some(close) || this.allies.some(close);
+      f.taken = true; f.at = this.clock; f.bomb = bomb; this.asked[f.era] = 2; this.frames = [f];
+      this.stats.shots++; if (bomb) this.stats.bombs++;
+      if (f.fresh) this.purse += 10;
+      this.light(Math.ceil(this.lightCost / 3));
+      this.emit('shot', { id: f.id, x: f.x, y: f.y, bomb, fresh: f.fresh, last: f.last });
+    }
+
+    openSpace(n) {
+      const era = this.eraOf(n), kind = CROSSINGS[era], x0 = this.endOf(n), luck = this.luck, side = luck() < 0.5 ? -1 : 1, y = clamp(this.y, 480, D.H - 480);
+      const q = this.space = { n, era, kind, x0, len: D.CROSS, y: new Float32Array(Math.floor(D.CROSS / D.GRID) + 2), known: 0, side, phase: luck() };
+      const drop = (x, at, veiled) => this.shards.push({ x: x0 + x, y: clamp(at, 70, D.H - 70), taken: false, veiled: !!veiled });
+      if (kind === 'hole') {
+        q.x = x0 + D.HOLE_AT; q.r = D.HOLE_R; q.cy = clamp(y + side * (60 + luck() * 120), 520, D.H - 520);
+        for (let k = -4; k <= 4; k++) { const u = k / 4; drop(D.HOLE_AT + u * 250, q.cy - side * (D.HOLE_R + 88) * (1 - 0.3 * u * u)); }
+      } else if (kind === 'rings') {
+        q.cy = D.H / 2;
+        for (let k = 0; k < 12; k++) { const x = 620 + k * 125; drop(x, this.gapAt(q, x0 + x) + (k % 4 < 2 ? -70 : 70)); }
+      } else if (kind === 'sling') {
+        q.x = x0 + D.PLANET_AT; q.r = D.PLANET_R; q.dir = side; q.cy = y;
+        for (let k = 0; k < 8; k++) { const u = (k - 3.5) / 3.5; drop(D.PLANET_AT + u * 330, this.planetY(q, q.x) - side * (D.PLANET_R + 75 - 60 * u * u)); }
+      } else {
+        const n2 = kind === 'pulsar' ? 14 : 10, tall = kind === 'dark' ? 170 : 240, long = kind === 'pulsar' ? 1650 : 1500;
+        for (let k = 0; k < n2; k++) drop(420 + (k * long) / (n2 - 1), y + wave(q.phase + k * (kind === 'eclipse' ? 0.07 : 0.085)) * tall, kind === 'pulsar');
+        if (kind === 'pulsar') { q.x = x0 + 1300; q.cy = y < D.H / 2 ? y + 330 : y - 330; }
+      }
+    }
+    gapAt(q, x) { const u = x - q.x0; return q.cy + wave(q.phase + u / D.GAP_WAVE) * D.GAP_RISE * smooth((u - 200) / 500) * smooth((q.len - 150 - u) / 500); }
+    gapWide(q, x) { const u = x - q.x0; return D.GAP + 700 * (1 - smooth((u - 150) / 450) * smooth((q.len - 100 - u) / 450)); }
+    planetY(q, x) { return q.cy + q.dir * D.PLANET_V * (x - q.x); }
+    beam() { return (this.clock % D.PULSE) / D.PULSE; }
+    pull() {
+      const q = this.cross;
+      if (!q) return 0;
+      if (q.kind === 'hole') {
+        const dx = q.x - this.x, dy = q.cy - this.y, d = Math.sqrt(dx * dx + dy * dy) || 1, near = Math.min(1, (D.PULL_AT * D.PULL_AT) / (d * d));
+        return (D.PULL * near * dy) / d;
+      }
+      if (q.kind === 'rings') {
+        const off = this.y - this.gapAt(q, this.x), over = Math.abs(off) - this.gapWide(q, this.x) + 30;
+        return over > 0 ? (off > 0 ? -1 : 1) * Math.min(D.GAP_PUSH, over * 9) : 0;
+      }
+      if (q.kind === 'sling') {
+        const dx = q.x - this.x, dy = this.planetY(q, this.x) - this.y, d = Math.sqrt(dx * dx + dy * dy) || 1, rim = q.r + 34 - d;
+        if (rim > 0) return (dy > 0 ? -1 : 1) * Math.min(D.GAP_PUSH, 200 + rim * 12);
+        return d < 420 ? (90 * dy) / d : 0;
+      }
+      return 0;
+    }
+    swing(px) {
+      const q = this.cross;
+      if (!q || q.kind !== 'sling' || q.done || this.x < q.x || px >= q.x) return;
+      const behind = (this.y - this.planetY(q, q.x)) * q.dir < 0;
+      q.done = true; this.slung = behind ? 1 : -1; this.slingUntil = this.clock + D.SLING * D.HZ;
+      this.emit('sling', { fast: behind });
+    }
+    get flung() { return this.clock < this.slingUntil ? this.slung : 0; }
 
     newTrail(t, n, line) {
       const rng = this.rng, near = t.near;
@@ -250,7 +387,7 @@
           for (const o of this.trails) if (o !== t && Math.abs(o.last - x) < 80) x = o.last + 80;
           if (t.left <= 0) this.newTrail(t, n, line);
           t.last = x;
-          const y = t.braid ? clamp(lineY(line, x - start) + wave(t.turn) * t.wide, 80, D.H - 80) : t.y, a = rng(), b = rng();
+          const own = t.braid ? clamp(lineY(line, x - start) + wave(t.turn) * t.wide, 80, D.H - 80) : t.y, y = t.near ? this.lead(x, own) : own, a = rng(), b = rng();
           t.left--;
           if (t.left === 0 && n > D.FORK && a < D.FORK_P && y > 170 && y < D.H - 170) {
             const up = { x, y: y - D.FORK_GAP, type: 'gem', taken: false }, low = { x, y: y + D.FORK_GAP, type: 'gem', taken: false };
@@ -266,6 +403,11 @@
           t.next = x + D.TRAIL_STEP + (t.near ? 0 : 40) + (t.left ? 0 : (t.near ? 260 : 620) + rng() * 420);
         }
       }
+    }
+
+    lead(x, y) {
+      for (const f of this.frames) if (!f.taken && x > f.x - 760 && x < f.x) return y + (f.y - y) * smooth((x - f.x + 760) / 520);
+      return y;
     }
 
     introduce(kind, x, line, s) {
@@ -321,6 +463,8 @@
     }
 
     yAt(x) {
+      const q = this.space;
+      if (q && x >= q.x0 && x < q.x0 + q.len && q.known) return lineY(q, x - q.x0);
       for (let i = this.lines.length - 1; i >= 0; i--) if (x >= this.lines[i].x0) return lineY(this.lines[i], x - this.lines[i].x0);
       return this.y;
     }
@@ -363,8 +507,9 @@
         for (const g of this.ghosts) if (g.x < g.from) { g.x = Math.min(g.from, g.x + back); g.y = lineY(g.line, g.x - g.x0); }
         for (const m of this.mirrors) if (m.x < m.from) m.x = Math.min(m.from, m.x + this.hp[i]);
       }
-      const l = this.line;
-      if (this.x < l.x0 && this.lines.length > 1) { this.lines.pop(); this.line = this.lines[this.lines.length - 1]; this.n = this.line.n; }
+      const l = this.line, q = this.space;
+      if (this.cross) { if (this.x < this.cross.x0) this.cross = null; }
+      else if (this.x < l.x0 && this.lines.length > 1) { this.lines.pop(); this.line = this.lines[this.lines.length - 1]; this.n = this.line.n; if (q && q.n === this.n && this.x >= q.x0) this.cross = q; }
       if (this.undo <= 0 || this.histN <= 0) this.resume();
     }
 
@@ -384,24 +529,34 @@
       this.inAmber = false;
       for (const a of this.ambers) { const dx = (this.x - a.x) / a.rx, dy = (this.y - a.y) / a.ry; if (dx * dx + dy * dy < 1) this.inAmber = true; }
       let want = this.cruise(this.n) * (1 + (D.FLOW_SPEED * this.flow) / D.FLOW_MAX);
-      if (this.leaping) want *= D.LEAP_X; else if (this.inAmber) want *= D.AMBER_X;
+      if (this.leaping) want *= D.LEAP_X; else if (this.inAmber) want *= D.AMBER_X; else if (this.flung) want *= this.flung > 0 ? D.SLING_X : D.SLING_SLOW;
       this.spd += (want - this.spd) * (this.leaping ? 0.06 : 0.02);
       this.vy += (clamp(u, -1, 1) * D.VY - this.vy) * D.GLIDE;
-      this.y += this.vy * D.DT;
+      const drag = this.pull();
+      this.y += (this.vy + drag) * D.DT; this.drag = drag;
       this.effort += Math.abs(this.vy) * D.DT;
       if (this.y < D.EDGE || this.y > D.H - D.EDGE) this.atEdge();
       const px = this.x;
       this.x += this.spd * D.DT;
 
-      const l = this.line, a = Math.floor((px - l.x0) / D.GRID) + 1, b = Math.min(Math.floor((this.x - l.x0) / D.GRID), l.y.length - 1);
+      const l = this.cross || this.line, a = Math.floor((px - l.x0) / D.GRID) + 1, b = Math.min(Math.floor((this.x - l.x0) / D.GRID), l.y.length - 1);
       for (let k = Math.max(0, a); k <= b; k++) { l.y[k] = this.y; l.known = k; }
       this.gatePass(px);
-      if (this.x >= l.x0 + l.len) this.begin(l.n + 1, this.y);
+      this.swing(px);
+      if (this.x >= l.x0 + l.len) this.pass(l);
       this.stream();
       this.movePast(gv, mv);
-      this.pickups();
+      this.pickups(); this.look();
       if (this.alive && !this.undo) this.crash();
       if ((this.step & 31) === 0) this.cull();
+    }
+
+    pass(l) {
+      if (this.cross || !this.crossAfter(l.n)) { this.cross = null; this.begin(l.n + 1, this.y); return; }
+      const q = this.space;
+      this.pay();
+      q.known = 0; q.y[0] = this.y; this.cross = q;
+      this.emit('cross', { kind: q.kind, era: q.era });
     }
 
     atEdge() {
@@ -549,6 +704,8 @@
         if (d < touch) { if (this.hunting) { m.gone = true; this.stats.caught++; this.emit('caught', { x: m.x, y: m.y, n: this.stats.caught }); } else if (this.hit('mirror', true, m)) return; }
         else if (d < near) m.near = true; else if (m.near && !m.grazed && !this.phasing && this.step > this.safeUntil) this.graze(m);
       }
+      const q = this.cross;
+      if (q && q.kind === 'hole') { const dx = q.x - x, dy = q.cy - y, r = q.r + D.PR - 3; if (dx * dx + dy * dy < r * r && this.hit('hole', false, { x: q.x, y: q.cy, r: q.r })) return; }
       if (this.shadow && this.shadow.gap < D.PR + D.GR && this.hit('shadow', true, this.shadow)) return;
       const hand = (D.PR + D.HAND_R) * (D.PR + D.HAND_R);
       for (const c of this.clocks) {
@@ -570,7 +727,7 @@
     }
   }
 
-  const api = { Drift, D, DRIFT_NEW: NEW, DRIFT_POWERS: POWERS, handAt, lineY, segD2 };
+  const api = { Drift, D, CROSSINGS, DRIFT_NEW: NEW, DRIFT_POWERS: POWERS, handAt, lineY, segD2 };
   if (node) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

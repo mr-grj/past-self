@@ -213,7 +213,7 @@ assets/fonts/oxanium.woff2
   SHA-256: 3aa555c528430aab19bb2693dc206bab557767d3082dba66400784c9cc90cfbb
 
 src/icons.js
-  The medal, the infinity sign and the coin are original. Everything else in it:
+  The medal, the infinity sign, the coin, the wheel and the museum are original. Everything else in it:
 
   Icons made by Guard13007, https://guard13007.com
     Titles:  pause-button, play-button
@@ -222,7 +222,7 @@ src/icons.js
     Changes: Background removed, coloured by the game, arrows turned
 
   Icons made by Delapouite, https://delapouite.com
-    Titles:  anticlockwise-rotation, bug-net, check-mark, clockwise-rotation, exit-door, factory, film-strip, house, palette, plain-arrow, podium, round-star, share, shears, spartan-helmet, speaker, speaker-off, star-gate, trail, upgrade, vitruvian-man
+    Titles:  anticlockwise-rotation, bug-net, check-mark, clockwise-rotation, exit-door, factory, film-strip, house, palette, plain-arrow, podium, round-star, share, shears, speaker, speaker-off, star-gate, trail, upgrade, vitruvian-man
     Licence: CC BY 3.0
     Source:  https://game-icons.net
     Changes: Background removed, coloured by the game, arrows turned
@@ -268,3 +268,77 @@ src/icons.js
     Licence: CC BY 3.0
     Source:  https://game-icons.net
     Changes: Background removed, coloured by the game, arrows turned
+
+assets/ships/voyager.svg
+  Author:  Original, drawn for this game
+  SHA-256: ffb485b49d89b8b3259e987e1ed216dd5144e65659d96294c851eb129c293e53
+
+assets/fx/lens.svg
+  Author:  Original, drawn for this game
+  SHA-256: 4677f0ffccc3b9a739d1b71958768d06e944ac8196c20f6b2d198cb910e5ced8
+
+src/drift-finds.js
+  Ten animals in Drift are simplified from silhouettes on PhyloPic. Everything else in it is original.
+  CC0 does not ask for thanks. Thank you anyway.
+
+  T. rex
+    Author:  artrociraptor
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/0c393043-8916-49b7-95df-5216285e7d17
+    Changes: Outline simplified, details drawn on top
+  Giant penguin, on an emperor penguin
+    Author:  not named
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/f2e02022-2700-484d-a66d-b2a900030371
+    Changes: Outline simplified, details drawn on top
+  Diprotodon
+    Author:  Steven Traver
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/0dd852df-bb80-456f-ab3f-d8bf011ca2a1
+    Changes: Outline simplified, details drawn on top
+  Ground sloth
+    Author:  FunkMonk
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/6d0c872b-1d01-4d4d-a4ba-3448aebfadcf
+    Changes: Outline simplified, details drawn on top
+  Hippo
+    Author:  Steven Traver
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/bab03f09-73ba-45ea-8534-ea176c82a1a0
+    Changes: Outline simplified, details drawn on top
+  Woolly mammoth
+    Author:  artrociraptor
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/e9ea8595-730d-47cc-b0d0-78d186d91bcd
+    Changes: Outline simplified, details drawn on top
+  Giraffe
+    Author:  Steven Traver
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/a0b3548c-3757-48e5-8b3f-5c42d212a4a8
+    Changes: Outline simplified, details drawn on top
+  Quagga
+    Author:  not named
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/81caf94e-5cbe-4e5e-8101-545abea2bfc0
+    Changes: Outline simplified, details drawn on top
+  Coelacanth
+    Author:  not named
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/9785c4ca-e881-4e42-b359-212dd9c38aee
+    Changes: Outline simplified, details drawn on top
+  Kakapo
+    Author:  Matthew Speight
+    Licence: CC0 1.0
+    Source:  https://www.phylopic.org/images/68367902-fd43-4a9d-9e07-4a64ac73cfac
+    Changes: Outline simplified, details drawn on top
+
+src/drift-sky.js
+  Title:   Positions, motions and brightness of 1,169 stars
+  Author:  The contributors to Wikidata
+  Licence: CC0 1.0
+  Source:  https://www.wikidata.org
+  Changes: Packed into one table, close pairs merged
+
+tools/precession.js (not shipped)
+  The slow wobble of the Earth, from the published numbers of Vondrak, Capitaine and Wallace,
+  "New precession expressions, valid for long time intervals", Astronomy and Astrophysics 534, A22 (2011)

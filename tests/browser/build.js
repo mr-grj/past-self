@@ -283,6 +283,8 @@ test('drift: the packaged game opens it, keeps its logic light on a slow phone a
     await vis(p, '#menu');
     await p.click('#btn-drift');
     await until(p, () => PS.Music.peek().id === 'singularity' && PS.DriftPlay.peek().sim.x > 100, null, 15000);
+    await p.click('#btn-d-pause'); await p.click('#btn-pause-museum'); await vis(p, '#museum');
+    check((await p.locator('.mu-card').count()) === 7 && (await p.locator('#mu-eras .j-tab').count()) === 8, 'the museum opens offline too');
     await p.context().setOffline(false);
   }
   check(p.sb.calls.every((c) => !/submit/.test(c.fn)), 'nothing was sent');

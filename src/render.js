@@ -510,6 +510,7 @@
           ctx.lineWidth = wide * f;
           ctx.beginPath(); ctx.moveTo(hx[j - 1], hy[j - 1]); ctx.lineTo(hx[j], hy[j]); ctx.stroke();
           if (skin.trail === 'spark' && j % 6 === 0 && Math.random() < 0.3) this.burst(hx[j], hy[j], this.skinSolid(skin), 1, 30, 0.4, 2);
+          if (skin.trail === 'star' && j % 9 === 0 && Math.random() < 0.3) this.particles.push({ x: hx[j] + (Math.random() - 0.5) * 12, y: hy[j] + (Math.random() - 0.5) * 12, vx: 0, vy: 0, life: 0.7, max: 0.7, color: '#ffffff', size: 1.5 + Math.random() * 2.5 });
           if (skin.trail === 'snow' && j % 5 === 0 && Math.random() < 0.25) this.particles.push({ x: hx[j], y: hy[j], vx: (Math.random() - 0.5) * 20, vy: 25 + Math.random() * 25, life: 0.9, max: 0.9, color: '#ffffff', size: 2.5 });
         }
         ctx.globalAlpha = 1;

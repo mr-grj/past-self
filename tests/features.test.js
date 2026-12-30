@@ -392,7 +392,7 @@ const pause = () => Promise.resolve();
     assert.deepStrictEqual(r.songs.map((x) => x.id), ['synthwave'], 'Bronze Age brings a new song');
     assert.strictEqual(Save.track().id, 'synthwave', 'and auto switches to it');
     assert(St.TRACKS.every((t) => [t.price > 0, t.era >= 0, !!t.won].filter(Boolean).length === 1 && fs.existsSync(path.join(__dirname, '..', t.file))), 'every song is either earned or bought, and exists');
-    assert(St.SHAPES.concat(St.SHIPS).slice(1).every((x) => !x.file || ((x.won ? STAGES.some((e) => e.id === x.won[0] && e.boss) : x.era ? x.era < St.ERAS.length : St.LOG.some((e) => e.id === x.log)) && fs.existsSync(path.join(__dirname, '..', x.file)))), 'every shape has a feat and a sprite');
+    assert(St.SHAPES.concat(St.SHIPS).slice(1).every((x) => !x.file || ((x.finds ? x.finds <= St.DRIFT_FINDS.flat().length : x.won ? STAGES.some((e) => e.id === x.won[0] && e.boss) : x.era ? x.era < St.ERAS.length : St.LOG.some((e) => e.id === x.log)) && fs.existsSync(path.join(__dirname, '..', x.file)))), 'every shape has a feat and a sprite');
     console.log('songs, ships and rift shapes ok');
   }
 

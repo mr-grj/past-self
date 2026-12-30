@@ -23,6 +23,7 @@
     { id: 'lord',    name: 'Time Lord', color: 'lord',    era: 6 },
     { id: 'loop',    name: 'Ouroboros', color: 'loop',    won: ['loop', 3] },
     { id: 'after',   name: 'Afterline', color: '#a8f2e4', trail: 'long', log: 'endless' },
+    { id: 'starlight', name: 'Starlight', color: '#dfe6ff', trail: 'star', finds: 12 },
   ];
 
   const GHOSTS = [
@@ -63,7 +64,7 @@
     { kind: 'run',   stat: 'powers',    base: 3,   step: 1,   text: (n) => `Grab ${n} powers in one run` },
     { kind: 'total', stat: 'medals',    base: 2,   step: 1, max: 4, text: (n) => `Win ${n} new Journey medals`, when: (sv) => sv.medalsLeft() >= 6 },
     { kind: 'total', stat: 'dailies',   base: 2,   step: 1, max: 5, text: (n) => `Finish ${n} daily runs` },
-    { kind: 'run',   stat: 'flyEra',    base: 1,   step: 1, max: 7, text: (n) => `Drift to the ${ERAS[n].name}${/(Age|Time)$/.test(ERAS[n].name) ? '' : ' era'}`, when: flown },
+    { kind: 'run',   stat: 'flyEra',    base: 1,   step: 1, max: 7, text: (n) => `Drift to the ${n === 6 ? 'Far Future' : ERAS[n].name + (/(Age|Time)$/.test(ERAS[n].name) ? '' : ' era')}`, when: flown },
     { kind: 'run',   stat: 'flyRide',   base: 5,   step: 5, max: 25, text: (n) => `Grab ${n} shards in a row in Drift`, when: flown },
     { kind: 'run',   stat: 'flyRings',  base: 2,   step: 1, max: 8, text: (n) => `Fly through ${n} rings in one Drift`, when: flown },
     { kind: 'total', stat: 'flyFar',    base: 5000, step: 2500, max: 20000, text: (n) => `Drift ${n.toLocaleString()} in total`, when: flown },
@@ -85,6 +86,7 @@
     { id: 'compass', name: 'Compass', era: 3,    file: 'assets/fx/compass.png' },
     { id: 'eclipse', name: 'Eclipse', won: ['bronze5', 1], file: 'assets/fx/eclipse.png' },
     { id: 'reactor', name: 'Reactor', won: ['atomic5', 1], file: 'assets/fx/reactor.png' },
+    { id: 'lens',    name: 'Lens',    finds: 48,           file: 'assets/fx/lens.svg' },
   ];
 
   const SHIPS = [
@@ -97,6 +99,7 @@
     { id: 'lancer', name: 'Lancer', won: ['fossil5', 1],      file: 'assets/ships/lancer.png' },
     { id: 'talon',  name: 'Talon',  won: ['renaissance5', 1], file: 'assets/ships/talon.png' },
     { id: 'warden', name: 'Warden', won: ['timelord5', 1],    file: 'assets/ships/warden.png' },
+    { id: 'voyager', name: 'Voyager', finds: 30,              file: 'assets/ships/voyager.svg' },
   ];
 
   const TRACKS = [
@@ -129,6 +132,7 @@
     { id: 'spare',    name: 'Spare self',    text: 'Find a spare revive',           reward: 100, test: (r) => r.spares >= 1 },
     { id: 'friends',  name: 'Old friends',   text: 'Drift with 6 past selves',      reward: 150, test: (r) => r.flyAllies >= 6 },
     { id: 'steady',   name: 'Steady hand',   text: 'Drift 3 late stretches unhurt', reward: 150, test: (r) => r.flySteady >= 3 },
+    { id: 'bomb',     name: 'Photobomb',     text: 'Get past you in 10 pictures', reward: 150, test: (r, x, d) => Object.values(d.drift.found).filter((n) => n & 2).length >= 10 },
     { id: 'endless',  name: 'The long way',  text: 'Drift to the End of Time',      reward: 300, test: (r) => r.flyEra >= 7 },
   ];
 
@@ -182,7 +186,10 @@
     { id: 'blackout', kind: 'avoid', text: 'You only see up close, 3s', stretch: 14 },
   ].map((it) => Object.assign({}, ITEMS.find((x) => x.id === it.id), { fresh: !!it.stretch, from: `in stretch ${it.stretch}` }, it));
 
-  const DRIFT_LESSONS = ['steer', 'back', 'lights', 'radar', 'record', 'line', 'hit', 'close'];
+  const DRIFT_CROSSINGS = ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark'];
+  const DRIFT_LESSONS = ['steer', 'back', 'lights', 'radar', 'record', 'line', 'hit', 'close', 'frame'].concat(DRIFT_CROSSINGS.map((k) => 'x' + k));
+  const DRIFT_FINDS = ['trex titanoboa penguin basilosaurus teleoceras camel', 'diprotodon flute sloth pillar hippo roofdoor', 'beads boat mammoth drain ball bone', 'giraffe screw chinampa bridge tulip telescope', 'railway quagga iguanodon jonathan ferris flyer', 'coelacanth sputnik mirror tubeworm kakapo record', 'falls footprint lageos gliese sliding lasteclipse', 'swelling wanderer proxima crystal second evaporate'].map((s) => s.split(' '));
+  const DRIFT_PLACES = ['hell cerrejon whales nebraska ellesmere', 'australia jura sands gobekli sahara', 'uruk giza mohenjo knossos anyang', 'ming florence tenochtitlan istanbul padua', 'manchester london ginza chicago kitty', 'calder baikonur florida tokyo atacama', 'niagara island california oneland coast', 'giantsun frozen laststars dark nothing'].map((s) => s.split(' '));
   const PERK_INFO = [
     { id: 'magnet',   name: 'MAGNET',      text: 'Grab gems from further away', icon: 'magnet' },
     { id: 'patience', name: 'PATIENCE',    text: 'Gems last longer',            icon: 'hourglass' },
@@ -246,7 +253,7 @@
       hall: [], log: {},
       muted: false, tutorialDone: false,
       stick: false, raceFx: true, haptics: true, shake: true, radar: true, driftHold: false,
-      drift: { best: 0, flights: 0, era: 0, seen: {} },
+      drift: { best: 0, flights: 0, era: 0, open: 0, tries: 0, seen: {}, found: {}, been: [] },
       missions: [], missionLevel: {}, recent: [],
       daily: { day: '', best: 0, tries: 0, replay: '', sent: '', medal: 0, par: [] },
       dailyMedals: [0, 0, 0],
@@ -296,10 +303,20 @@
   }
   const won = (d, x) => (d.stages[x.won[0]] || 0) >= x.won[1];
   const hasTrack = (d, t) => (t.price ? d.tracks.includes(t.id) : t.won ? won(d, t) : d.era >= t.era);
-  const hasShape = (d, s) => (s.won ? won(d, s) : s.era ? d.era >= s.era : !s.log || d.log[s.log] === true);
-  const buyable = (s) => !s.era && !s.won && !s.log;
-  const earned = (d, s) => (s.era ? d.era >= s.era : s.log ? d.log[s.log] === true : !!s.won && won(d, s));
+  const hasShape = (d, s) => (s.finds ? finds(d) >= s.finds : s.won ? won(d, s) : s.era ? d.era >= s.era : !s.log || d.log[s.log] === true);
+  const finds = (d) => Object.keys(d.drift.found).length;
+  const buyable = (s) => !s.era && !s.won && !s.log && !s.finds;
+  const earned = (d, s) => (s.finds ? finds(d) >= s.finds : s.era ? d.era >= s.era : s.log ? d.log[s.log] === true : !!s.won && won(d, s));
   const grant = (d) => { for (const [list, own] of [[SKINS, d.skins], [GHOSTS, d.ghostSkins]]) for (const s of list) if (earned(d, s) && !own.includes(s.id)) own.push(s.id); };
+  function cleanDrift(raw) {
+    const out = { best: int(raw.best, 1e8), flights: int(raw.flights, 1e6), era: int(raw.era, ERAS.length - 1), open: 0, tries: 0, seen: {}, found: {}, been: [] };
+    out.tries = Math.max(out.flights, int(raw.tries, 1e6));
+    out.open = Math.max(out.era, int(raw.open, ERAS.length - 1));
+    if (isObj(raw.seen)) for (const k of DRIFT_ITEMS.map((x) => x.id).concat(DRIFT_LESSONS)) { const n = int(raw.seen[k], 2); if (n) out.seen[k] = n; }
+    if (isObj(raw.found)) DRIFT_FINDS.slice(0, out.open + 1).forEach((list) => { let left = out.tries; for (const id of list) if (Object.keys(raw.found).includes(id) && (raw.found[id] === 1 || raw.found[id] === 3) && left-- > 0) out.found[id] = raw.found[id]; });
+    if (Array.isArray(raw.been)) for (const id of DRIFT_PLACES.slice(0, out.open + 1).flat().concat(DRIFT_CROSSINGS.slice(0, out.open + 1).map((k) => 'x' + k))) if (raw.been.includes(id)) out.been.push(id);
+    return out;
+  }
   function sanitize(raw) {
     const d = defaults();
     if (!isObj(raw)) return d;
@@ -311,10 +328,7 @@
     d.rifts = ids(raw.rifts, RIFTS, 'echo');
     d.rift = d.rifts.includes(raw.rift) ? raw.rift : 'echo';
     d.hall = cleanHall(raw.hall);
-    if (isObj(raw.drift)) {
-      d.drift = { best: int(raw.drift.best, 1e8), flights: int(raw.drift.flights, 1e6), era: int(raw.drift.era, ERAS.length - 1), seen: {} };
-      if (isObj(raw.drift.seen)) for (const k of DRIFT_ITEMS.map((x) => x.id).concat(DRIFT_LESSONS)) { const n = int(raw.drift.seen[k], 2); if (n) d.drift.seen[k] = n; }
-    }
+    if (isObj(raw.drift)) d.drift = cleanDrift(raw.drift);
     if (isObj(raw.stages)) for (const s of STAGES) { const m = int(raw.stages[s.id], 3); if (m) d.stages[s.id] = m; }
     if (isObj(raw.stageBest)) for (const s of STAGES) { const b = int(raw.stageBest[s.id], 1e7); if (b) d.stageBest[s.id] = b; }
     if (isObj(raw.log)) for (const e of LOG) if (raw.log[e.id] === true) d.log[e.id] = true;
@@ -595,16 +609,28 @@
     },
   };
 
+  Save.keepFind = function (id, bomb, first) {
+    const dr = this.data.drift, era = DRIFT_FINDS.findIndex((list) => list.includes(id));
+    if (era < 0) return false;
+    const had = dr.found[id] || 0;
+    if (first) dr.tries++;
+    dr.open = Math.max(dr.open, era); dr.found[id] = had | 1 | (bomb ? 2 : 0);
+    this.save();
+    return !had;
+  };
+  Save.findCount = function () { return finds(this.data); };
   Save.applyDrift = function (flight) {
-    const d = this.data, dr = d.drift, before = d.era, was = dr.best, far = int(flight.far, 1e8);
-    const run = { flyEra: int(flight.era, ERAS.length - 1), flyRide: int(flight.ride, 1e5), flyRings: int(flight.rings, 1e5), flyFar: far, flyAllies: int(flight.allies, 100), flySteady: int(flight.steady, 1e5) };
-    dr.flights++; dr.best = Math.max(was, far); dr.era = Math.max(dr.era, run.flyEra);
+    const d = this.data, dr = d.drift, before = d.era, was = dr.best, from = int(flight.from, ERAS.length - 1), whole = int(flight.far, 1e8), far = from ? 0 : whole, held = finds(d);
+    const reachedEra = int(flight.era, ERAS.length - 1), run = { flyEra: from ? 0 : reachedEra, flyRide: int(flight.ride, 1e5), flyRings: int(flight.rings, 1e5), flyFar: whole, flyAllies: int(flight.allies, 100), flySteady: int(flight.steady, 1e5) };
+    dr.flights++; dr.tries = Math.max(dr.tries, dr.flights); dr.best = Math.max(was, far); dr.era = Math.max(dr.era, run.flyEra); dr.open = Math.max(dr.open, reachedEra);
+    const all = DRIFT_PLACES.flat().concat(DRIFT_CROSSINGS.map((k) => 'x' + k));
+    if (Array.isArray(flight.been)) for (const id of flight.been) if (all.includes(id) && !dr.been.includes(id)) dr.been.push(id);
     d.lifeSec = Math.min(1e9, d.lifeSec + int(flight.sec, 1800));
     d.era = Math.max(d.era, eraAt(d.lifeSec));
     const coins = int(flight.coins, 1e6), logged = [];
     d.coins += coins;
-    for (const e of LOG) if (['friends', 'steady', 'endless'].includes(e.id) && !d.log[e.id] && e.test(run, {}, d)) logged.push(logFeat(d, e));
-    const owned = d.skins.slice(), reached = (s) => s.era > before && s.era <= d.era;
+    for (const e of LOG) if (['friends', 'steady', 'bomb', 'endless'].includes(e.id) && !d.log[e.id] && e.test(run, {}, d)) logged.push(logFeat(d, e));
+    const owned = d.skins.slice(), start = Math.min(held, Number.isInteger(flight.held) ? flight.held : held), reached = (s) => (s.finds ? start < s.finds && finds(d) >= s.finds : s.era > before && s.era <= d.era);
     grant(d);
     this.checkMissions(run);
     const completed = d.missions.filter((m) => m.done).map((m) => ({ text: this.missionText(m), reward: m.reward }));
@@ -637,7 +663,7 @@
     return out;
   }
 
-  const api = { Save, KEY, NAME_RE, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, DRIFT_SONG, MISSIONS, ITEMS, DRIFT_ITEMS, DRIFT_LESSONS, PERK_INFO, ERAS, ERA_GIFT, LOG, MEDALS, TWISTS, MEDAL_COINS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt, medalFor };
+  const api = { Save, KEY, NAME_RE, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, DRIFT_SONG, MISSIONS, ITEMS, DRIFT_ITEMS, DRIFT_LESSONS, DRIFT_FINDS, DRIFT_PLACES, DRIFT_CROSSINGS, PERK_INFO, ERAS, ERA_GIFT, LOG, MEDALS, TWISTS, MEDAL_COINS, NEMESIS_BONUS, NEMESIS_SEC, today, inSeason, seasonDaysLeft, sanitize, formStats, eraAt, medalFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

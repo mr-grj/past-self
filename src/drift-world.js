@@ -1,282 +1,238 @@
 (function () {
   'use strict';
-  const { mulberry32, ERAS, Render } = window.PS;
+  const { DriftSky: Sky, DriftEras: Eras, DriftLands: LANDS, DriftPen: Pen, DriftSpace: Space } = window.PS;
+  const TAU = Math.PI * 2, T = Pen.T, SLICE = 2.2, KEEP = 1500;
+  const LAYERS = [{ id: 'far', top: 590, end: 880, depth: 0.45, lift: 0.4 }, { id: 'mid', top: 610, end: 960, depth: 1, lift: 0.8 }, { id: 'near', top: 630, end: 985, depth: 2.1, lift: 1.3 }];
+  const TINTS = [['#b9a2ff', '#4a2a78'], ['#b9d2ff', '#37557f'], ['#ffcf86', '#7a5426'], ['#f3d88f', '#23716f'], ['#ffc58f', '#56504a'], ['#8fd4ff', '#1b63ad'], ['#a9c4ff', '#3b4bb0'], ['#a8f2e4', '#127369']];
+  const canvas = Sky.canvas, smooth = (v) => { const u = Math.max(0, Math.min(1, v)); return u * u * (3 - 2 * u); }, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const MOON = 7.5;
 
-  const LOOKS = [
-    { top: '#07060f', mid: '#17103a', low: '#4a2a78', glow: '#b9a2ff', year: '66,000,000 BC' },
-    { top: '#05070f', mid: '#0f1d38', low: '#37557f', glow: '#b9d2ff', year: '10,000 BC' },
-    { top: '#080608', mid: '#251a12', low: '#7a5426', glow: '#ffcf86', year: '3,000 BC' },
-    { top: '#040910', mid: '#0a2836', low: '#23716f', glow: '#f3d88f', year: '1500' },
-    { top: '#06070a', mid: '#1a1d26', low: '#56504a', glow: '#ffc58f', year: '1850' },
-    { top: '#030610', mid: '#08244f', low: '#1b63ad', glow: '#8fd4ff', year: '1955' },
-    { top: '#080414', mid: '#22125a', low: '#5b3bb0', glow: '#ffd57c', year: '5,000,000' },
-    { top: '#010709', mid: '#04292b', low: '#127369', glow: '#a8f2e4', year: 'After everything' },
-  ];
-  const TILE = 1400, HIGH = 460, TAU = Math.PI * 2;
-  const DEPTH = [{ par: 0.12, size: 0.62, up: 0.3 }, { par: 0.24, size: 0.8, up: 0.2 }, { par: 0.42, size: 1, up: 0.09 }];
-
-  const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-  const mix = (a, b, f) => { const p = rgb(a), q = rgb(b); return `rgb(${p.map((v, i) => Math.round(v + (q[i] - v) * f)).join(',')})`; };
-  const alpha = (hex, a) => `rgba(${rgb(hex).join(',')},${a})`;
-  const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-
-  function hills(base, waves, rng) {
-    const phase = waves.map(() => rng() * TAU);
-    return (x) => { let y = base; for (let i = 0; i < waves.length; i++) y -= Math.sin((x / TILE) * TAU * waves[i][0] + phase[i]) * waves[i][1]; return y; };
+  function moon(g, x, y, r, lit, tilt) {
+    const glow = g.createRadialGradient(x, y, r * 0.6, x, y, r * 9), power = 0.12 + 0.26 * lit;
+    glow.addColorStop(0, `rgba(220,230,250,${power})`); glow.addColorStop(0.3, `rgba(200,215,245,${power * 0.3})`); glow.addColorStop(1, 'rgba(190,205,240,0)');
+    g.fillStyle = glow; g.fillRect(x - r * 9, y - r * 9, r * 18, r * 18);
+    g.save(); g.translate(x, y); g.rotate(tilt || 0);
+    g.fillStyle = 'rgba(150,165,200,0.16)'; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill();
+    g.fillStyle = '#eef1f8'; g.beginPath(); g.arc(0, 0, r, -Math.PI / 2, Math.PI / 2); g.ellipse(0, 0, r * Math.abs(1 - 2 * lit), r, 0, Math.PI / 2, -Math.PI / 2, lit < 0.5); g.fill();
+    if (lit > 0.9) { g.fillStyle = 'rgba(150,160,190,0.38)'; for (const [a, b, q] of [[-0.3, -0.25, 0.3], [0.18, -0.38, 0.22], [0.3, 0.02, 0.2], [-0.42, 0.18, 0.24]]) { g.beginPath(); g.arc(a * r, b * r, q * r, 0, TAU); g.fill(); } g.fillStyle = '#ffffff'; g.beginPath(); g.arc(-0.08 * r, 0.62 * r, 0.09 * r, 0, TAU); g.fill(); }
+    g.restore();
   }
-  const poly = (g, pts) => { g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); };
-
-  const LAND = [
-    {
-      waves: [[[1, 26], [3, 12]], [[2, 26], [5, 9]], [[2, 30], [3, 16]]], count: [3, 5, 4],
-      put(g, x, y, k, d, rng) {
-        if (d === 0) { const w = 150 + k * 110, h = 110 + k * 110; poly(g, [x - w, y + 30, x - w * 0.16, y - h, x - w * 0.06, y - h + 10, x + w * 0.08, y - h + 8, x + w * 0.17, y - h - 3, x + w, y + 30]); return; }
-        if (d === 1) { const h = 70 + k * 70; for (let i = 0; i < 6; i++) { const a = -Math.PI * (0.08 + i * 0.168), r = h * (0.62 + 0.2 * Math.sin(i * 2 + k * 6)); g.moveTo(x - 4, y); g.quadraticCurveTo(x + Math.cos(a) * r * 0.2, y - h, x + Math.cos(a) * r, y - h * 0.86 + Math.sin(a) * r * 0.42); g.quadraticCurveTo(x + Math.cos(a) * r * 0.25, y - h * 0.86, x + 5, y); } return; }
-        const s = 0.7 + k * 0.6;
-        for (let i = 0; i < 9; i++) { const u = i / 8, bx = x + (u - 0.5) * 260 * s, h = (60 + Math.sin(u * Math.PI) * 90) * s; g.moveTo(bx - 5 * s, y + 12); g.quadraticCurveTo(bx - 34 * s, y - h * 0.7, bx + 22 * s, y - h); g.quadraticCurveTo(bx - 16 * s, y - h * 0.62, bx + 6 * s, y + 12); }
-      },
-    },
-    {
-      waves: [[[1, 34], [2, 20]], [[2, 22], [3, 14]], [[1, 20], [4, 8]]], count: [3, 6, 5],
-      put(g, x, y, k, d) {
-        if (d === 0) { const w = 170 + k * 90, h = 120 + k * 80; poly(g, [x - w, y + 40, x - w * 0.5, y - h * 0.55, x - w * 0.3, y - h * 0.48, x, y - h, x + w * 0.24, y - h * 0.6, x + w * 0.42, y - h * 0.66, x + w, y + 40]); return; }
-        const s = (d === 1 ? 0.6 : 1) * (0.8 + k * 0.5), h = 120 * s, w = 20 * s;
-        const slab = (cx, tall) => poly(g, [cx - w, y + 14, cx - w * 0.8, y - tall * 0.6, cx - w * 0.62, y - tall, cx + w * 0.7, y - tall + 5 * s, cx + w * 0.86, y - tall * 0.4, cx + w, y + 14]);
-        slab(x, h);
-        if (k > 0.35) { slab(x + 78 * s, h * 0.98); poly(g, [x - w * 1.3, y - h + 2, x - w * 1.1, y - h - 24 * s, x + 78 * s + w * 1.2, y - h - 28 * s, x + 78 * s + w * 1.4, y - h + 3]); }
-      },
-    },
-    {
-      waves: [[[1, 18], [3, 9]], [[2, 16], [3, 8]], [[1, 22], [2, 14]]], count: [3, 4, 4],
-      put(g, x, y, k, d) {
-        if (d === 2) { const s = 0.8 + k * 0.6; for (let i = 0; i < 4; i++) { const cx = x + i * 46 * s; g.rect(cx, y - 104 * s, 15 * s, 124 * s); g.rect(cx - 5 * s, y - 110 * s, 25 * s, 9 * s); } if (k > 0.3) { g.rect(x - 12 * s, y - 126 * s, 180 * s, 17 * s); } return; }
-        const s = d ? 0.8 + k * 0.5 : 1.2 + k * 0.9, steps = 5;
-        for (let i = 0; i < steps; i++) { const w = (150 - i * 27) * s, h = 26 * s; g.rect(x - w / 2, y + 16 - (i + 1) * h, w, h + 1); }
-        g.rect(x - 9 * s, y + 16 - steps * 26 * s - 16 * s, 18 * s, 18 * s);
-      },
-    },
-    {
-      waves: [[[1, 30], [2, 18]], [[2, 26], [3, 12]], [[1, 26], [3, 14]]], count: [3, 5, 9],
-      put(g, x, y, k, d) {
-        if (d === 2) { const h = 70 + k * 80; g.moveTo(x - 11, y + 14); g.quadraticCurveTo(x - 15, y - h * 0.55, x, y - h); g.quadraticCurveTo(x + 15, y - h * 0.55, x + 11, y + 14); g.closePath(); return; }
-        const s = d ? 0.8 + k * 0.4 : 1.1 + k * 0.8;
-        if (k > 0.45) {
-          g.rect(x - 52 * s, y - 60 * s, 104 * s, 80 * s); g.moveTo(x - 44 * s, y - 60 * s);
-          g.bezierCurveTo(x - 46 * s, y - 118 * s, x - 14 * s, y - 138 * s, x, y - 146 * s); g.bezierCurveTo(x + 14 * s, y - 138 * s, x + 46 * s, y - 118 * s, x + 44 * s, y - 60 * s); g.closePath();
-          g.rect(x - 6 * s, y - 166 * s, 12 * s, 24 * s); g.moveTo(x - 9 * s, y - 165 * s); g.lineTo(x, y - 186 * s); g.lineTo(x + 9 * s, y - 165 * s); g.closePath();
-        } else { g.rect(x - 11 * s, y - 128 * s, 22 * s, 150 * s); g.rect(x - 14 * s, y - 132 * s, 28 * s, 8 * s); poly(g, [x - 12 * s, y - 131 * s, x, y - 164 * s, x + 12 * s, y - 131 * s]); g.rect(x + 11 * s, y - 40 * s, 66 * s, 60 * s); }
-      },
-    },
-    {
-      waves: [[[1, 12], [2, 6]], [[1, 8], [3, 5]], [[1, 8], [2, 5]]], count: [4, 5, 4],
-      put(g, x, y, k, d) {
-        const s = (d === 0 ? 1.1 : d === 1 ? 0.95 : 1.1) * (0.8 + k * 0.5);
-        if (d === 2 && k > 0.5) { const r = 86 * s, cy = y + 6, teeth = 16; for (let i = 0; i <= teeth * 4; i++) { const a = (i / (teeth * 4)) * TAU, q = i % 4 < 2 ? r : r * 0.86; if (i) g.lineTo(x + Math.cos(a) * q, cy + Math.sin(a) * q); else g.moveTo(x + q, cy); } g.closePath(); return; }
-        const w = 150 * s;
-        g.moveTo(x - w / 2, y + 16); g.lineTo(x - w / 2, y - 44 * s);
-        for (let i = 0; i < 4; i++) { g.lineTo(x - w / 2 + (i * w) / 4, y - 66 * s); g.lineTo(x - w / 2 + ((i + 1) * w) / 4, y - 44 * s); }
-        g.lineTo(x + w / 2, y + 16); g.closePath();
-        for (let i = 0; i < 2 + (k > 0.5); i++) { const cx = x - w * 0.34 + i * 34 * s, h = (120 + i * 22) * s; poly(g, [cx - 9 * s, y, cx - 6 * s, y - h, cx + 6 * s, y - h, cx + 9 * s, y]); g.rect(cx - 9 * s, y - h - 5 * s, 18 * s, 6 * s); }
-      },
-    },
-    {
-      waves: [[[1, 8]], [[1, 6]], [[1, 6], [2, 4]]], count: [16, 13, 7],
-      put(g, x, y, k, d, rng) {
-        if (d === 2 && k > 0.6) { const s = 1.15; g.moveTo(x - 62 * s, y + 16); g.quadraticCurveTo(x - 26 * s, y - 60 * s, x - 38 * s, y - 128 * s); g.lineTo(x + 38 * s, y - 128 * s); g.quadraticCurveTo(x + 26 * s, y - 60 * s, x + 62 * s, y + 16); g.closePath(); return; }
-        const w = 34 + rng() * 44, h = (d === 0 ? 80 : 50) + k * (d === 0 ? 170 : 120);
-        g.rect(x - w / 2, y - h, w, h + 20);
-        if (k > 0.55) { g.rect(x - w * 0.28, y - h - 16, w * 0.56, 18); g.rect(x - 1.5, y - h - 58, 3, 44); }
-      },
-      lit: true,
-    },
-    {
-      waves: [[[1, 26], [3, 12]], [[2, 20], [3, 12]], [[1, 24], [2, 12]]], count: [5, 5, 5],
-      put(g, x, y, k, d) {
-        const s = (d === 0 ? 1.4 : 1) * (0.8 + k * 0.6), h = 170 * s;
-        g.moveTo(x - 26 * s, y + 18); g.quadraticCurveTo(x - 5 * s, y - h * 0.4, x, y - h); g.quadraticCurveTo(x + 5 * s, y - h * 0.4, x + 26 * s, y + 18); g.closePath();
-        const ring = (cy, rx) => { g.moveTo(x + rx, cy); g.ellipse(x, cy, rx, rx * 0.24, 0, 0, TAU); g.ellipse(x, cy, rx * 0.8, rx * 0.15, 0, TAU, 0, true); };
-        ring(y - h * 0.52, 44 * s); if (k > 0.4) ring(y - h * 0.72, 27 * s);
-      },
-    },
-    {
-      waves: [[[1, 5]], [[1, 4]], [[1, 5], [2, 3]]], count: [3, 5, 4],
-      put(g, x, y, k, d) {
-        if (d === 0) { const r = 90 + k * 90; g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI, true); g.arc(x, y, r * 0.88, Math.PI, 0); g.closePath(); return; }
-        const s = d === 1 ? 0.8 + k * 0.6 : 1.1 + k * 0.6, lift = k > 0.5 ? 34 * s : 0, h = 130 * s, w = 17 * s;
-        poly(g, [x - w, y + 16 - lift, x - w, y - h - lift, x + w, y - h - lift - 9 * s, x + w, y + 10 - lift]);
-      },
-    },
-  ];
-
-  function ground(era, d) {
-    const rng = mulberry32(era * 97 + d * 13 + 5), look = LOOKS[era], land = LAND[era], c = canvas(TILE, HIGH), g = c.getContext('2d');
-    const top = hills(HIGH * 0.62, land.waves[d], rng), haze = [0.5, 0.26, 0.06][d];
-    const fill = g.createLinearGradient(0, HIGH * 0.12, 0, HIGH);
-    fill.addColorStop(0, mix(look.mid, look.low, haze + 0.12)); fill.addColorStop(0.62, mix(look.top, look.low, haze)); fill.addColorStop(1, mix('#04030a', look.mid, haze));
-    g.beginPath(); g.moveTo(0, HIGH);
-    for (let x = 0; x <= TILE; x += 10) g.lineTo(x, top(x));
-    g.lineTo(TILE, HIGH); g.closePath();
-    g.fillStyle = fill; g.fill();
-    g.strokeStyle = alpha(look.glow, [0.16, 0.14, 0.1][d]); g.lineWidth = 1.2; g.lineJoin = 'round';
-    g.beginPath(); for (let x = 0; x <= TILE; x += 10) if (x) g.lineTo(x, top(x)); else g.moveTo(0, top(0)); g.stroke();
-    const n = land.count[d], spots = [];
-    for (let i = 0; i < n; i++) spots.push([((i + 0.2 + rng() * 0.6) / n) * TILE, rng(), rng() * 1e6]);
-    for (const shift of [-TILE, 0, TILE]) for (const [x, k, sd] of spots) {
-      g.beginPath(); land.put(g, x + shift, top(x) + 6, k, d, mulberry32(sd));
-      g.fill('nonzero'); if (d === 1) { g.save(); g.clip('nonzero'); g.stroke(); g.restore(); }
+  function comet(g, x, y, long, angle, u, wide) {
+    g.save(); g.translate(x, y); g.rotate(angle);
+    for (const [w, a, l, bend] of [[0.16, 0.1, 1, 0.12], [0.1, 0.16, 0.86, 0.07], [0.045, 0.3, 0.6, 0.02]]) {
+      const L = long * l, W = long * w * (wide || 1), grad = g.createLinearGradient(0, 0, L, 0);
+      grad.addColorStop(0, `rgba(235,242,255,${a * 2.1})`); grad.addColorStop(0.35, `rgba(215,228,255,${a})`); grad.addColorStop(1, 'rgba(200,215,255,0)');
+      g.fillStyle = grad; g.beginPath(); g.moveTo(0, -1.4 * u); g.quadraticCurveTo(L * 0.5, -W * 0.5 - L * bend, L, -W - L * bend * 2); g.lineTo(L * 1.02, W * 0.7 - L * bend * 2); g.quadraticCurveTo(L * 0.5, W * 0.5 - L * bend, 0, 1.4 * u); g.closePath(); g.fill();
     }
-    if (land.lit) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = alpha(look.glow, [0.22, 0.32, 0.16][d]); for (let i = 0; i < 340; i++) { const x = Math.floor(rng() * (TILE / 9)) * 9, y = HIGH * 0.62 - 6 - Math.floor(rng() * 24) * 10; if (y < top(x) - 4) g.fillRect(x, y, 3, 4); } }
-    return c;
+    g.restore();
+    const glow = g.createRadialGradient(x, y, 0, x, y, 15 * u); glow.addColorStop(0, 'rgba(255,255,255,0.95)'); glow.addColorStop(0.16, 'rgba(235,242,255,0.7)'); glow.addColorStop(1, 'rgba(210,225,255,0)');
+    g.fillStyle = glow; g.fillRect(x - 15 * u, y - 15 * u, 30 * u, 30 * u);
   }
-
-  function stars(seed, n, big) {
-    const rng = mulberry32(seed), c = canvas(640, 640), g = c.getContext('2d');
-    for (let i = 0; i < n; i++) {
-      const x = rng() * 640, y = rng() * 640, r = big * (0.4 + rng() * rng() * 1.5);
-      g.fillStyle = `rgba(${225 + rng() * 30 | 0},${225 + rng() * 30 | 0},255,${0.25 + rng() * 0.65})`;
-      g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
-    }
-    return c;
-  }
-  function soft(size, stops) {
-    const c = canvas(size, size), g = c.getContext('2d'), h = size / 2, grad = g.createRadialGradient(h, h, 0, h, h, h);
-    for (const [at, col] of stops) grad.addColorStop(at, col);
-    g.fillStyle = grad; g.fillRect(0, 0, size, size);
-    return c;
-  }
-  function veil(color) {
-    const c = canvas(4, 64), g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 64), rgba = (a) => (color.startsWith('#') ? alpha(color, a) : color.replace('rgb', 'rgba').replace(')', `,${a})`));
-    grad.addColorStop(0, rgba(0)); grad.addColorStop(0.6, rgba(0.4)); grad.addColorStop(0.88, rgba(1)); grad.addColorStop(1, rgba(0));
-    g.fillStyle = grad; g.fillRect(0, 0, 4, 64);
-    return c;
-  }
-  function emblem(era) {
-    const c = document.createElement('canvas');
-    c.style.cssText = 'position:fixed;left:-3000px;top:0;width:900px;height:900px';
-    document.body.appendChild(c);
-    const dpr = Render.dpr; Render.dpr = 1; Render.emblem(c, ERAS[era]); Render.dpr = dpr;
-    c.remove();
-    const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalCompositeOperation = 'source-in'; g.fillStyle = LOOKS[era].glow; g.fillRect(0, 0, c.width, c.height);
-    return c;
-  }
-
-  const WHALE = [[-1.5, -0.34], [-1.22, -0.06], [-1.5, 0.3], [-0.8, 0.02], [-0.3, -0.26], [0.35, -0.36], [0.95, -0.2], [1.22, 0.06], [0.95, 0.24], [0.3, 0.32], [-0.3, 0.22], [0.1, 0.62], [0.34, 0.33], [0.82, -0.02]];
-  const BONES = [[0, 1], [1, 2], [1, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 3], [9, 11], [11, 12], [4, 10], [5, 9], [6, 8]];
 
   const World = {
-    LOOKS, sets: new Map(), t: 0, turn: 0, from: 0, to: 0, blend: 1, calm: 1, whaleAt: 0, meteors: [],
-    init() {
-      this.far = stars(11, 260, 0.8); this.near = stars(23, 60, 1.5);
-      this.halo = LOOKS.map((l) => soft(256, [[0, alpha(l.glow, 0.85)], [0.16, alpha(l.glow, 0.42)], [0.45, alpha(l.low, 0.3)], [1, alpha(l.low, 0)]]));
-      this.air = canvas(200, 112); this.airCtx = this.air.getContext('2d'); this.haze = canvas(100, 56); this.hazeCtx = this.haze.getContext('2d');
-      this.veils = LOOKS.map((l) => [l.glow, mix(l.low, l.glow, 0.35)].map(veil));
-    },
-    get(era) {
-      let s = this.sets.get(era);
-      if (!s) {
-        s = { ground: [0, 1, 2].map((d) => ground(era, d)), emblem: emblem(era) };
-        this.sets.set(era, s);
-        if (this.sets.size > 3) for (const k of this.sets.keys()) if (k !== era && k !== this.from && k !== this.to) { this.sets.delete(k); break; }
-      }
-      return s;
-    },
-    enter(era, now) {
-      if (era === this.to && !now) return;
-      this.from = now ? era : this.to; this.to = era; this.blend = now ? 1 : 0;
-      this.get(era);
-    },
-    prepare(era) { if (era <= 7 && !this.sets.has(era) && this.blend >= 1) this.get(era); },
-    tick(dt, calm) {
-      this.t += dt;
-      if (this.blend < 1) this.blend = Math.min(1, this.blend + dt / 3.2);
-      this.calm += (calm - this.calm) * Math.min(1, dt * 0.8);
-      if (this.whaleAt > 0) { this.whaleAt += dt; if (this.whaleAt > 46) this.whaleAt = 0; }
-      for (const m of this.meteors) m.life -= dt;
-      this.meteors = this.meteors.filter((m) => m.life > 0);
-    },
-    whale() { if (!this.whaleAt) this.whaleAt = 0.01; },
-    shower(n) { for (let i = 0; i < n; i++) this.meteors.push({ x: 0.2 + Math.random() * 0.9, y: Math.random() * 0.4, life: 1.2 + i * 0.35, wait: i * 0.35 }); },
+    TINTS, sets: new Map(), jobs: [], t: 0, w: 0, h: 0, meteors: [], from: '', to: '', mix: 0, places: null, worst: 0,
 
-    sky(g, w, h, look, a) {
-      const grad = g.createLinearGradient(0, 0, 0, h), l = LOOKS[look];
-      grad.addColorStop(0, l.top); grad.addColorStop(0.5, l.mid); grad.addColorStop(0.92, l.low); grad.addColorStop(1, l.low);
-      g.globalAlpha = a; g.fillStyle = grad; g.fillRect(0, 0, w, h); g.globalAlpha = 1;
+    size(w, h, dpr) {
+      this.w = w; this.h = h; this.tall = w / h < 0.9;
+      this.k = Math.min(1.25, dpr, Math.sqrt(3.1e6 / (w * h)));
+      this.u = clamp(h / 900, 0.6, 1.2) * (w < 600 ? 0.98 : 1);
+      this.lk = Math.min(1.25, dpr) * this.u;
+      this.rise = 132 * this.u;
     },
-    tile(g, img, x, y, size, w, h) {
-      const x0 = -(((x % size) + size) % size), y0 = -(((y % size) + size) % size);
-      for (let a = x0; a < w; a += size) for (let b = y0; b < h; b += size) g.drawImage(img, a, b, size, size);
+    begin(places, base) { this.places = places; this.base = base; this.from = this.to = ''; this.mix = 0; this.meteors.length = 0; Sky.catalogue(); },
+    free() { for (const s of this.sets.values()) this.drop(s); this.sets.clear(); this.cancel(); this.veil = this.haze = null; Space.free(); },
+    cancel() { for (const j of this.jobs) this.drop(j.next); this.jobs.length = 0; },
+    drop(s) { for (const c of [s.sky].concat(s.layers || [], (s.marks || []).map((m) => m.c))) if (c) c.width = c.height = 0; },
+    resize() {
+      const keep = [this.from, this.to];
+      for (const [id, s] of this.sets) { if (keep.includes(id)) s.stale = true; else { this.drop(s); this.sets.delete(id); } }
+      this.cancel();
+      for (const id of keep) if (id) this.want(id);
     },
-    aurora(g, w, h, look, a) {
-      const c = this.airCtx, t = this.t;
-      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.clearRect(0, 0, 200, 112); c.globalCompositeOperation = 'lighter';
-      for (let k = 0; k < 3; k++) {
-        const veil = this.veils[look][k % 2];
-        for (let x = -4; x < 200; x += 2) {
-          const u = x / 200, y = 44 + k * 13 + Math.sin(u * 5 + t * 0.16 + k * 2) * 13 + Math.sin(u * 11 - t * 0.23 + k) * 4;
-          const v = 0.5 + 0.5 * Math.sin(u * 9 + t * 0.4 + k * 1.7) * Math.sin(u * 4.3 - t * 0.27 + k), tall = 34 + 16 * Math.sin(u * 7 + t * 0.2 + k * 3);
-          c.globalAlpha = v * v * 0.17 * a; c.drawImage(veil, x, y - tall, 7, tall);
-        }
+    leg(era, spot) {
+      if (spot === 3) return 'x' + era;
+      if (spot === -1) return 'x' + (era - 1);
+      return this.places[era][spot].id;
+    },
+    want(id) {
+      const s = this.sets.get(id);
+      if ((s && !s.stale) || this.jobs.some((j) => j.id === id)) return;
+      const next = { id, layers: [], marks: [] };
+      this.jobs.push({ id, next, run: id[0] === 'x' ? Space.bake(next, +id.slice(1), this.w, this.h, this.k) : this.bake(next, LANDS[id]) });
+    },
+    ready(id) { return this.sets.has(id); },
+    now(id) { this.want(id); while (this.jobs.some((j) => j.id === id)) this.work(1e6, id); },
+    work(ms, id) {
+      const end = performance.now() + ms;
+      while (this.jobs.length) {
+        const job = (id && this.jobs.find((j) => j.id === id)) || this.jobs[0], t = performance.now(), done = job.run.next().done;
+        this.worst = Math.max(this.worst, performance.now() - t);
+        if (done) { const old = this.sets.get(job.id); if (old) this.drop(old); this.sets.set(job.id, job.next); this.jobs.splice(this.jobs.indexOf(job), 1); if (id === job.id) return; }
+        if (performance.now() >= end) return;
       }
-      const q = this.hazeCtx; q.clearRect(0, 0, 100, 56); q.drawImage(this.air, 0, 0, 100, 56);
-      g.globalCompositeOperation = 'lighter'; g.imageSmoothingQuality = 'high'; g.drawImage(this.haze, -w * 0.05, -h * 0.06, w * 1.1, h * 0.8); g.globalCompositeOperation = 'source-over';
     },
-    drawWhale(g, w, h, look) {
-      const u = this.whaleAt / 46, t = this.t, s = Math.min(w, h) * 0.2, x = w * (1.25 - u * 1.6), y = h * (0.3 + Math.sin(u * 9) * 0.05), a = Math.min(1, u * 8, (1 - u) * 8);
-      const at = WHALE.map(([px, py]) => { const swim = Math.sin(t * 1.1 + px * 1.4) * 0.1 * (1.3 - px); return [x - px * s, y + (py + swim) * s]; });
-      g.globalCompositeOperation = 'lighter'; g.strokeStyle = alpha(LOOKS[look].glow, 0.26 * a); g.lineWidth = 1; g.beginPath();
-      for (const [p, q] of BONES) { g.moveTo(at[p][0], at[p][1]); g.lineTo(at[q][0], at[q][1]); }
-      g.stroke();
-      const dot = this.halo[look];
-      for (let i = 0; i < at.length; i++) { const r = (i === 13 ? 13 : 9) + Math.sin(t * 2 + i) * 2; g.globalAlpha = a; g.drawImage(dot, at[i][0] - r, at[i][1] - r, r * 2, r * 2); }
-      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+
+    *bake(s, land) {
+      const w = Math.round(this.w * 1.05), h = Math.round(this.h * 1.04), k = this.k, look = land.look, c = canvas(w * k, h * k), g = c.getContext('2d', { alpha: false }), horizon = (this.h * 1.02 - this.rise) * k, u = this.u;
+      s.sky = c; s.sw = w; s.sh = h;
+      const run = Sky.paint(g, c.width, c.height, k, look, horizon);
+      let step = run.next();
+      while (!step.done) { yield; step = run.next(); }
+      s.spots = step.value;
+      if (look.moon) moon(g, c.width * look.moon.x, horizon * look.moon.y, MOON * u * k * (look.moon.size || 1), look.moon.lit, look.moon.tilt);
+      if (look.comet) { const q = look.comet; comet(g, c.width * q.x, horizon * q.y, Math.min(horizon * 0.62, c.width * 0.62) * q.long, q.angle, u * k, q.wide); }
+      if (look.more) look.more(g, c.width, horizon, u * k, Sky);
+      yield;
+      for (const q of LAYERS) {
+        if (!land[q.id]) continue;
+        const lc = canvas(T * this.lk, (q.end - q.top) * this.lk), lg = lc.getContext('2d');
+        lg.scale(this.lk, this.lk); lg.translate(0, -q.top);
+        if (land[q.id]) land[q.id](new Pen(lg, land.c, (look.seed || Math.abs(look.year | 0) || 7) + q.top));
+        s.layers.push(lc);
+        yield;
+      }
+      for (const m of land.marks || []) {
+        const mk = this.lk, mc = canvas(m.w * mk, (m.h + 12) * mk), mg = mc.getContext('2d');
+        mg.scale(mk, mk); mg.translate(m.w / 2, m.h);
+        m.draw(new Pen(mg, land.c, m.w + m.h));
+        s.marks.push({ m, c: mc });
+        yield;
+      }
+      s.over = land.over;
     },
-    backdrop(g, w, h, look, a, camX, tilt, start) {
-      const set = this.get(look), sun = Math.min(w, h), size = sun * 0.78;
-      const cx = w * 0.66 - (camX - start) * 0.012 * (w / 1200 + 0.4), cy = h * (0.44 - tilt * 0.06);
-      g.globalAlpha = a; g.globalCompositeOperation = 'lighter';
-      g.drawImage(this.halo[look], cx - sun * 0.85, cy - sun * 0.62, sun * 1.7, sun * 1.5);
-      g.globalAlpha = a; g.save(); g.translate(cx, cy); g.rotate(Math.sin(this.t * 0.05) * 0.06); g.drawImage(set.emblem, -size / 2, -size / 2, size, size); g.restore();
-      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+
+    follow(at, dt, sim) {
+      const a = this.leg(at.era, at.spot), b = at.f > 0 ? this.leg(at.era, at.next) : '', move = dt / 1.9;
+      this.want(a); if (b) this.want(b);
+      if (this.from === a && (!this.to || this.to === b || !b)) {
+        if (b) this.to = b;
+        const goal = b && this.ready(b) ? at.f : 0;
+        this.mix = Math.abs(goal - this.mix) <= move ? goal : this.mix + Math.sign(goal - this.mix) * move;
+        if (!b && this.mix <= 0) this.to = '';
+      } else if (this.to === a) {
+        if (this.ready(a)) this.mix = Math.min(1, this.mix + move);
+        if (this.mix >= 1) { this.from = a; this.to = b; this.mix = 0; }
+      } else if (this.from === b && !this.to) { this.to = this.from; this.from = a; this.mix = this.ready(a) ? 1 : 0; if (!this.ready(a)) { this.from = b; this.to = ''; } }
+      else if (this.ready(a)) { this.from = a; this.to = ''; this.mix = 0; }
+      this.at = at;
+      const reach = Math.max(at.spot, at.f > 0 ? at.next : at.spot) + 1, soon = reach < 3 ? this.leg(at.era, reach) : at.era === 7 ? '' : reach === 3 ? 'x' + at.era : this.places[at.era + 1][0].id;
+      if (soon) this.want(soon);
+      for (const id of this.sets.keys()) if (id !== a && id !== b && id !== soon && id !== this.from && id !== this.to && this.far(id, at, sim)) { this.drop(this.sets.get(id)); this.sets.delete(id); }
     },
-    land(g, w, h, look, a, camX, tilt) {
-      const set = this.get(look), unit = Math.max(0.55, Math.min(1.25, h / 900));
+    far(id, at, sim) {
+      const back = at.spot > 0 ? this.leg(at.era, at.spot - 1) : at.spot === 0 && at.era > this.base ? 'x' + (at.era - 1) : at.spot === -1 ? this.places[at.era - 1][2].id : '';
+      if (id !== back) return true;
+      return sim.x > (at.spot === 3 ? at.from + 3 * at.part : at.spot === -1 ? at.from - 620 : at.from + at.spot * at.part) + KEEP;
+    },
+    tick(dt) {
+      this.t += dt;
+      let n = 0;
+      for (const m of this.meteors) if ((m.life -= dt) > 0) this.meteors[n++] = m;
+      this.meteors.length = n;
+      if (this.jobs.length) this.work(SLICE);
+    },
+    shower(n) { for (let i = 0; i < n; i++) this.meteors.push({ x: 0.2 + Math.random() * 0.9, y: Math.random() * 0.4, life: 1.2 + i * 0.35 }); },
+
+    along(id, view) {
+      if (id[0] === 'x') return 0;
+      const p = Eras.SPOT[id], list = this.places[p.era], [x0, part] = view.sim.spotX(p.era, list.indexOf(p));
+      return (view.x - x0) / part;
+    },
+    sky(g, id, a, tilt, along, view) {
+      const s = this.sets.get(id);
+      if (!s) return;
       g.globalAlpha = a;
-      for (let d = 0; d < 3; d++) {
-        const q = DEPTH[d], tw = TILE * q.size * unit, th = HIGH * q.size * unit, y = h - th * 0.62 - h * q.up * (0.42 - tilt * 0.3) + tilt * h * 0.05 * d;
-        const x0 = -((((camX * q.par * unit) % tw) + tw) % tw);
-        for (let x = x0; x < w; x += tw - 0.5) g.drawImage(set.ground[d], x, y, tw, th);
-        if (y + th < h) { g.fillStyle = '#05040b'; g.fillRect(0, y + th - 1, w, h - y - th + 2); }
-      }
+      if (s.space !== undefined) { Space.back(g, s, this.w, this.h, a, view); g.globalAlpha = 1; return; }
+      const dx = s.stale ? 0 : -(s.sw - this.w) * clamp(along, 0, 1), dy = s.stale ? 0 : -(s.sh - this.h) * (1 - tilt);
+      g.drawImage(s.sky, dx, dy, s.stale ? this.w * 1.05 : s.sw, s.stale ? this.h * 1.04 : s.sh);
+      if (a > 0.9 && s.spots) for (let i = 0; i < s.spots.length; i++) { const q = s.spots[i], tw = 0.5 + 0.5 * Math.sin(this.t * (1.3 + i * 0.37) + i * 2); g.globalAlpha = 0.1 + tw * 0.2; g.fillStyle = '#ffffff'; const r = q[2] * (1.5 + tw * 0.8); g.beginPath(); g.arc(q[0] + dx, q[1] + dy, r, 0, TAU); g.fill(); }
       g.globalAlpha = 1;
     },
-    draw(main, w, h, camX, tilt, start, dpr) {
-      const b = this.blend, f = b * b * (3 - 2 * b), k = Math.min(1.25, dpr);
-      if (!this.dome) { this.dome = canvas(4, 4); this.domeCtx = this.dome.getContext('2d', { alpha: false }); }
-      const cw = Math.round(w * k), ch = Math.round(h * k), g = this.domeCtx;
-      if (this.dome.width !== cw || this.dome.height !== ch) { this.dome.width = cw; this.dome.height = ch; this.turn = 0; }
-      if (this.turn++ % 2 === 0) { g.setTransform(k, 0, 0, k, 0, 0); this.paint(g, w, h, camX, tilt, start, b, f); }
-      main.drawImage(this.dome, 0, 0, w, h);
-      if (b < 1) this.land(main, w, h, this.from, 1, camX, tilt);
-      this.land(main, w, h, this.to, b < 1 ? f : 1, camX, tilt);
-    },
-    paint(g, w, h, camX, tilt, start, b, f) {
-      this.sky(g, w, h, this.from, 1); if (b < 1) this.sky(g, w, h, this.to, f); else if (this.from !== this.to) this.from = this.to;
-      g.globalCompositeOperation = 'lighter';
-      g.globalAlpha = 0.8; this.tile(g, this.far, camX * 0.02, tilt * 30, 640, w, h * 0.8);
-      g.globalAlpha = 0.75 + 0.25 * Math.sin(this.t * 1.7); this.tile(g, this.near, camX * 0.045, tilt * 60, 640, w, h * 0.8);
-      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-      if (this.calm > 0.03) this.aurora(g, w, h, this.to, this.calm);
-      if (b < 1) this.backdrop(g, w, h, this.from, 1 - f, camX, tilt, start);
-      this.backdrop(g, w, h, this.to, b < 1 ? f : 1, camX, tilt, start);
-      if (this.whaleAt) this.drawWhale(g, w, h, this.to);
-      for (const m of this.meteors) {
-        if (m.life > 1.2) continue;
-        const q = 1 - m.life / 1.2, x = w * (m.x - q * 0.34), y = h * (m.y + q * 0.24), a = Math.sin(q * Math.PI);
-        const grad = g.createLinearGradient(x, y, x + w * 0.13, y - h * 0.09); grad.addColorStop(0, `rgba(255,255,255,${0.9 * a})`); grad.addColorStop(1, 'rgba(255,255,255,0)');
-        g.strokeStyle = grad; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + w * 0.13, y - h * 0.09); g.stroke();
+    land(g, id, down, tilt, along) {
+      const s = this.sets.get(id);
+      if (!s || s.space !== undefined || down >= 1) return;
+      const u = this.u, w = this.w, h = this.h, tw = T * u, base = h - 900 * u + down * down * 420 * u, lean = (tilt - 0.5) * h * 0.05;
+      const start = this.tall ? 0.6 : 0.7, end = this.tall ? 0.06 : 0.04, run = (start - end) * w, spin = run * along;
+      const mark = (q, f) => {
+        const m = q.m, depth = m.near ? 1.35 : m.behind ? 0.8 : 1, goes = m.live && m.live.speed ? ((this.t * m.live.speed * 46 * u + w * 0.2) % (w * 1.5 + m.w * u)) - w * 0.2 - m.w * u * 0.5 : 0, x = goes || (m.under ? w * 1.05 * m.under - (s.sw - w) * clamp(along, 0, 1) : 0) || w * (start + (m.at || 0) * (this.tall ? 1.4 : 1)) - spin * depth, mw = m.w * u, mh = (m.h + 12) * u, y = base + (900 - m.up - m.h) * u - lean * (m.near ? 1 : m.behind ? 0.6 : 0.8);
+        if (x + mw / 2 > 0 && x - mw / 2 < w) { g.drawImage(q.c, x - mw / 2, y, mw, mh); if (f) f(g, x, y + m.h * u, u, this.t); }
+      };
+      for (let d = 0; d < 3; d++) {
+        const q = LAYERS[d], c = s.layers[d];
+        if (!c) continue;
+        if (d === 1) for (const m of s.marks) if (m.m.behind) mark(m, m.m.live);
+        const x0 = -((((spin * q.depth + d * 260 * u) % tw) + tw) % tw), y = base + q.top * u - lean * q.lift;
+        for (let x = x0; x < w; x += tw) g.drawImage(c, x, y, tw + 0.6, (q.end - q.top) * u);
+        if (d === 1) for (const m of s.marks) if (!m.m.behind) mark(m, m.m.live);
       }
     },
+    draw(g, w, h, tilt, view) {
+      const m = this.mix, along = (id) => this.along(id, view);
+      this.sky(g, this.from, 1, tilt, along(this.from), view);
+      if (this.to && m > 0) this.sky(g, this.to, smooth(m), tilt, along(this.to), view);
+      if (this.from === 'jura' || this.to === 'jura') this.aurora(g, w, h, this.from === 'jura' ? 1 - m : m);
+      this.streaks(g, w, h);
+      for (const [id, a] of [[this.from, 1 - m], [this.to, m]]) { const s = id && a > 0.35 && this.sets.get(id); if (s && s.over) s.over(g, w, h, this.u, this.t, along(id), view); }
+      if (m < 0.55) this.land(g, this.from, smooth(m / 0.55), tilt, along(this.from));
+      if (this.to && m > 0.45) this.land(g, this.to, 1 - smooth((m - 0.45) / 0.55), tilt, along(this.to));
+    },
+    get spaced() { const one = (id) => (id && id[0] === 'x' ? 1 : 0); return one(this.from) * (1 - this.mix) + one(this.to) * this.mix; },
+    streaks(g, w, h) {
+      for (const m of this.meteors) {
+        if (m.life > 1.2) continue;
+        const q = 1 - m.life / 1.2, x = w * (m.x - q * 0.34), y = h * (m.y + q * 0.24), a = Math.sin(q * Math.PI), grad = g.createLinearGradient(x, y, x + w * 0.13, y - h * 0.09);
+        grad.addColorStop(0, `rgba(255,255,255,${0.8 * a})`); grad.addColorStop(1, 'rgba(255,255,255,0)');
+        g.strokeStyle = grad; g.lineWidth = 1.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + w * 0.13, y - h * 0.09); g.stroke();
+      }
+    },
+    aurora(g, w, h, a) {
+      if (a <= 0.02) return;
+      if (!this.veil) {
+        this.veil = ['120,235,170', '150,215,235'].map((col) => { const c = canvas(4, 64), q = c.getContext('2d'), grad = q.createLinearGradient(0, 0, 0, 64); grad.addColorStop(0, `rgba(${col},0)`); grad.addColorStop(0.6, `rgba(${col},0.4)`); grad.addColorStop(0.88, `rgba(${col},1)`); grad.addColorStop(1, `rgba(${col},0)`); q.fillStyle = grad; q.fillRect(0, 0, 4, 64); return c; });
+        this.haze = canvas(200, 112);
+      }
+      const c = this.haze.getContext('2d'), t = this.t;
+      if ((this.turn = (this.turn | 0) + 1) % 2) {
+        c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.clearRect(0, 0, 200, 112); c.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 2; k++) for (let x = -4; x < 200; x += 3) {
+          const u = x / 200, y = 50 + k * 16 + Math.sin(u * 5 + t * 0.16 + k * 2) * 13 + Math.sin(u * 11 - t * 0.23 + k) * 4, v = 0.5 + 0.5 * Math.sin(u * 9 + t * 0.4 + k * 1.7) * Math.sin(u * 4.3 - t * 0.27 + k), tall = 34 + 16 * Math.sin(u * 7 + t * 0.2 + k * 3);
+          c.globalAlpha = v * v * 0.3; c.drawImage(this.veil[k], x, y - tall, 9, tall);
+        }
+      }
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = a * 0.8; g.imageSmoothingQuality = 'high'; g.drawImage(this.haze, -w * 0.05, -h * 0.04, w * 1.1, h * 0.84); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    },
   };
+  const PATTERNS = [
+    ['the Southern Cross', [[186.65, -63.1], [187.79, -57.11], [191.93, -59.69], [183.79, -58.75]], [[0, 1], [2, 3]]],
+    ['the Big Dipper', [[165.93, 61.75], [165.46, 56.38], [178.46, 53.69], [183.86, 57.03], [193.51, 55.96], [200.98, 54.93], [206.89, 49.31]], [[0, 1], [1, 2], [2, 3], [3, 0], [3, 4], [4, 5], [5, 6]]],
+    ['Orion', [[88.79, 7.41], [81.28, 6.35], [85.19, -1.94], [84.05, -1.2], [83, -0.3], [86.94, -9.67], [78.63, -8.2]], [[0, 1], [0, 2], [1, 4], [2, 3], [3, 4], [2, 5], [4, 6], [5, 6]]],
+    ['Scorpius', [[240.08, -22.62], [247.35, -26.43], [252.54, -34.29], [264.33, -43], [263.4, -37.1]], [[0, 1], [1, 2], [2, 3], [3, 4]]],
+  ];
+  const seek = (ra, dec) => { let best = null, near = 9; for (const s of Sky.catalogue()) { const d = Math.abs(s.dec - dec) + Math.abs(s.ra - ra) * Math.cos((dec * Math.PI) / 180); if (d < near) { near = d; best = s; } } return near < 0.4 ? best : null; };
+  World.postcard = function (c, id, seen) {
+    const g = c.getContext('2d'), w = c.width, h = c.height;
+    this.pattern = '';
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
+    if (!seen) { g.fillStyle = '#0d0b1a'; g.fillRect(0, 0, w, h); g.fillStyle = '#1d1933'; if (id[0] === 'x') { g.beginPath(); g.arc(w * 0.5, h * 0.5, h * 0.24, 0, TAU); g.fill(); } else g.fillRect(0, h * 0.78, w, h * 0.22); return; }
+    if (id[0] === 'x') { Space.postcard(g, +id.slice(1), w, h); return; }
+    const land = LANDS[id], look = land.look, k = h / 520, horizon = h - 118 * k, run = Sky.paint(g, w, h, Math.max(0.7, w / 640), look, horizon);
+    while (!run.next().done);
+    if (look.turn && look.year) {
+      const m = Sky.frameOf(look.turn), eye = Sky.lens({ w, h, horizon, ppd: (horizon / 62) * (look.wide || 1), lat: look.lat, lst: look.lst, az: look.az });
+      for (const [name, list, bars] of PATTERNS) {
+        const at = list.map(([ra, dec]) => { const s = seek(ra, dec); if (!s) return null; const v = Sky.turn(m, Sky.starAt(s, look.year)), p = eye.point(v); return p && eye.altitude(v) > 3 && p[0] > 6 && p[0] < w - 6 && p[1] > 6 ? p : null; });
+        if (at.some((p) => !p)) continue;
+        g.strokeStyle = 'rgba(190,210,255,0.55)'; g.lineWidth = Math.max(1, w / 460); g.beginPath(); for (const [a, b] of bars) { g.moveTo(at[a][0], at[a][1]); g.lineTo(at[b][0], at[b][1]); } g.stroke(); this.pattern = name; break;
+      }
+    }
+    const mk = k; if (look.moon) moon(g, w * look.moon.x, horizon * look.moon.y, MOON * mk * 1.1, look.moon.lit, look.moon.tilt);
+    if (look.comet) comet(g, w * look.comet.x, horizon * look.comet.y, horizon * 0.6 * look.comet.long, look.comet.angle, mk, look.comet.wide);
+    if (look.more) look.more(g, w, horizon, k, Sky);
+    const shift = -T * 0.24;
+    const layer = (q) => { if (!land[q.id]) return; g.save(); g.setTransform(k, 0, 0, k, 0, h - 900 * k); for (const s of [0, T]) { g.save(); g.translate(shift + s, 0); g.beginPath(); g.rect(0, 0, T, 1000); g.clip(); land[q.id](new Pen(g, land.c, (look.seed || Math.abs(look.year | 0) || 7) + q.top)); g.restore(); } g.restore(); };
+    const mark = (m) => { g.save(); g.setTransform(k, 0, 0, k, w * (m.under || 0.5 + (m.at || 0)), h - m.up * k); m.draw(new Pen(g, land.c, m.w + m.h)); g.restore(); };
+    layer(LAYERS[0]); for (const m of land.marks || []) if (m.behind) mark(m); layer(LAYERS[1]); for (const m of land.marks || []) if (!m.behind) mark(m); layer(LAYERS[2]);
+  };
+  World.moon = moon; World.comet = comet;
   window.PS.DriftWorld = World;
 })();

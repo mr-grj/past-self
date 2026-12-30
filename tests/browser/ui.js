@@ -73,7 +73,7 @@ async function noOverflow(page) {
       if (!r.width || !r.height) continue;
       if (r.right > window.innerWidth + 1 || r.left < -1) out.push((el.id || el.className || el.tagName) + ' off-screen');
       const cs = getComputedStyle(el);
-      if (cs.display !== 'inline' && el.scrollWidth > el.clientWidth + 1 && cs.overflow === 'visible' && cs.textOverflow !== 'ellipsis' && el.tagName !== 'svg' && !el.closest('svg')) out.push((el.id || el.className || el.tagName) + ' overflows its box');
+      if (cs.display !== 'inline' && el.scrollWidth > el.clientWidth + 1 && cs.overflow === 'visible' && cs.textOverflow !== 'ellipsis' && el.tagName !== 'svg' && !el.closest('svg')) out.push((el.id || el.className || el.tagName) + ' overflows its box: ' + el.textContent.slice(0, 40));
     }
     return out.slice(0, 5);
   });
@@ -211,7 +211,7 @@ test('tampered save does not crash or grant anything odd', async (cfg) => {
   check(!(await p.locator('#pace').isVisible()), 'broken best replay just disables the race');
   await p.keyboard.press('Space');
   await sleep(400);
-  await p.goto(BASE + '?mocklb=12&lat=20');
+  await p.goto(BASE + 'privacy.html');
   await p.evaluate(() => localStorage.setItem('pastself.v1', '{{{not json'));
   await p.goto(BASE + '?mocklb=12&lat=20');
   await vis(p, '#hint');
@@ -1371,9 +1371,9 @@ test('records: best runs are kept, watchable, and the logbook fills in', async (
   await vis(p, '#records');
   await p.click('#records-tabs [data-tab=log]');
   await sleep(450);
-  check((await p.locator('#records-list .log').count()) === 17, 'seventeen logbook entries');
+  check((await p.locator('#records-list .log').count()) === 18, 'eighteen logbook entries');
   const got = await p.locator('#records-list .log.got').count();
-  check((await txt(p, '#records-count')) === `${got}/17`, 'logbook count');
+  check((await txt(p, '#records-count')) === `${got}/18`, 'logbook count');
   await noOverflow(p);
   const sizes = await p.evaluate(() => {
     const row = document.querySelector('#records-list .log:not(.got)'), mid = (b) => b.top + b.height / 2;
@@ -1798,7 +1798,7 @@ test('tooltips: every button has a short one, on every screen', async (cfg) => {
   await vis(p, '#menu');
   await sleep(400);
   await all('menu');
-  for (const [to, back, tabs] of [['#btn-shop', '#btn-shop-back', '#shop-tabs button'], ['#btn-records', '#btn-records-back', '#records-tabs button'], ['#era', '#btn-journey-back', '.j-tab'], ['#btn-board', '#btn-board-back', '#board-tabs button'], ['#btn-settings', '#btn-settings-back', '']]) {
+  for (const [to, back, tabs] of [['#btn-shop', '#btn-shop-back', '#shop-tabs button'], ['#btn-records', '#btn-records-back', '#records-tabs button[data-tab]'], ['#era', '#btn-journey-back', '#j-eras .j-tab'], ['#btn-board', '#btn-board-back', '#board-tabs button'], ['#btn-settings', '#btn-settings-back', '']]) {
     await p.click(to);
     await sleep(300);
     await all(to);
@@ -1806,6 +1806,12 @@ test('tooltips: every button has a short one, on every screen', async (cfg) => {
     await p.click(back);
     await vis(p, '#menu');
   }
+  await p.goto(BASE + '?drift=1&quick=1&seed=5&found=20&museum=3');
+  await vis(p, '#museum'); await sleep(300); await all('museum');
+  await p.click('[data-id=mammoth]'); await sleep(300); await all('museum card');
+  await p.keyboard.press('Escape'); if (cfg === 'phone') await p.keyboard.press('Escape');
+  await vis(p, '#pause'); await all('drift pause');
+  await p.evaluate(() => window.PS.DriftPlay.pretend(['trex', 'hippo'])); await p.click('#btn-pause-menu'); await vis(p, '#flight'); await all('flight end');
   await p.goto(BASE + '?mocklb=12&lat=20');
   await vis(p, '#menu');
   await p.click('#era');
@@ -2483,7 +2489,8 @@ test('replay links from before the new items still play and verify', async (cfg)
   return p;
 }, { timeout: 60000 });
 
-const peek = (p) => p.evaluate(() => window.PS.DriftPlay.peek());
+const peek = (p) => until(p, () => window.PS && window.PS.DriftPlay && window.PS.DriftPlay.peek());
+const flying = (p) => until(p, () => window.PS && window.PS.DriftPlay && window.PS.DriftPlay.peek().sim && window.PS.DriftPlay.peek(), null, 15000);
 const stick = (p, type, y) => p.evaluate(([t, v]) => document.getElementById('sky').dispatchEvent(new PointerEvent(t, { pointerId: 7, clientX: 90, clientY: v, bubbles: true, cancelable: true })), [type, y]);
 const flownSave = Object.assign({}, base, { v: 2, lifeSec: 100, drift: { best: 900, flights: 4, era: 1, seen: {} } });
 
@@ -2530,7 +2537,7 @@ test('drift pauses, shows its own field guide and resumes', async (cfg) => {
   const a = await peek(p); await sleep(400);
   check((await peek(p)).sim.x === a.sim.x, 'the world stops');
   await vis(p, '#pause-how');
-  check((await p.locator('#pause-how .gi').count()) === 10 && !(await p.locator('#pause-guide-list').isVisible()), 'how it works comes first');
+  check((await p.locator('#pause-how .gi').count()) === 11 && !(await p.locator('#pause-guide-list').isVisible()), 'how it works comes first');
   await shot(p, 'drift-how');
   await p.click('#pause-tabs [data-tab=guide]');
   await vis(p, '#pause-guide-list');
@@ -2591,11 +2598,11 @@ test('a first flight explains everything, in order, in plain words', async (cfg)
     const c = await box('#coach'), m = await box('#radar'), v = p.viewportSize();
     check(c.x >= 8 && c.x + c.width <= v.width - 8 && (c.x + c.width < m.x || c.y + c.height < m.y), `${want} is on screen and off the radar`);
   };
-  for (const say of ['STEER UP AND DOWN', 'GEM', '1 PAST YOU WILL COME BACK']) await next(say);
+  for (const say of ['STEER UP AND DOWN', 'GEM', 'FLY THROUGH THE FRAME', 'YOU HAVE 3 LIGHTS', '1 PAST YOU WILL COME BACK']) await next(say);
   const count = await p.evaluate(() => [document.getElementById('d-back-n').textContent, window.PS.DriftPlay.sim().line.gems.length]);
   check(+count[0] === count[1] && count[1] > 0, 'the counter shows how many will come back: ' + count);
-  for (const say of ['YOU HAVE 3 LIGHTS', 'RADAR, BOTTOM RIGHT', 'YOU WILL MEET THIS PATH AGAIN', 'GATE', 'THIS IS THE PATH YOU JUST FLEW', 'SHARD']) { await next(say); if (say === 'GATE') await shot(p, 'drift-coach'); }
-  check((await txt(p, '#d-where')) === 'FOSSIL · STRETCH 2' && (await p.locator('#d-pips .on').count()) >= 2, 'where you are and your lights are always shown');
+  for (const say of ['RADAR, BOTTOM RIGHT', 'YOU WILL MEET THIS PATH AGAIN', 'GATE', 'THIS IS THE PATH YOU JUST FLEW', 'SHARD']) { await next(say); if (say === 'GATE') await shot(p, 'drift-coach'); }
+  check(/^FOSSIL · \d+ MILLION YEARS AGO$/.test(await txt(p, '#d-where')) && (await p.locator('#d-pips .on').count()) >= 2, 'where you are and your lights are always shown');
   await p.evaluate(() => { const s = window.PS.DriftPlay.sim(); s.truceUntil = s.clock + 600; s.hasteUntil = s.clock + 300; });
   await until(p, () => document.querySelectorAll('.d-power').length === 2);
   check((await txt(p, '#d-powers')).replace(/\s+/g, ' ') === 'TRUCE HASTE', 'active powers are named: ' + (await txt(p, '#d-powers')));
@@ -2646,7 +2653,7 @@ test('a hit rewinds, and running out of lights ends the flight', async (cfg) => 
   await until(p, () => { const d = window.PS.DriftPlay; d.skip(8); return d.peek().phase !== 'fly'; }, null, 60000);
   await vis(p, '#flight');
   check(/no lights left$/.test(await txt(p, '#fl-why')), 'and why it ended: ' + (await txt(p, '#fl-why')));
-  check(['YOU FLEW INTO YOURSELF', 'YOU FORGOT THE WAY', 'OUT OF TIME', 'YOU MET HALFWAY', 'YOUR PAST CAUGHT UP'].includes(await txt(p, '#fl-title')), 'says what got you');
+  check(['YOU FLEW INTO YOURSELF', 'YOU FORGOT THE WAY', 'OUT OF TIME', 'YOU MET HALFWAY', 'YOUR PAST CAUGHT UP', 'TOO CLOSE'].includes(await txt(p, '#fl-title')), 'says what got you');
   return p;
 });
 
@@ -2740,6 +2747,229 @@ test('drift fits every window size, with the guide full and three unlocks at onc
   check(!bad.length, bad.join(' | '));
   return p;
 }, { timeout: 90000 });
+
+const museumSave = (found, been, more) => Object.assign({}, base, { v: 2, lifeSec: 100, drift: Object.assign({ best: 7200, flights: 60, era: 7, open: 7, seen: { steer: 2, frame: 2 }, found, been }, more) });
+const steerTo = (p, sec) => p.evaluate((n) => {
+  const d = window.PS.DriftPlay, s = d.sim(), t0 = s.time; let guard = 0;
+  while (s.time - t0 < n && guard++ < 4000 && d.peek().phase === 'fly') {
+    const f = s.frames.find((q) => !q.waiting && !q.taken && q.x > s.x);
+    if (f && f.x - s.x < 1500) { s.vy = Math.max(-330, Math.min(330, (f.y - s.y) * 4)); if (Math.abs(f.y - s.y) < 6) s.y = f.y; }
+    if (d.peek().got) return true; d.skip(1 / 30);
+  }
+  return d.peek().got > 0;
+}, sec);
+const cleanMuseum = async (p, where) => {
+  await noOverflow(p);
+  const cut = await p.evaluate(() => [...document.querySelectorAll('#museum button, #museum p, #museum b, #museum small, #museum h3, #museum span')].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 3) && getComputedStyle(e).display !== 'inline').map((e) => (e.id || e.textContent).slice(0, 30)));
+  check(!cut.length, where + ': text cut off: ' + cut.join(', '));
+  const small = await p.evaluate(() => [...document.querySelectorAll('#museum button')].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map((e) => [e.id || e.dataset.id || e.textContent.slice(0, 12), e.getBoundingClientRect()]).filter(([, q]) => q.height < 40 || q.width < 28).map(([n, q]) => `${n} ${Math.round(q.width)}x${Math.round(q.height)}`));
+  check(!small.length, where + ': too small to touch: ' + small.join(', '));
+};
+
+test('a quest from start to museum: seen, photographed, kept, read', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2 }), '?drift=1&seed=12');
+  const a = await flying(p);
+  check(a.quest && a.quest.id === 'trex' && (await txt(p, '#d-quest-tag')) === 'FIND' && (await txt(p, '#d-quest-name')) === 'T. REX', 'the first quest is on screen: ' + JSON.stringify(a.quest));
+  check((await txt(p, '#d-where')) === 'FOSSIL · 66 MILLION YEARS AGO', await txt(p, '#d-where'));
+  await until(p, () => { const d = window.PS.DriftPlay; d.skip(1); return d.sim().frames.some((f) => !f.waiting && f.x - d.sim().x < 700); });
+  await sleep(300); await shot(p, 'quest-frame');
+  check(await steerTo(p, 20), 'the picture is taken');
+  await sleep(150); await shot(p, 'quest-snap');
+  check((await txt(p, '#d-quest-tag')) === 'IN YOUR MUSEUM', 'and says where it went');
+  check((await save(p)).drift.found.trex === 1, 'it is saved at once, not at the end');
+  await p.click('#btn-d-pause'); await p.click('#btn-pause-menu'); await vis(p, '#fl-finds');
+  check((await txt(p, '#fl-finds-head')) === 'NEW IN THE MUSEUM' && /T\. rex FACT/.test((await txt(p, '#fl-find-name')).replace(/\s+/g, ' ')) && /Stegosaurus/.test(await txt(p, '#fl-find-fact')), 'the end screen tells the fact');
+  await noOverflow(p); await sleep(1600); await shot(p, 'quest-end');
+  await p.click('#btn-fl-museum'); await vis(p, '#museum');
+  check((await txt(p, '#mu-count')) === '1/48' && (await p.locator('.mu-card:not(.no):not(.mu-cross)').count()) === 1, 'one picture hangs there');
+  await p.click('[data-id=trex]'); await sleep(300);
+  check(await p.locator('#mu-fact').isVisible() && /Natural History Museum/.test(await txt(p, '#mu-src')), 'with how we know it');
+  await cleanMuseum(p, 'one find'); await shot(p, 'quest-museum');
+  if (cfg === 'phone') { await p.click('#btn-mu-close'); await sleep(250); }
+  await p.click('#btn-museum-back'); await vis(p, '#flight');
+  return p;
+});
+
+test('a missed quest comes once more, an ignored one ends in silence', async (cfg) => {
+  const p = await open(cfg, flownSave, '?drift=1&seed=12&free=1');
+  await flying(p);
+  const r = await p.evaluate(() => {
+    const d = window.PS.DriftPlay, s = d.sim(), said = new Set(), seen = new Set(); let guard = 0;
+    while (s.era === 0 && !s.cross && guard++ < 4000) { const f = s.frames.find((q) => !q.waiting && !q.taken); if (f) { seen.add(f); s.y = f.y > 750 ? 200 : 1300; s.vy = 0; } d.skip(1 / 20); said.add(d.peek().coach); }
+    return { frames: seen.size, said: [...said].join(), got: d.peek().got, quest: d.peek().quest, coins: s.coins };
+  });
+  check(r.frames === 2 && r.got === 0, 'two chances: ' + JSON.stringify(r));
+  check(!r.quest && !/MISS|FAIL|LOST/i.test(r.said), 'then the line goes, and nobody mentions it');
+  check((await p.locator('#d-quest.on').count()) === 0, 'nothing is left on screen');
+  await until(p, () => { const d = window.PS.DriftPlay; d.skip(2); return d.peek().quest; }, null, 20000);
+  check(require('../../src/storage.js').DRIFT_FINDS[1].includes((await peek(p)).quest.id), 'the next era asks for something new');
+  return p;
+});
+
+test('a hit just after a crossing gives the quest back, a closed tab keeps the picture', async (cfg) => {
+  const p = await open(cfg, flownSave, '?drift=1&seed=12&quick=1');
+  await flying(p);
+  const r = await p.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(); s.free = true; d.skip(120, (q) => q.era === 1 && q.x > q.line.x0 + 60); const a = d.peek().quest; s.free = false; s.lights = 3; s.safeUntil = 0; s.hit('ghost', false, null); d.skip(1, (q) => !q.rewinding); const mid = d.peek().leg; d.skip(4, (q) => !q.cross && q.x > q.line.x0 + 200); return { a, mid, b: d.peek().quest }; });
+  check(r.a && r.b && r.a.id === r.b.id, 'the same quest is back: ' + JSON.stringify(r));
+  check(await steerTo(p, 60), 'and it can still be taken');
+  await p.reload(); await flying(p);
+  check(Object.keys((await p.evaluate(() => window.PS.Save.data.drift.found))).length === 1, 'the picture outlives a closed tab');
+  return p;
+});
+
+test('a hit rolls the year back, and past you can get in the picture', async (cfg) => {
+  const p = await open(cfg, museumSave({}, []), '?drift=1&seed=5&era=2&quick=1');
+  await flying(p);
+  const years = await p.evaluate(() => {
+    const d = window.PS.DriftPlay, s = d.sim(), part = s.spotX(2, 1), out = [];
+    d.skip(60, (q) => q.x > part[0] + 60); out.push(d.peek().year); s.safeUntil = 0; s.hit('ghost', false, null);
+    while (s.rewinding) { d.skip(1 / 60); out.push(d.peek().year); }
+    return out.map((y) => (/ BC/.test(y) ? -parseInt(y.replace(/,/g, ''), 10) : +y));
+  });
+  check(years[years.length - 1] < years[0] - 40, 'the year ran backwards: ' + years[0] + ' to ' + years[years.length - 1]);
+  check(years.every((y, i) => !i || y <= years[i - 1]), 'without a jump forward');
+  await p.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(); d.keep(true); s.free = true; const f = { x: s.x + 90, y: s.y, era: 2, id: 'mammoth', fresh: true, last: true, taken: false }; s.frames = [f]; s.ghosts.push({ x: f.x + 60, y: s.y - 20, line: s.line, x0: s.line.x0, from: 1e9, near: false }); const l = s.line; for (let i = 0; i < l.y.length; i++) if (i * 10 > s.x - l.x0) l.y[i] = s.y - 30; });
+  await until(p, () => window.PS.DriftPlay.peek().got > 0);
+  await sleep(120); await shot(p, 'photobomb');
+  check((await txt(p, '#d-quest-tag')) === 'PAST YOU IS IN IT TOO', await txt(p, '#d-quest-tag'));
+  check((await save(p)).drift.found.mammoth === 3, 'and it stays in the picture');
+  return p;
+});
+
+test('all seven crossings: named, clean, and the way through is open', async (cfg) => {
+  const p = await open(cfg, museumSave({}, []), '?drift=1&quick=1&seed=5&cross=dust');
+  await flying(p); await p.close();
+  for (const [kind, name] of [['dust', 'STAR DUST'], ['hole', 'BLACK HOLE'], ['pulsar', 'PULSAR'], ['rings', 'SATURN\'S RINGS'], ['eclipse', 'THE ECLIPSE OF 1919'], ['sling', 'SLINGSHOT AT JUPITER'], ['dark', 'THE LIGHTS GO OUT']]) {
+    const q = await open(cfg, museumSave({}, []), `?drift=1&quick=1&seed=5&cross=${kind}`);
+    await flying(q); await sleep(700);
+    const a = await peek(q);
+    check(a.from[0] === 'x' && a.coach === name, `${kind} is told by name: ${a.coach}, ${a.from}`);
+    check(/^SPACE · /.test(await txt(q, '#d-where')), await txt(q, '#d-where'));
+    await noOverflow(q); await shot(q, 'cross-' + kind);
+    const out = await q.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(), h = s.stats.hits; while (s.cross) { const c = s.cross; s.vy = c.kind === 'hole' ? (s.y < c.cy ? -330 : 330) : s.vy; d.skip(1 / 30); } return { hits: s.stats.hits - h, era: s.era, been: !!s }; });
+    check(out.hits === 0, `${kind} can be passed unhurt`);
+    await sleep(200); check(!q.errors.length, kind + ' console: ' + q.errors.join()); await close(q);
+  }
+  return null;
+}, { timeout: 120000 });
+
+test('all forty places draw cleanly and say where they are', async (cfg) => {
+  const { DriftEras: E } = require('../../src/drift-eras.js'), bad = [];
+  const p = await open(cfg, museumSave({}, []), '?drift=1&quick=1&seed=5&free=1');
+  await flying(p);
+  for (const era of E.PLACES) for (const pick of [[0, 1, 2], [3, 4, 0]]) {
+    await p.evaluate(([e, spots]) => { const E = window.PS.DriftEras, real = E.plan; E.plan = (...a) => real(...a).map((q) => (q.era === e ? Object.assign(q, { spots: spots.slice().sort(), places: spots.slice().sort().map((i) => E.PLACES[e][i]), quest: { slot: 0, id: q.find.id, fresh: true } }) : q)); window.PS.DriftPlay.begin({ era: e, quick: true, free: true, seed: 5 }); E.plan = real; }, [era[0].era, pick]);
+    for (const i of pick.slice().sort()) {
+      const place = era[i], r = await p.evaluate((id) => { const d = window.PS.DriftPlay; d.skip(90, (s) => { const at = s.where(s.x), q = d.plan()[at.era].places[at.spot]; return !!q && q.id === id && at.f === 0 && s.x > at.from + (at.spot + 0.15) * at.part; }); return d.peek(); }, place.id);
+      await sleep(90);
+      const now = await peek(p), where = await txt(p, '#d-where');
+      if (now.from !== place.id) bad.push(`${place.id} shows ${now.from}`);
+      if (!where.endsWith(E.yearText(place).toUpperCase())) bad.push(`${place.id} says ${where}`);
+      const flat = await p.evaluate(() => { const c = document.getElementById('sky'), t = document.createElement('canvas'); t.width = 32; t.height = 20; const g = t.getContext('2d'); g.drawImage(c, 0, 0, 32, 20); const d = g.getImageData(0, 0, 32, 20).data, seen = new Set(); for (let k = 0; k < d.length; k += 4) seen.add((d[k] >> 3) + '.' + (d[k + 1] >> 3) + '.' + (d[k + 2] >> 3)); return seen.size; });
+      if (flat < (place.id === 'nothing' ? 4 : 12)) bad.push(`${place.id} looks empty (${flat})`);
+      if (r.sets > 5) bad.push(`${place.id} keeps ${r.sets} pictures`);
+    }
+  }
+  check(!bad.length, bad.join(' | '));
+  return p;
+}, { timeout: 120000 });
+
+test('fly from any era: through the wormhole, gently, without touching your best', async (cfg) => {
+  const p = await open(cfg, museumSave({}, []), '?drift=1&quick=1&seed=5');
+  await flying(p); await p.click('#btn-d-pause'); await p.click('#btn-pause-museum'); await vis(p, '#museum');
+  await p.evaluate(() => { const s = window.PS.DriftPlay.sim(); s.stats.coins = 76; }); const rich = (await save(p)), ended = rich.drift.flights;
+  for (let era = 7; era >= 0; era--) {
+    await p.click(`#mu-eras [data-era="${era}"]`); await sleep(120);
+    check(/^FLY FROM /.test(await txt(p, '#btn-mu-fly')), await txt(p, '#btn-mu-fly'));
+    await p.locator('#btn-mu-fly').click(); await sleep(350);
+    const a = await flying(p);
+    if (era === 7) { const s = await save(p); check(s.coins === rich.coins + 76 && s.drift.flights === ended + 1, `the paused flight is kept: ${s.coins} coins, ${s.drift.flights} flights`); }
+    check(a.phase === 'fly' && a.sim.era === era && a.sim.n === 1 && a.sim.lights === 3, `starts in era ${era}: ${JSON.stringify(a.sim)}`);
+    if (era) { check(a.coach === 'WORMHOLE · THEORY', 'the wormhole says it is a theory: ' + a.coach); if (era === 2) await shot(p, 'wormhole'); }
+    await p.click('#btn-d-pause');
+    if (era === 5) { await p.click('#btn-pause-menu'); await vis(p, '#flight'); check((await save(p)).drift.best === 7200 && /Best distance counts from the beginning/.test(await txt(p, '#fl-best')), 'no best from a later start'); await noOverflow(p); await p.click('#btn-fl-museum'); }
+    else await p.click('#btn-pause-museum');
+    await vis(p, '#museum');
+  }
+  return p;
+}, { timeout: 90000 });
+
+test('the museum empty, half full and complete, down to 320 pixels, by touch and by keys', async (cfg) => {
+  const { DRIFT_FINDS, DRIFT_PLACES, DRIFT_CROSSINGS } = require('../../src/storage.js'), all = Object.fromEntries(DRIFT_FINDS.flat().map((id, i) => [id, i % 3 ? 1 : 3])), half = Object.fromEntries(Object.entries(all).filter((_, i) => i % 2)), been = DRIFT_PLACES.flat().concat(DRIFT_CROSSINGS.map((k) => 'x' + k));
+  const sizes = cfg === 'phone' ? [[320, 568], [390, 844], [740, 360], [768, 1024]] : [[900, 600], [1440, 900], [3440, 1440]];
+  for (const [name, found, seen, more] of [['empty', {}, [], { era: 0, open: 0, flights: 1 }], ['half', half, been.slice(0, 20), {}], ['full', all, been, {}]]) {
+    const p = await open(cfg, museumSave(found, seen, more), '?mocklb=12&lat=20');
+    await vis(p, '#menu'); await p.click('#btn-records'); await vis(p, '#records'); await tapTarget(p, '#btn-museum'); await p.click('#btn-museum'); await vis(p, '#museum');
+    check((await txt(p, '#mu-count')) === `${Object.keys(found).length}/48`, name + ' count');
+    await p.click('#btn-museum-back'); await vis(p, '#records'); await p.click('#btn-museum'); await sleep(150); check(await p.locator('#museum').isVisible(), 'and it opens a second time');
+    for (const [w, h] of sizes) {
+      await p.setViewportSize({ width: w, height: h }); await sleep(200);
+      for (let era = 0; era < 8; era++) {
+        await p.click(`#mu-eras [data-era="${era}"]`); await sleep(30); await cleanMuseum(p, `${name} ${w}x${h} era ${era}`);
+        check((await p.locator('#btn-mu-fly').isDisabled()) === (name === 'empty' && era > 0), `${name}: only eras you reached can be started from`);
+      }
+      for (const id of ['camel', 'giraffe']) { await p.click(`#mu-eras [data-era="${id === 'camel' ? 0 : 3}"]`); await p.locator(`[data-id=${id}]`).click(); await sleep(230); await cleanMuseum(p, `${name} ${w}x${h} ${id}`); check(await p.locator('#mu-fact').isVisible(), 'the card opens'); if (w === 320 || w === 1440) await shot(p, `museum-${name}-${id}`); if (w < 900) { await tapTarget(p, '#btn-mu-close'); await p.click('#btn-mu-close'); await sleep(230); } }
+      for (const id of ['hell', 'nothing']) { await p.click(`#mu-eras [data-era="${id === 'hell' ? 0 : 7}"]`); await p.locator(`[data-id=${id}]`).click(); await sleep(230); await cleanMuseum(p, `${name} ${w}x${h} ${id}`); if (w < 900) { await p.mouse.click(4, 4); await sleep(230); check(!(await p.locator('#mu-big.up').count()), 'a tap outside closes it'); } }
+    }
+    if (cfg === 'desktop') {
+      await p.setViewportSize({ width: 1440, height: 900 }); await p.focus('#mu-eras [data-era="3"]'); await p.keyboard.press('Enter'); await p.keyboard.press('ArrowRight'); check(await p.evaluate(() => window.PS.DriftMuseum.peek().era === 4), 'arrows turn the shelves'); check(await p.evaluate(() => document.activeElement.dataset.era === '4'), 'and the keyboard stays on the open shelf');
+      if (BROWSER !== 'webkit') { await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); } check(await p.evaluate(() => !!document.activeElement.closest('#museum')), 'focus stays inside');
+      await p.keyboard.press('Escape'); await vis(p, '#records');
+    } else { await p.setViewportSize({ width: 390, height: 844 }); await p.click('#btn-museum-back'); await vis(p, '#records'); }
+    if (name === 'full') { const s = await save(p); check(s.skins.includes('starlight'), 'a full museum has given its trail'); }
+    check(!p.errors.length, p.errors.join()); await close(p);
+  }
+  return null;
+}, { timeout: 180000 });
+
+test('old and broken saves: drift and the museum still open, and give nothing away', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, drift: { best: 5000, flights: 12, era: 4, seen: { gem: 2 } } }), '?drift=1&seed=3');
+  await flying(p); check((await txt(p, '#d-best')) === 'BEST 5,000', 'an old save keeps its best');
+  await p.click('#btn-d-pause'); await p.click('#btn-pause-museum'); await vis(p, '#museum'); await p.click('#mu-eras [data-era="4"]'); check(!(await p.locator('#btn-mu-fly').isDisabled()), 'and can start from the eras it had reached'); await p.click('#mu-eras [data-era="5"]'); check(await p.locator('#btn-mu-fly').isDisabled(), 'but no further');
+  await close(p);
+  for (const drift of [{ found: 'x', been: 7, open: -4 }, { found: { mammoth: 9, evil: 1, trex: [1] }, been: [null, {}, 'evil', 'giza'], open: 1e9, era: 'z' }, [], 'nope', { found: Object.fromEntries(Array.from({ length: 300 }, (_, i) => ['f' + i, 1])) }]) {
+    const q = await open(cfg, Object.assign({}, base, { v: 2, drift, ship: 'voyager', skin: 'starlight', skins: ['starlight'], riftShape: 'lens' }), '?drift=1&seed=3');
+    await flying(q); await q.click('#btn-d-pause'); await q.click('#btn-pause-museum'); await vis(q, '#museum');
+    check((await txt(q, '#mu-count')) === '0/48', 'nothing is granted: ' + (await txt(q, '#mu-count')));
+    const s = await q.evaluate(() => ({ skin: window.PS.Save.data.skin, ship: window.PS.Save.ship().id, shape: window.PS.Save.riftShape().id })); check(s.skin === 'comet' && s.ship === 'orb' && s.shape === 'ring', JSON.stringify(s));
+    check(!q.errors.length, q.errors.join()); await close(q);
+  }
+  return null;
+}, { timeout: 60000 });
+
+test('turning the phone, resizing and losing focus never lose the flight or the picture', async (cfg) => {
+  const p = await open(cfg, museumSave({ mammoth: 1 }, ['giza']), '?drift=1&seed=5&place=giza&free=1&quick=1');
+  await flying(p); const [w, h] = [p.viewportSize().width, p.viewportSize().height], a = await peek(p);
+  for (const [x, y] of [[h, w], [w, h], [700, 700], [w, h]]) {
+    await p.setViewportSize({ width: x, height: y });
+    await sleep(900);
+    const b = await peek(p), box = await p.evaluate(() => { const c = document.getElementById('sky').getBoundingClientRect(); return [c.width, c.height]; });
+    check(b.phase === 'fly' && b.from === 'giza' && b.jobs < 3 && box[0] === x && box[1] === y, `at ${x}x${y}: ${JSON.stringify([b.phase, b.from, b.jobs, box])}`);
+    await noOverflow(p);
+  }
+  check((await peek(p)).sim.x > a.sim.x, 'it flew on all the time');
+  await p.evaluate(() => window.dispatchEvent(new Event('blur'))); await vis(p, '#pause');
+  const x = (await peek(p)).sim.x; await sleep(300); check((await peek(p)).sim.x === x, 'losing focus pauses');
+  await p.click('#btn-pause-museum'); await vis(p, '#museum'); await p.setViewportSize({ width: h, height: w }); await sleep(300); await noOverflow(p); await sleep(200); check((await peek(p)).sim.x === x, 'and the museum keeps it paused');
+  await p.setViewportSize({ width: w, height: h }); await sleep(200); await p.click('#btn-museum-back'); await vis(p, '#pause'); await p.click('#btn-resume'); await sleep(300); check((await peek(p)).sim.x > x, 'then on');
+  return p;
+}, { timeout: 60000 });
+
+test('the end screen holds a whole museum haul on every window size', async (cfg) => {
+  const p = await open(cfg, museumSave({}, []), '?drift=1&seed=5&quick=1');
+  await flying(p); const bad = [];
+  for (const [w, h] of cfg === 'phone' ? [[320, 568], [360, 640], [390, 844], [844, 390], [740, 360], [568, 320]] : [[907, 510], [1366, 768], [1440, 900], [3440, 1440]]) {
+    await p.setViewportSize({ width: w, height: h }); await sleep(120);
+    await p.evaluate(() => { const d = window.PS.DriftPlay; d.begin({ quick: true, seed: 5 }); d.pretend(['trex', 'hippo', 'mammoth', 'giraffe', 'flyer', 'record', 'falls', 'evaporate']); d.finish(); });
+    await vis(p, '#flight'); await sleep(250);
+    const r = await p.evaluate(() => { const el = document.getElementById('flight'), out = []; if (el.scrollHeight > el.clientHeight + 1) out.push('scrolls ' + (el.scrollHeight - el.clientHeight)); for (const b of el.querySelectorAll('button, p, h2')) { const x = b.getBoundingClientRect(); if (x.width && (x.left < 0 || x.right > innerWidth + 1 || x.top < 0 || x.bottom > innerHeight + 1)) out.push((b.id || b.className || b.tagName) + ' cut'); } return out.slice(0, 3); });
+    if (r.length) bad.push(`${w}x${h}: ${r.join(', ')}`);
+    await shot(p, `haul-${w}`);
+    await p.locator('#fl-finds-row button').first().click(); check(/T\. rex/.test(await txt(p, '#fl-find-name')), 'a tap shows its fact');
+  }
+  check(!bad.length, bad.join(' | '));
+  return p;
+}, { timeout: 60000 });
 
 (async () => {
   await serve(REPO, PORT);

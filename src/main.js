@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const PS = window.PS;
-  const { Sim, C, RULES, rulesFor, twistFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, ITEMS, LOG, MEDALS, TWISTS, Sfx, Music, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, HUNT, chapterCol, STAGES, GOALS, FOREVER, stageMedal, stageMods, stageRounds, roundTarget, roundGoal, stageTags, stageOver, stageSim, roundTrack, icon, PERK_INFO, ERAS, ERA_GIFT, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE, DriftPlay, DRIFT_ITEMS } = PS;
+  const { Sim, C, RULES, rulesFor, twistFor, dayKey, dailySeed, dailyNumber, Replay, Save, SKINS, GHOSTS, RIFTS, SHAPES, SHIPS, TRACKS, ITEMS, LOG, MEDALS, TWISTS, Sfx, Music, LB, Render, GHOST, GEM_COL, TRAP_COL, FRIEND, SHARD, WARP, VOLT, HUNT, chapterCol, STAGES, GOALS, FOREVER, stageMedal, stageMods, stageRounds, roundTarget, roundGoal, stageTags, stageOver, stageSim, roundTrack, icon, PERK_INFO, ERAS, ERA_GIFT, NEMESIS_BONUS, NEMESIS_SEC, NAME_RE, DRIFT_ITEMS } = PS;
   const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
   const PERK = Object.fromEntries(PERK_INFO.map((p) => [p.id, p]));
   const cfg = window.PS_CONFIG || {};
@@ -21,6 +21,30 @@
     el.src = src; el.onload = res; el.onerror = () => rej(new Error('failed to load ' + src));
     document.head.appendChild(el);
   });
+
+  const DRIFT_FILES = ['drift', 'drift-sky', 'drift-eras', 'drift-pen', 'drift-lands', 'drift-lands2', 'drift-finds', 'drift-space', 'drift-world', 'drift-view', 'drift-sound', 'drift-play', 'drift-museum'];
+  let DriftPlay = null, driftLoad = null, driftAsk = 0;
+  function loadDrift() {
+    if (driftLoad) return driftLoad;
+    driftLoad = Promise.all(DRIFT_FILES.map((f) => new Promise((res, rej) => {
+      const el = document.createElement('script');
+      el.async = false; el.src = `src/${f}.js`; el.onload = res; el.onerror = () => { el.remove(); rej(new Error('failed to load ' + f)); };
+      document.head.appendChild(el);
+    }))).then(() => {
+      DriftPlay = PS.DriftPlay;
+      DriftPlay.bind({ show, vibrate, itemIcon, settle: settleDrift });
+      PS.DriftMuseum.bind({ click: () => { Sfx.init(); Sfx.click(); }, back: closeMuseum, fly: flyFrom, paused: () => G.museumFrom === 'pause' });
+    });
+    driftLoad.catch(() => { driftLoad = null; });
+    return driftLoad;
+  }
+  function withDrift(fn) {
+    if (DriftPlay) { fn(); return; }
+    const veil = $('drift-veil'), ask = ++driftAsk, home = G.state;
+    veil.classList.add('on');
+    loadDrift().then(() => { if (ask === driftAsk && G.state === home) fn(); }, (e) => { console.warn(e); toast('Drift could not load. Check your connection and try again'); })
+      .finally(() => requestAnimationFrame(() => requestAnimationFrame(() => veil.classList.remove('on'))));
+  }
 
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const FIRST_KILL = ['First time for everything.', 'Déjà vu, but fatal.', 'History repeated itself.', 'You were in your own way.', 'Should\'ve seen that coming.'];
@@ -54,8 +78,8 @@
   };
 
   const DYING = 1.4, CLEAR = 1.1, SKIP_AFTER = 0.35;
-  const attractState = () => ['menu', 'shop', 'board', 'settings', 'records', 'journey'].includes(G.state);
-  const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend', 'settings', 'records', 'journey', 'flight'];
+  const attractState = () => ['menu', 'shop', 'board', 'settings', 'records', 'journey', 'museum'].includes(G.state);
+  const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend', 'settings', 'records', 'journey', 'flight', 'museum'];
   const FIT = ['fit1', 'fit2', 'fit3', 'fit4', 'fit5'];
   function fit(reset) {
     const el = SCREENS.map($).find((s) => !s.classList.contains('hidden'));
@@ -310,10 +334,13 @@
   }
   const short = (price) => `${(price - Save.data.coins).toLocaleString()} coins short`;
   const featOf = (x) => LOG.find((e) => e.id === x.log);
-  const lockTag = (s) => (s.won ? wonTag(s) : s.era ? ERAS[s.era].name.toUpperCase() : s.log ? 'LOGBOOK' : COIN + s.price.toLocaleString());
+  const findTag = (s) => `${s.finds} FINDS`;
+  const findHint = (s) => `Take ${s.finds} pictures in Drift. You have ${Save.findCount()}`;
+  const lockTag = (s) => (s.finds ? findTag(s) : s.won ? wonTag(s) : s.era ? ERAS[s.era].name.toUpperCase() : s.log ? 'LOGBOOK' : COIN + s.price.toLocaleString());
   function lookTip(x, has, eq, feat) {
     if (eq) return G.shopTab === 'ghost' ? 'Your ghosts wear this' : G.shopTab === 'rift' ? 'Your rift wears this' : "You're wearing it";
     if (has) return 'Try it on';
+    if (x.finds) return findHint(x);
     if (x.won) return wonHint(x).replace(/<[^>]+>/g, '');
     if (x.era) return `Reach the ${eraWord(x.era)}`;
     if (feat) return feat.text;
@@ -331,9 +358,10 @@
       card.className = 'skin shape' + (eq ? ' eq' : '') + (has ? '' : ' locked');
       card.dataset.id = s.id;
       card.dataset.tip = lookTip(s, has, eq, feat);
-      card.innerHTML = `${s.file ? formSwatch(s, color) : `<i class="sw" style="${swatchStyle(look, false, riftTab)}"></i>`}<b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : s.won ? wonTag(s) : s.era ? ERAS[s.era].name.toUpperCase() : 'LOGBOOK'}</small>`;
+      card.innerHTML = `${s.file ? formSwatch(s, color) : `<i class="sw" style="${swatchStyle(look, false, riftTab)}"></i>`}<b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : s.finds ? findTag(s) : s.won ? wonTag(s) : s.era ? ERAS[s.era].name.toUpperCase() : 'LOGBOOK'}</small>`;
       card.onclick = () => {
         Sfx.click();
+        if (!has && s.finds) { toast(findHint(s)); return; }
         if (!has && s.won) { toast(wonHint(s)); return; }
         if (!has && s.era) { toast(`Reach the <b>${eraWord(s.era)}</b> to unlock`); return; }
         if (!has) { toast(`Logbook: <b>${feat.name}</b>. ${feat.text}`); return; }
@@ -417,6 +445,7 @@
       card.innerHTML = `${ltd}${sw}<b>${s.name}</b><small>${eq ? 'EQUIPPED' : has ? 'EQUIP' : lockTag(s)}</small>`;
       card.onclick = () => {
         Sfx.click();
+        if (!has && s.finds) { toast(findHint(s)); return; }
         if (!has && s.won) { toast(wonHint(s)); return; }
         if (!has && s.era) { toast(`Reach the <b>${eraWord(s.era)}</b> to unlock`); return; }
         if (!has && s.log) { toast(`Logbook: <b>${featOf(s).name}</b>. ${featOf(s).text}`); return; }
@@ -478,7 +507,7 @@
   const eraStages = (i) => STAGES.filter((s) => s.era === i);
   const eraMedals = (i) => eraStages(i).reduce((n, s) => n + Save.stageMedal(s.id), 0);
   const stageNo = (s) => eraStages(s.era).indexOf(s) + 1;
-  const ERA_ICON = ['ammonite', 'axe', 'helmet', 'vitruvian', 'factory', 'radiation', 'hourglass', 'loop'];
+  const ERA_ICON = ['ammonite', 'axe', 'wheel', 'vitruvian', 'factory', 'radiation', 'hourglass', 'loop'];
   const GOAL_ICON = { gems: 'gem', time: 'stopwatch', score: 'star', mult: 'rings', grazes: 'dodge', caught: 'net', combo: 'arrows', skims: 'mine', shards: 'crystal', wraps: 'portal', perks: 'upgrade', chapter: 'gate', crowd: 'shadow', rounds: 'loop' };
 
   function openJourney(id) {
@@ -845,7 +874,7 @@
   const Side = {
     rows: null, mine: null, err: false, busy: false, timer: 0, key: '', liveRank: 0, flashUntil: 0, lastDraw: 0,
     get wide() { return window.innerWidth >= 980 && window.innerHeight >= 560; },
-    get railed() { return this.wide && !G.drift && !['shop', 'board', 'settings', 'records', 'journey', 'boot'].includes(G.state); },
+    get railed() { return this.wide && !G.drift && !['shop', 'board', 'settings', 'records', 'journey', 'museum', 'boot'].includes(G.state); },
     get visible() { return LB.enabled && this.railed; },
     get live() { return G.daily && G.sim && ['ready', 'play', 'dying', 'continue', 'pause'].includes(G.state); },
     layout() {
@@ -853,7 +882,8 @@
       document.body.classList.toggle('wide', wide);
       Render.sideW = wide ? SIDE_W : 0;
       Render.resize();
-      DriftPlay.resize();
+      if (DriftPlay) DriftPlay.resize();
+      if (G.state === 'museum') PS.DriftMuseum.resize();
       this.sync();
       fit(true);
     },
@@ -1071,7 +1101,8 @@
     });
   }
 
-  function startDrift(opts) {
+  function startDrift(opts) { withDrift(() => flyDrift(opts)); }
+  function flyDrift(opts) {
     G.sim = null; G.watch = null; G.haunt = null; G.stage = null; G.race = null; G.kill = null; G.daily = false;
     G.drift = true; G.state = 'drift';
     document.body.classList.add('drift');
@@ -1079,6 +1110,26 @@
     DriftPlay.begin(opts || {});
     Guide.render();
     show(null);
+  }
+  function openMuseum(from, era) {
+    withDrift(() => {
+      G.museumFrom = from; G.state = 'museum';
+      show('museum');
+      PS.DriftMuseum.open(era === undefined ? DriftPlay.eraNow() : era);
+    });
+  }
+  function flyFrom(era) {
+    const kept = G.drift && G.museumFrom === 'pause' ? DriftPlay.bank() : null;
+    startDrift({ era });
+    if (kept) toast(`Last flight kept: <b>+${kept.earned.toLocaleString()}</b>${COIN}`, 3200);
+  }
+  function closeMuseum() {
+    const from = G.museumFrom;
+    PS.DriftMuseum.close();
+    if (from === 'pause' && G.drift) { G.state = 'pause'; show('pause'); }
+    else if (from === 'flight' && G.drift) { G.state = 'flight'; show('flight'); }
+    else if (from === 'records') openRecords();
+    else goMenu();
   }
   function settleDrift(flight) {
     const res = Save.applyDrift(flight), news = newsOf(res), list = $('fl-news');
@@ -1440,6 +1491,7 @@
     quit.lastElementChild.textContent = G.drift ? 'END FLIGHT' : 'QUIT RUN';
     quit.dataset.tip = G.drift ? 'Keep what you earned' : 'Give up. Nobody saw.';
     $('btn-pause-retry').classList.toggle('hidden', !G.stage);
+    $('btn-pause-museum').classList.toggle('hidden', !G.drift);
     if (G.drift) { DriftPlay.how($('pause-how')); pauseTab('how'); }
     show('pause');
   }
@@ -1860,7 +1912,7 @@
     const d = Save.data;
     document.body.classList.toggle('stick', d.stick);
     Render.calm = !d.shake;
-    DriftPlay.settings();
+    if (DriftPlay) DriftPlay.settings();
     $('hint-how').innerHTML = d.stick ? `Touch and drag anywhere to steer ${KEYS}` : `Hold left / right side ${KEYS} to start`;
   }
   function renderSettings() {
@@ -1958,7 +2010,8 @@
     window.addEventListener('keydown', (e) => {
       if (e.target && e.target.tagName === 'INPUT') return;
       if ((e.code === 'Enter' || e.code === 'Space') && e.target && e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible') && e.target.getClientRects().length) return;
-      if (e.code === 'Escape' && DriftPlay.escaping()) return;
+      if (e.code === 'Escape' && G.drift && DriftPlay.escaping()) return;
+      if (G.state === 'museum') { PS.DriftMuseum.key(e); return; }
       if (settingsOpen()) { if (e.code === 'Escape') { e.preventDefault(); Sfx.click(); closeSettings(); } return; }
       if (G.state === 'drift' && e.code !== 'Escape' && e.code !== 'KeyP') { DriftPlay.key(e, true); return; }
       if (G.state === 'journey') {
@@ -2022,6 +2075,10 @@
     on('btn-play', () => startRun(false));
     on('btn-daily', () => startRun(true));
     on('btn-drift', () => startDrift());
+    for (const type of ['pointerenter', 'pointerdown', 'focus']) $('btn-drift').addEventListener(type, () => { loadDrift().catch(() => {}); }, { once: true });
+    on('btn-fl-museum', () => openMuseum('flight'));
+    on('btn-pause-museum', () => openMuseum('pause'));
+    on('btn-museum', () => openMuseum('records', 0));
     on('btn-fl-again', () => { if (DriftPlay.settled) startDrift(); });
     on('btn-fl-menu', goMenu);
     document.querySelectorAll('#pause-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); pauseTab(b.dataset.tab); }));
@@ -2046,7 +2103,7 @@
     on('btn-pause-retry', retryStage);
     on('btn-stages', () => openJourney(G.stage && G.stage.def.id));
     on('btn-retry', () => { if (!$('over').classList.contains('locked')) playAgain(); });
-    document.querySelectorAll('#records-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); openRecords(b.dataset.tab); }));
+    document.querySelectorAll('#records-tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => { Sfx.click(); openRecords(b.dataset.tab); }));
     on('over-unlock', () => {
       const item = nextUnlock(), d = Save.data;
       if (!item || d.coins < item.price) { openShop($('over-unlock').dataset.tab); return; }
@@ -2177,7 +2234,7 @@
     const dt = Math.min(0.1, (now - (G.last || now)) / 1000);
     G.last = now;
     const st = G.state;
-    if (G.drift) { DriftPlay.frame(dt, st === 'pause'); requestAnimationFrame(frame); return; }
+    if (G.drift) { DriftPlay.frame(dt, st === 'pause' || (st === 'museum' && G.museumFrom === 'pause')); requestAnimationFrame(frame); return; }
     if (st === 'play') {
       G.acc += dt;
       while (G.acc >= C.DT) {
@@ -2275,7 +2332,6 @@
     Guide.render();
     bindInput();
     bindButtons();
-    DriftPlay.bind({ show, vibrate, itemIcon, settle: settleDrift });
     if (window.ResizeObserver) {
       let pending = 0;
       const ro = new ResizeObserver(() => { if (!pending) pending = requestAnimationFrame(() => { pending = 0; fit(false); }); });
@@ -2295,9 +2351,13 @@
     setTimeout(() => resendDaily().then(() => Side.refresh()), 1500);
     const dev = flag('stage') && STAGES.find((x) => x.id === flag('stage'));
     if (flag('drift')) {
-      if (flag('pilot')) await loadScript('tools/drift-pilot.js').catch((e) => console.warn(e));
-      startDrift({ from: +flag('from') || 0, seed: flag('seed') ? +flag('seed') >>> 0 : undefined, free: flag('free') === '1', pilot: PS.Pilot && new PS.Pilot(flag('pilot'), 1) });
+      await loadDrift();
+      if (flag('pilot') || flag('place') || flag('cross')) await loadScript('tools/drift-pilot.js').catch((e) => console.warn(e));
+      if (flag('found')) DriftPlay.fill(+flag('found'));
+      flyDrift({ era: flag('cross') ? ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark'].indexOf(flag('cross')) : +flag('era') || 0, place: flag('place'), quick: flag('quick') === '1', from: +flag('from') || 0, seed: flag('seed') ? +flag('seed') >>> 0 : undefined, free: flag('free') === '1', pilot: flag('pilot') && PS.Pilot && new PS.Pilot(flag('pilot'), 1) });
+      if (flag('place') || flag('cross')) DriftPlay.visit(flag('place'), flag('cross'));
       DriftPlay.skip(+flag('ff') || 0);
+      if (flag('museum')) openMuseum('pause', +flag('museum') - 1);
     }
     if (G.bot && dev) startStage(dev);
     else if (G.bot && !link) startRun(flag('daily') === '1');

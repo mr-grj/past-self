@@ -27,12 +27,15 @@
   <canvas id="radar" class="hidden" role="img" aria-label="Radar"></canvas>
   <div id="coach" class="coach" role="status"><i id="coach-ic" aria-hidden="true"></i><span><b id="coach-name"></b><small id="coach-text"></small></span></div>
 
+  <div id="drift-veil" class="drift-veil" aria-hidden="true"><b>DRIFT</b><small>Lighting the stars</small></div>
+
   <div id="dhud" class="off">
     <div class="d-l">
       <div class="d-far"><b id="d-dist">0</b><small id="d-best"></small></div>
       <div id="d-where" class="d-where"></div>
       <div id="d-lights" class="d-row" role="img"><span class="d-name">LIGHTS</span><span id="d-pips" class="d-pips"></span><span class="d-fill"><i id="d-spark"></i></span></div>
       <div id="d-back" class="d-row d-back hidden"><svg class="ic" aria-hidden="true"><use href="#i-ghost"/></svg><b id="d-back-n">0</b><span class="d-name">COMING BACK<em> AFTER THE GATE</em></span></div>
+      <div id="d-quest" class="d-quest" role="status"><canvas id="d-quest-pic" width="132" height="104" aria-hidden="true"></canvas><span><small id="d-quest-tag">FIND</small><b id="d-quest-name"></b></span></div>
       <div id="d-powers" class="d-powers"></div>
     </div>
     <div class="d-r">
@@ -292,6 +295,7 @@
       <div class="tabs" id="records-tabs">
         <button data-tab="runs" data-tip="Your top five" class="on">BEST RUNS</button>
         <button data-tab="log" data-tip="Feats that pay coins">LOGBOOK</button>
+        <button id="btn-museum" data-tip="Pictures from Drift">MUSEUM</button>
       </div>
       <div id="rec-top" class="rec-top">
         <div id="rec-form" class="form hidden">
@@ -336,7 +340,7 @@
 
   <section id="pause" class="screen hidden">
     <div class="panel center">
-      <h2>PAUSED</h2>
+      <h2>PAUSED<small id="pause-where" class="pause-where"></small></h2>
       <section class="guide pause-guide" aria-label="Field guide">
         <div id="pause-tabs" class="tabs"><button data-tab="how" data-tip="How a flight works" class="on">HOW IT WORKS</button><button data-tab="guide" data-tip="What everything does">FIELD GUIDE</button></div>
         <div class="guide-head"><span class="side-title">FIELD GUIDE</span><span class="guide-key"><svg class="ic tiny" aria-hidden="true"><use href="#i-gem"/></svg>GRAB</span></div>
@@ -346,6 +350,7 @@
       <button id="btn-resume" data-tip="Back to dodging yourself" class="btn big">RESUME</button>
       <div class="acts tiles">
         <button id="btn-pause-settings" data-tip="Tweak how it feels" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span>SETTINGS</span></button>
+        <button id="btn-pause-museum" data-tip="Everything you found" class="btn sec hidden"><svg class="ic" aria-hidden="true"><use href="#i-museum"/></svg><span>MUSEUM</span></button>
         <button id="btn-pause-retry" data-tip="Pretend that never happened" class="btn sec hidden"><svg class="ic" aria-hidden="true"><use href="#i-retry"/></svg><span>RESTART</span></button>
         <button id="btn-pause-menu" data-tip="Give up. Nobody saw." class="btn sec warn"><svg class="ic" aria-hidden="true"><use href="#i-exit"/></svg><span>QUIT RUN</span></button>
       </div>
@@ -362,10 +367,45 @@
       <div class="fl-far"><small>DISTANCE</small><div id="fl-dist" class="fl-dist">0</div></div>
       <div id="fl-best" class="fl-best"></div>
       <div id="fl-stats" class="fl-stats"></div>
+      <div id="fl-finds" class="fl-finds hidden"><small id="fl-finds-head" class="fl-finds-head"></small><div id="fl-finds-row" class="fl-finds-row"></div><div class="fl-find"><b id="fl-find-name"></b><p id="fl-find-fact"></p></div></div>
       <ul id="fl-news" class="news hidden" aria-label="Unlocked"></ul>
       <button id="btn-fl-again" data-tip="One more. Just one." class="btn big drift">FLY AGAIN</button>
       <div class="acts">
+        <button id="btn-fl-museum" data-tip="Everything you found" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-museum"/></svg><span>MUSEUM</span></button>
         <button id="btn-fl-menu" data-tip="Back to the menu" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span>MENU</span></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="museum" class="screen hidden">
+    <div class="panel">
+      <div class="panel-head">
+        <button id="btn-museum-back" data-tip="Go back. It's safe here." class="chip" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg></button>
+        <h2>MUSEUM</h2>
+        <span id="mu-count" class="rec-count"></span>
+      </div>
+      <div id="mu-eras" class="j-eras" role="group" aria-label="Eras"></div>
+      <div id="mu-body" class="mu-body">
+        <div class="mu-hall">
+          <h3 id="mu-title" class="mu-title"></h3>
+          <div id="mu-line" class="mu-line" role="group" aria-label="Years"></div>
+          <div id="mu-grid" class="mu-grid"></div>
+          <button id="mu-cross" class="mu-card mu-cross"><canvas aria-hidden="true"></canvas><span><b></b><small></small></span></button>
+          <p id="mu-note" class="mu-note"></p>
+          <button id="btn-mu-fly" data-tip="Start your flight here" class="btn big"></button>
+          <p id="mu-key" class="mu-key"></p>
+        </div>
+        <div id="mu-big" class="mu-big" aria-live="polite">
+          <button id="btn-mu-close" data-tip="Back to the shelf" class="chip mu-close" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+          <canvas id="mu-pic" aria-hidden="true"></canvas>
+          <div class="mu-txt">
+            <h3><span id="mu-name"></span><i id="mu-tag" class="tag"></i></h3>
+            <span id="mu-where" class="mu-where"></span>
+            <p id="mu-fact"></p>
+            <span id="mu-bomb" class="mu-bomb">Past you got in the picture.</span>
+            <span id="mu-src" class="mu-src"></span>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -394,10 +434,6 @@
   <script src="src/audio.js"></script>
   <script src="src/leaderboard.js"></script>
   <script src="src/render.js"></script>
-  <script src="src/drift.js"></script>
-  <script src="src/drift-world.js"></script>
-  <script src="src/drift-view.js"></script>
-  <script src="src/drift-play.js"></script>
   <script src="src/main.js"></script>
 </body>
 </html>

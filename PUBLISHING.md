@@ -8,7 +8,7 @@ Past Self ships as one ad-free web game. GitHub Pages serves the repository root
 | --- | --- |
 | `npm ci && npx playwright install chromium firefox webkit` | One-time setup. Playwright is the only dependency, dev-only, never shipped. |
 | `npm start` / `docker compose up` | Serve the repo on port 8080 for development. |
-| `npm test` | Node: simulation, features, determinism fingerprint, stages, Drift, package contents. About 30s. |
+| `npm test` | Node: simulation, features, determinism fingerprint, stages, Drift, the truth tests for its eras, package contents. About two minutes. |
 | `npm run test:browser` | Builds the web package, then runs the browser suites on Chromium. This is what CI runs. |
 | `npm run test:browser:all` | The same suites on Chromium, Firefox and WebKit. |
 | `npm run build` | `dist/past-self-web.zip`: the same game as GitHub Pages, ready to host anywhere. |
@@ -31,7 +31,7 @@ The build is byte-for-byte reproducible (fixed timestamps, sorted entries). It s
 - `tests/*.test.js` (Node, no dependencies) run in `npm test`.
 - `tests/browser/` (Playwright, development only; the build refuses to package `tests/`):
   - `fingerprint.js`: the determinism hash in Node and every browser.
-  - `ui.js`: gameplay, screens, leaderboard, replays, haunt, field guide, gates, perks, forks, shards, warp, hunt, volt, blackout, spare revives, the Journey (map, all 36 stages, bosses, Time Loop, prizes), missions, Drift (steering, field guide, rewards, rewind, radar, leaving it), kill-cam, medals, twists, records, rift skins and shapes, ships, music, songs and settings, on phone and desktop, served from the repo itself.
+  - `ui.js`: gameplay, screens, leaderboard, replays, haunt, field guide, gates, perks, forks, shards, warp, hunt, volt, blackout, spare revives, the Journey (map, all 36 stages, bosses, Time Loop, prizes), missions, Drift (steering, field guide, rewards, rewind, radar, leaving it, all 40 places, the seven crossings, quests, the museum, flying from later eras, old and broken saves), kill-cam, medals, twists, records, rift skins and shapes, ships, music, songs and settings, on phone and desktop, served from the repo itself.
   - `build.js`: the packaged `dist/past-self-web.zip`, unzipped and served from its own origin. It covers the first visit, ten window sizes from 800x450 to 1920x1080, portrait and landscape phones and a tablet, 30/60/144/165 Hz, safe areas, a 6x CPU throttle, the privacy notice, and the PWA offline and update path.
 - Screenshots and the unpacked build go to `dist/test-output/`, which is gitignored.
 - CI (`.github/workflows/test.yml`): `npm test` and `npm run test:browser` on every push and pull request.
@@ -40,6 +40,8 @@ The build is byte-for-byte reproducible (fixed timestamps, sorted entries). It s
 
 - Mock leaderboard: `?mocklb=30&me=5&lat=300`. Bot and fast-forward: `?bot=1&ff=60&go=over&seed=197&once=1`.
 - Force a new item into a run: `?force=stasis|haste|echo`. Play the original rules: `?rules=1`.
+- Drift: `?drift=1&place=giza`, `?drift=1&cross=hole`, `?drift=1&era=4`, and `&museum=3&found=20` for a half full museum. `&quick=1` skips the wormhole.
+- Once a year, check the facts in `src/drift-eras.js` that carry a year: Jonathan, the kakapo count, Voyager.
 
 All of these flags work only on localhost. `src/dev.js` (the mocks) is never packaged.
 

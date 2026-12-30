@@ -6,7 +6,7 @@ const { Drift, D, DRIFT_NEW, lineY } = require('../src/drift.js');
 const { Pilot } = require('../tools/drift-pilot.js');
 const { fly, passable, fingerprint } = require('../tools/drift.js');
 const { Save, sanitize, MISSIONS, LOG, SKINS, DRIFT_ITEMS, DRIFT_SONG, ERAS } = require('../src/storage.js');
-const KEY = 'pastself.v1', EXPECTED = 'feb51b06-fb8917a-e69ba184-9abfac73';
+const KEY = 'pastself.v1', EXPECTED = '95c78853-5113625a-7755e879-5f9f302c';
 const fresh = (raw) => { mem.clear(); if (raw !== undefined) mem.set(KEY, typeof raw === 'string' ? raw : JSON.stringify(raw)); return Save.load(); };
 const flight = (o) => Object.assign({ far: 1200, era: 1, sec: 60, coins: 40, ride: 3, rings: 1, allies: 0, steady: 0 }, o);
 const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; i++) s.update(typeof u === 'function' ? u(s) : u || 0); return s; };
@@ -137,7 +137,7 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
   let most = 0;
   while (long.time < 1500) {
     long.update(pilot.turn(long)); long.events.length = 0;
-    if (long.step % 2400 === 0) most = Math.max(most, long.gems.length + long.shards.length + long.ghosts.length + long.clocks.length + long.walls.length + long.ambers.length + long.gates.length + long.traps.length + long.plan.length);
+    if (long.step % 2400 === 0) most = Math.max(most, long.gems.length + long.shards.length + long.ghosts.length + long.clocks.length + long.walls.length + long.ambers.length + long.gates.length + long.traps.length + long.plan.length + long.frames.length);
   }
   assert(most < 160 && long.lines.length <= 4, 'memory stays flat: ' + most);
   console.log(`always passable and flat ok (up to ${most} objects, stretch ${long.n})`);
@@ -174,14 +174,14 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
 
 {
   const old = fresh({ v: 2, best: 500, coins: 100, games: 9, lifeSec: 200 });
-  assert.deepStrictEqual(old.drift, { best: 0, flights: 0, era: 0, seen: {} }, 'old saves load');
+  assert.deepStrictEqual(old.drift, { best: 0, flights: 0, era: 0, open: 0, tries: 0, seen: {}, found: {}, been: [] }, 'old saves load');
   assert(old.radar === true && old.driftHold === false && old.best === 500);
   assert(old.missions.every((m) => !MISSIONS[m.t].stat.startsWith('fly')), 'no drift missions before the first flight');
   const bad = sanitize({ v: 2, drift: { best: 'x', flights: -4, era: 99, seen: { clock: 1, wall: true, evil: true } }, radar: 'no', skins: ['after'], skin: 'after' });
-  assert.deepStrictEqual(bad.drift, { best: 0, flights: 0, era: 7, seen: { clock: 1 } });
+  assert.deepStrictEqual(bad.drift, { best: 0, flights: 0, era: 7, open: 7, tries: 0, seen: { clock: 1 }, found: {}, been: [] });
   assert.deepStrictEqual(sanitize({ v: 2, drift: { seen: { line: 9, gem: 2, steer: -1, nope: 2 } } }).drift.seen, { line: 2, gem: 2 }, 'lessons learnt are counted to two');
   assert(bad.radar === true && !bad.skins.includes('after') && bad.skin === 'comet', 'a trail cannot be claimed');
-  for (const junk of [null, 5, 'x', [], [1]]) assert.deepStrictEqual(sanitize({ drift: junk }).drift, { best: 0, flights: 0, era: 0, seen: {} });
+  for (const junk of [null, 5, 'x', [], [1]]) assert.deepStrictEqual(sanitize({ drift: junk }).drift, { best: 0, flights: 0, era: 0, open: 0, tries: 0, seen: {}, found: {}, been: [] });
 
   const before = JSON.parse(JSON.stringify(Save.data));
   let r = Save.applyDrift(flight());
@@ -199,7 +199,7 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
   assert.deepStrictEqual(r.skins.map((s) => s.name), ['Afterline'], 'the trail only drift can give');
   assert(sanitize(JSON.parse(mem.get(KEY))).skins.includes('after'), 'and it stays');
   assert.strictEqual(Save.applyDrift(flight({ allies: 6, steady: 3, era: 7 })).logged.length, 0, 'once');
-  assert.deepStrictEqual(LOG.length, 17); assert.strictEqual(SKINS.find((s) => s.id === 'after').price, undefined);
+  assert.deepStrictEqual(LOG.length, 18); assert.strictEqual(SKINS.find((s) => s.id === 'after').price, undefined);
   console.log('drift save and rewards ok');
 }
 
@@ -227,6 +227,86 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
   }
   for (const m of MISSIONS.filter((x) => x.stat.startsWith('fly'))) for (let lvl = 0; lvl < 40; lvl++) assert(m.text(Math.min(m.max, m.base + m.step * lvl)).length < 48);
   assert(ERAS.length === 8);
+  assert.strictEqual(MISSIONS[at.flyEra].text(6), 'Drift to the Far Future', 'drift has its own name for that era');
   console.log('drift missions ok');
+}
+
+{
+  const x = (s) => s.space, reach = (era, u, stop) => { const s = new Drift(77, { era, free: true }), hand = new Pilot('good', 4); while (!s.cross) s.update(hand.turn(s)); while (s.cross && !stop(s)) s.update(u(s)); return s; };
+  for (let seed = 1; seed <= 40; seed++) for (const u of [-1, 1]) {
+    const s = new Drift(seed * 911, { era: 1 }), hand = new Pilot('good', seed);
+    while (!s.cross && s.alive) s.update(hand.turn(s));
+    if (!s.alive) continue;
+    const q = x(s), hits = s.stats.hits;
+    while (s.x < q.x - 520) s.update(0);
+    const away = s.y < q.cy ? -1 : 1;
+    while (s.cross && s.x < q.x + 200) s.update(u === 1 ? away : s.x < q.x - 250 ? 0 : away);
+    assert.strictEqual(s.stats.hits, hits, `steering away always beats the pull (seed ${seed})`);
+  }
+  for (let y = D.EDGE; y < D.H - D.EDGE; y += 10) for (let dx = -700; dx < 400; dx += 25) {
+    const s = new Drift(9, { era: 1 }); s.cross = { kind: 'hole', x: 5000, cy: 750, r: D.HOLE_R }; s.x = 5000 + dx; s.y = y;
+    assert(Math.abs(s.pull()) <= D.PULL && D.PULL < D.VY * 0.45, 'the pull is always weaker than the ship');
+  }
+  const near = reach(1, () => 0, (s) => s.x > x(s).x - 150), far = new Drift(77, { era: 1, free: true });
+  assert(Math.abs(near.pull()) > 0 && far.pull() === 0, 'the hole pulls only near it');
+  assert.strictEqual(near.pastSpeed(), (D.PAST + D.PAST_UP * Math.min(near.n, D.SPEED_STEPS)), 'and never speeds up your past');
+  for (const side of [1, -1]) {
+    const s = reach(5, (q) => { const p = q.planetY(x(q), x(q).x) - side * x(q).dir * 260; return Math.max(-1, Math.min(1, (p - q.y) / 40)); }, (q) => q.flung);
+    assert.strictEqual(s.flung, side, side > 0 ? 'behind the planet is faster' : 'in front is slower');
+    const from = s.clock; while (s.flung) s.update(0); assert(Math.abs((s.clock - from) / D.HZ - D.SLING) < 0.05, 'for eight seconds');
+  }
+  for (const u of [-1, 0, 1]) { const s = reach(3, () => u, (q) => q.x > x(q).x0 + D.CROSS - 300); assert(Math.abs(s.y - s.gapAt(x(s), s.x)) < s.gapWide(x(s), s.x) + 40 && s.stats.hits === 0, 'the rings carry you and never hurt'); }
+  for (let era = 0; era < 7; era++) { const s = reach(era, () => 0, (q) => q.x > q.space.x0 + 200); assert(!s.gems.some((g) => g.x > s.space.x0 && g.x < s.space.x0 + D.CROSS) && !s.clocks.some((c) => c.x + c.r > s.space.x0 && c.x < s.space.x0 + D.CROSS), 'no gems or clocks in space'); assert(s.shards.some((q) => q.x > s.space.x0), 'only shards'); }
+  const s = new Drift(5, { era: 1 }), hand = new Pilot('good', 5); while (!s.cross) s.update(hand.turn(s));
+  s.y = x(s).cy; s.x = x(s).x - D.HOLE_R + 5; s.lights = 3; s.safeUntil = 0; s.histN = 0; s.update(0);
+  assert(s.stats.hits > 0, 'touching the edge is a hit');
+  console.log('crossings ok (the hole can always be escaped, the rings never hurt, the planet flings)');
+}
+
+{
+  const { QUESTS } = require('../tools/drift.js');
+  let seen = 0, taken = 0, clear = 0;
+  for (let i = 0; i < 24; i++) {
+    const s = new Drift(i * 7717 + 3, { free: true, quests: QUESTS }), hand = new Pilot('casual', i);
+    while (s.era < 4) {
+      s.update(hand.turn(s));
+      for (const e of s.events) if (e.type === 'shot') taken++;
+      s.events.length = 0;
+      for (const f of s.frames) if (!f.checked && !f.waiting && f.x - s.x < 700) {
+        f.checked = true; seen++;
+        assert(f.y >= 200 && f.y <= D.H - 200, 'a frame hangs inside the sky');
+        const bad = s.clocks.some((c) => Math.hypot(c.x - f.x, c.y - f.y) < c.r + 120) || s.walls.some((w) => Math.abs(w.x - f.x) < 250) || s.traps.some((t) => Math.hypot(t.x - f.x, t.y - f.y) < 180);
+        assert(!bad, 'and nothing hard is near it'); clear++;
+      }
+    }
+  }
+  assert(taken >= 24 * 4 * 0.85, `casual players reach the frames (${taken} of ${24 * 4})`);
+  for (let i = 0; i < 30; i++) for (const from of [D.EDGE, D.H - D.EDGE]) {
+    const s = new Drift(i * 31 + 5, { free: true, quests: QUESTS }); let f = null;
+    while (!f) { s.update(0); f = s.frames.find((q) => !q.waiting && q.x - s.x < 2300); }
+    s.y = from; assert(f.x - s.x > 1500, 'it shows on the radar early');
+    while (s.x < f.x - 5 && !f.taken) s.update(Math.max(-1, Math.min(1, (f.y - s.y - s.vy * 0.1) / 30)));
+    assert(f.taken, 'and can be reached from any height');
+  }
+  const s = new Drift(8, { free: true, quests: QUESTS }); let missed = 0, frames = new Set();
+  while (s.era === 0) { const f = s.frames.find((q) => !q.waiting && !q.taken); s.update(f ? (f.y > D.H / 2 ? -1 : 1) : 0); for (const q of s.frames) if (!q.waiting) frames.add(q); for (const e of s.events) if (e.type === 'missed') missed++; s.events.length = 0; }
+  assert(frames.size === 2 && missed === 1, 'a missed frame comes once more, then the quest ends');
+  const calm = new Drift(8, { quests: QUESTS }), plain = new Drift(8, {}); run(calm, 14, 0); run(plain, 14, 0);
+  assert.strictEqual(calm.rng(), plain.rng(), 'frames never use the random numbers of the gem trails');
+  const t = new Drift(3, { free: true, quests: QUESTS }); t.frames = [{ x: t.x + 40, y: t.y, era: 0, id: 'x', fresh: true, last: false, taken: false }]; const sparks = t.spark; t.ghosts.push({ x: t.x + 90, y: t.y + 20, line: t.line, x0: 0, from: 1e9 }); t.update(0);
+  const shot = t.events.find((e) => e.type === 'shot');
+  assert(shot && shot.bomb && t.spark - sparks === Math.ceil(t.lightCost / 3), 'a picture fills a third of a light, and past you can be in it');
+  console.log(`frames ok (${seen} seen, ${taken} of ${24 * 4} taken by casual hands, all clear of danger)`);
+}
+
+{
+  const coins = {};
+  for (const [skill, top] of [['casual', 69], ['good', 107]]) for (const era of [0, 3, 5, 6, 7]) {
+    const list = Array.from({ length: 26 }, (_, i) => fly(i, skill, 25, { era })), pay = list.reduce((a, r) => a + r.coins, 0) / list.reduce((a, r) => a + r.time / 60, 0);
+    coins[skill + era] = Math.round(pay); assert(pay < top * 1.02, `${skill} from era ${era} earns ${pay.toFixed(0)}, never more than ${top}`);
+  }
+  const s = new Drift(4, { era: 5 }); assert(s.n === 1 && s.era === 5 && s.cruise(s.n) === D.SPEED, 'a later start is as gentle as the first');
+  assert(new Drift(4, { era: 7 }).crossAfter(2) === false && !new Drift(4, { era: 6 }).crossAfter(4), 'after the end of time there is nowhere to cross to');
+  console.log('later starts are gentle and never pay more ok ' + JSON.stringify(coins));
 }
 console.log('DRIFT TESTS PASSED');

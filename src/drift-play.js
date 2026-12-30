@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { Drift, D, DriftWorld: World, DriftView: V, Render, Sfx, Music, Save, SKINS, GHOSTS, SHIPS, ERAS, DRIFT_ITEMS, DRIFT_SONG, PERK_INFO, icon } = window.PS;
+  const { Drift, D, DriftWorld: World, DriftSpace: Space, DriftView: V, DriftEras: Eras, DriftFinds: Finds, DriftSound: Sound, Render, Sfx, Music, Save, SKINS, GHOSTS, SHIPS, DRIFT_ITEMS, DRIFT_SONG, PERK_INFO, icon } = window.PS;
   const $ = (id) => document.getElementById(id);
   const ITEM = Object.fromEntries(DRIFT_ITEMS.map((i) => [i.id, i]));
   const COARSE = matchMedia('(pointer: coarse)');
@@ -10,6 +10,7 @@
     clock: ['OUT OF TIME', 'A clock hand hit you, with no lights left'],
     mirror: ['YOU MET HALFWAY', 'You hit your mirror, with no lights left'],
     shadow: ['YOUR PAST CAUGHT UP', 'The shadow caught you, with no lights left'],
+    hole: ['TOO CLOSE', 'You touched the edge of a black hole, with no lights left'],
   };
   const MARK = {
     steer: '<svg viewBox="0 0 16 16"><path d="M8 1 12.4 6H3.6zM8 15l4.4-5H3.6z" fill="#5cf2ff"/></svg>',
@@ -19,6 +20,15 @@
     radar: '<svg viewBox="0 0 16 16"><rect x="1" y="3" width="14" height="10" rx="2" fill="none" stroke="#c9c2ea" stroke-width="1.5"/><path d="M3.4 6.2 6.4 8 3.4 9.8z" fill="#5cf2ff"/><circle cx="10.6" cy="8" r="1.4" fill="#ffe45c"/></svg>',
     arrow: '<svg viewBox="0 0 16 16"><path d="M12 2.5v11L3.5 8z" fill="#ff5a50"/></svg>',
   };
+  MARK.frame = '<svg viewBox="0 0 16 16"><path d="M1.5 5V2h3M11.5 2h3v3M14.5 11v3h-3M4.5 14h-3v-3" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="8" r="2.7" fill="#d9d4f2"/></svg>';
+  MARK.dust = '<svg viewBox="0 0 16 16"><path d="M1 12C4 6 8 5 15 4" fill="none" stroke="#9bd0e8" stroke-width="1.6" stroke-linecap="round"/><path d="M3 14c3-4 6-5 11-6" fill="none" stroke="#ecbe82" stroke-width="1.6" stroke-linecap="round"/><circle cx="5" cy="4.4" r="1.3" fill="#fff"/></svg>';
+  MARK.hole = '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.2" fill="#000" stroke="#e8efff" stroke-width="1.4"/><path d="M1 9.8c3.4 1.9 10.6 1.7 14-2.2" fill="none" stroke="#b8c8ff" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  MARK.pulsar = '<svg viewBox="0 0 16 16"><path d="M8 8 15 3.4v3.2zM8 8 1 12.6V9.4z" fill="#a9d4ff"/><circle cx="8" cy="8" r="2.5" fill="#fff"/></svg>';
+  MARK.rings = '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.8" fill="#d8c19a"/><ellipse cx="8" cy="8" rx="7.2" ry="2.2" fill="none" stroke="#fff" stroke-width="1.3" transform="rotate(-16 8 8)"/></svg>';
+  MARK.eclipse = '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="#fff" fill-opacity="0.3"/><circle cx="8" cy="8" r="4.2" fill="#07060f" stroke="#fff" stroke-width="1.3"/></svg>';
+  MARK.sling = '<svg viewBox="0 0 16 16"><circle cx="6.6" cy="8.4" r="3.6" fill="#d9a878"/><path d="M1.4 13.6C3 1.6 12 1 14 6.4" fill="none" stroke="#5cffb0" stroke-width="1.6" stroke-linecap="round"/><path d="m11.4 6 2.8 1.4 1-3" fill="none" stroke="#5cffb0" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  MARK.dark = '<svg viewBox="0 0 16 16"><circle cx="4" cy="4.6" r="1.7" fill="#ffd9a8"/><circle cx="11.6" cy="5" r="1.7" fill="none" stroke="#9a92c8" stroke-width="1.1"/><circle cx="7" cy="11.4" r="1.7" fill="none" stroke="#9a92c8" stroke-width="1.1"/></svg>';
+  MARK.worm = '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.4" fill="#22325e" stroke="#c9b8ff" stroke-width="1.5"/><path d="M4 10.4 7 6.6l2 2.2 1.4-1.4 2 3z" fill="#ffcf86"/></svg>';
   MARK.undo = icon('rewind');
   const past = () => `<span style="color:var(--ghost)">${icon('ghost')}</span>`;
   const PERK_TEXT = Object.assign(Object.fromEntries(PERK_INFO.map((p) => [p.id, p.text])), { net: 'One slow gem per stretch keeps your speed', dare: 'Close calls count triple', short: 'Past yous have shorter tails' });
@@ -31,6 +41,7 @@
     ['shard', 'NEW LIGHT', 'From shards and close calls'],
     ['hit', 'THE END', 'A hit with no lights left'],
     ['gate', 'GATE', 'Ends a stretch, gives a perk'],
+    ['frame', 'FRAME', 'Fly through it to take the picture'],
     ['radar', 'RADAR', 'Everything ahead of you'],
     ['arrow', 'ARROWS', 'Danger about to arrive'],
   ];
@@ -42,6 +53,7 @@
     record: ['path', 'YOU WILL MEET THIS PATH AGAIN', () => 'After the gate, the path you are flying now lies ahead of you'],
     line: ['path', 'THIS IS THE PATH YOU JUST FLEW', () => 'Past yous fly back along it. Do not touch them'],
     hit: ['undo', 'HIT: 1 LIGHT LOST', () => 'Time rewinds and you fly that part again'],
+    frame: ['frame', 'FLY THROUGH THE FRAME', () => 'It takes a picture of it for your museum'],
     close: ['light', 'CLOSE CALL', () => 'Near misses and shards fill the bar for a new light'],
   };
   const SILENT = new Proxy({}, { get: () => () => {} });
@@ -49,31 +61,42 @@
 
   const metres = (x) => Math.floor(x / 10), say = (n) => n.toLocaleString();
   const TALK = { list: [], left: 0, gap: 0, now: '' };
-  const S = { on: false, phase: '', sim: null, pilot: null, look: null, acc: 0, hold: 0, slow: 0, lit: 0, heat: 0, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', met: new Set(), draw: 0, dist: 0, leftFull: -1e9, times: [], host: null };
+  const S = { on: false, phase: '', sim: null, pilot: null, look: null, acc: 0, hold: 0, slow: 0, lit: 0, heat: 0, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', met: new Set(), draw: 0, dist: 0, leftFull: -1e9, times: [], host: null, plan: null, at: {}, leg: '', been: [], got: [], facts: [], over: new Set(), quest: null, year: '', tickAt: 0, base: 0 };
 
   function begin(opts) {
-    const d = Save.data, dr = d.drift;
+    const d = Save.data, dr = d.drift, spot = opts.place && Eras.SPOT[opts.place], base = spot ? spot.era : opts.era || 0;
     if (!V.g) V.init($('sky'));
     S.on = true;
     S.look = { skin: Save.skin() || SKINS[0], ghost: (Save.ghost() || GHOSTS[0]).color, form: Save.ship() || SHIPS[0] };
     V.ghostCol = S.look.ghost; V.calm = !d.shake;
     V.resize(); V.reset();
-    const s = S.sim = new Drift(opts.seed === undefined ? (Math.random() * 2 ** 32) >>> 0 : opts.seed, { from: opts.from || 1, free: !!opts.free, brisk: dr.flights >= 3 && dr.era >= 2 });
+    const seed = opts.seed === undefined ? (Math.random() * 2 ** 32) >>> 0 : opts.seed;
+    S.plan = Eras.plan(seed, dr.found, dr.been, !dr.flights); S.held = Save.findCount();
+    if (spot && !S.plan[base].places.includes(spot)) aim(S.plan[base], spot);
+    const s = S.sim = new Drift(seed, { from: opts.from || 1, free: !!opts.free, brisk: dr.flights >= 3 && dr.open >= 2, era: base, quests: S.plan.map((q) => q.quest) });
     s.px = s.x; s.py = s.y; s.drain();
-    Object.assign(S, { phase: 'fly', pilot: opts.pilot || null, acc: 0, hold: 0, heat: 0.1, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', draw: 0 });
-    S.met.clear();
-    World.enter(s.era, true); song(); announce();
-    V.look(s, s.x, s.y, 0, true); V.best = dr.best * 10;
+    Object.assign(S, { phase: 'fly', pilot: opts.pilot || null, acc: 0, hold: 0, heat: 0.1, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', draw: 0, leg: '', been: [], got: [], facts: [], quest: null, year: '', base });
+    S.met.clear(); S.over.clear(); Sound.begin();
+    World.begin(S.plan.map((q) => q.places), base); settle(); song();
+    V.look(s, s.x, s.y, 0, true); V.best = base ? 0 : dr.best * 10;
     $('d-perks').innerHTML = $('d-powers').innerHTML = ''; $('d-dist').textContent = '0';
-    $('d-best').textContent = dr.best ? `BEST ${say(dr.best)}` : '';
-    S.panel = {}; TALK.list.length = 0; TALK.left = TALK.gap = 0; hush(); status(s);
+    $('d-best').textContent = base ? `FROM ${Eras.ERA[base].from.toUpperCase()}` : dr.best ? `BEST ${say(dr.best)}` : '';
+    S.panel = {}; TALK.list.length = 0; TALK.left = TALK.gap = 0; hush(); status(s); arrive(s); look(s);
+    V.door = base && !opts.quick ? 0.001 : 0;
+    if (V.door) { Sound.door(); tell('worm', 'WORMHOLE · THEORY', Eras.WORMHOLE.text, '#c9b8ff', true); }
+    document.body.classList.toggle('from', !!base);
     $('btn-d-full').classList.toggle('hidden', !canFull());
-    teach('steer');
+    if (!base) teach('steer');
+  }
+  function aim(q, spot) {
+    q.spots = [...new Set([spot.i, q.find.at, ...q.spots])].slice(0, 3).sort((a, b) => a - b);
+    while (q.spots.length < 3) { const more = [0, 1, 2, 3, 4].find((i) => !q.spots.includes(i)); q.spots.push(more); q.spots.sort((a, b) => a - b); }
+    q.places = q.spots.map((i) => Eras.PLACES[q.era][i]); q.quest.slot = q.spots.indexOf(q.find.at);
   }
   function leave() {
     if (!S.on) return;
     S.on = false; S.phase = ''; S.sim = null; S.pilot = null;
-    V.free();
+    V.free(); Finds.free(); Sound.stop(); S.plan = null;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }
   function song() {
@@ -81,12 +104,54 @@
     Music.use(d.track === 'auto' ? DRIFT_SONG : Save.track(), !d.muted && d.music);
     Music.arm();
   }
-  function announce() { const era = S.sim.era, l = World.LOOKS[era]; V.title(ERAS[era].name, l.year, l.glow); }
+  function settle() {
+    const s = S.sim, at = s.where(s.x, S.at), id = World.leg(at.era, at.f > 0.5 ? at.next : at.spot);
+    World.now(id); World.from = id; World.to = ''; World.mix = 0; World.follow(at, 0, s);
+  }
+  const placeOf = (at) => { const spot = at.f > 0.5 ? at.next : at.spot; return spot >= 0 && spot < 3 ? S.plan[at.era].places[spot] : null; };
+  function yearOf(at) {
+    const list = S.plan[at.era].places, side = (era, i) => S.plan[era].places[i];
+    if (at.spot === -1 || (at.next === 0 && at.spot === 3)) return Eras.between(side(at.era - 1, 2), list[0], at.roll);
+    if (at.next === 3) return at.era < 7 ? Eras.between(list[2], side(at.era + 1, 0), at.roll) : Eras.yearText(list[2]);
+    return Eras.between(list[at.spot], list[at.next], at.f);
+  }
+  function arrive(s) {
+    const at = s.where(s.x, S.at), spot = at.f > 0.6 ? at.next : at.spot, id = World.leg(at.era, spot);
+    if (id === S.leg) return;
+    const had = S.leg; S.leg = id;
+    if (id[0] === 'x') { if (S.quest && S.quest.state !== 'got') ask(null); return; }
+    const p = Eras.SPOT[id], first = spot === 0;
+    if (s.rewinding || S.been.includes(id)) return;
+    S.been.push(id);
+    V.title(p.name, first ? `${Eras.ERA[at.era].name.toUpperCase()} · ${Eras.yearText(p).toUpperCase()}` : Eras.yearText(p).toUpperCase(), World.TINTS[at.era][0]);
+    if (had) Sound.arrive();
+    Sound.place(id);
+  }
+  function look(s) {
+    if (S.quest || !S.leg || S.leg[0] === 'x' || s.rewinding) return;
+    const p = Eras.SPOT[S.leg]; if (!S.over.has(p.era)) quest(p.era, S.plan[p.era].places.indexOf(p));
+  }
+  function quest(era, spot) {
+    const q = S.plan[era];
+    if (q.quest.slot < spot) { S.over.add(era); return; }
+    ask({ id: q.find.id, era, state: q.fresh ? 'find' : 'again' });
+  }
+  function ask(q) {
+    S.quest = q;
+    const el = $('d-quest');
+    el.classList.toggle('on', !!q);
+    if (!q) return;
+    el.classList.toggle('got', q.state === 'got');
+    $('d-quest-tag').textContent = q.state === 'got' ? (q.bomb ? 'PAST YOU IS IN IT TOO' : 'IN YOUR MUSEUM') : q.state === 'again' ? 'FIND AGAIN' : 'FIND';
+    $('d-quest-name').textContent = Eras.FIND[q.id].name.toUpperCase();
+    const c = $('d-quest-pic'), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+    V.corners(g, c.width / 2, c.height / 2, c.width / 2 - 4, c.height / 2 - 4, 16, 4, '#ffffff'); Finds.draw(g, q.id, c.width / 2, c.height / 2, c.width * 0.86, '#e2ddf6', '#12101f');
+  }
 
   const known = (id) => Save.data.drift.seen[id] || 0;
   function learn(id) { if (!S.pilot) { Save.data.drift.seen[id] = Math.min(2, known(id) + 1); Save.save(); } }
-  function tell(mark, name, text, color, urgent) {
-    const m = { mark: MARK[mark] || (mark === 'past' ? past() : ITEM[mark] ? S.host.itemIcon(ITEM[mark], true) : icon(mark)), name, text, color: color || '#ffffff' };
+  function tell(mark, name, text, color, urgent, wide) {
+    const m = { wide, mark: MARK[mark] || (mark === 'past' ? past() : ITEM[mark] ? S.host.itemIcon(ITEM[mark], true) : icon(mark)), name, text, color: color || '#ffffff' };
     if (urgent) { TALK.list.unshift(m); TALK.left = TALK.gap = 0; } else if (TALK.list.length < 4) TALK.list.push(m);
   }
   function teach(id, urgent) {
@@ -102,7 +167,7 @@
     const m = TALK.list.shift();
     TALK.now = m.name; TALK.left = 2.4 + (m.name.length + m.text.length) * 0.042;
     $('coach-ic').innerHTML = m.mark; $('coach-name').textContent = m.name; $('coach-name').style.color = m.color; $('coach-text').textContent = m.text;
-    $('coach').classList.add('on'); $('radar').classList.toggle('point', /^RADAR/.test(m.name));
+    $('coach').classList.toggle('wide', !!m.wide); $('coach').classList.add('on'); $('radar').classList.toggle('point', /^RADAR/.test(m.name));
   }
   function meet(id, at) {
     if (S.met.has(id)) return;
@@ -120,7 +185,9 @@
       if (S.met.has(id)) return;
       for (const q of list) if (q.x < edge && q.x > s.x + 60 && q.y > 0 && Math.abs(q.y - V.camY) < V.vh / 2 - 60 && (!ok || ok(q))) { meet(id, q); return; }
     };
-    const line = s.n > 1 && s.lineOf(s.n - 1);
+    const line = s.n > 1 && !s.cross && s.lineOf(s.n - 1);
+    for (const q of s.frames) if (!q.waiting && !q.taken && q.x < V.camX + V.vw * 1.3 && q.x > s.x + 200) teach('frame');
+    if (s.cross) return;
     if (line && s.x > s.line.x0 + 420) teach('line');
     if (line) see('shard', s.shards, (q) => !q.taken);
     if (s.n === 1) { if (s.progress > 0.3) teach('lights'); if (s.progress > 0.48 && Save.data.radar) teach('radar'); if (s.progress > 0.66) teach('record'); }
@@ -131,6 +198,7 @@
   }
 
   const light = () => { S.lit = 2.2; $('dhud').classList.add('lit'); };
+  const LABEL = { FACT: '#8dffc8', THEORY: '#c9b8ff', FORECAST: '#a9d4ff' };
   const HEARD = {
     gem(e, s, fx) { V.burst(e.x, e.y, V.COL.gem, 14, 230, 0.6, 5, 160); V.ring(e.x, e.y, V.COL.gem, 12, 62, 0.45, 3); fx.gem(e.flow); S.gems.push(S.log.length); S.host.vibrate(12); teach('back'); light(); },
     shard(e, s, fx) { V.burst(e.x, e.y, V.COL.shard, 5, 130, 0.4, 3.4, 160); fx.shard(); },
@@ -159,17 +227,37 @@
       V.ring(e.x, e.y, '#ffffff', 40, 620, 1.1, 5); V.pop('#ffffff', 0.16); Music.lift();
       if (!e.perk) { fx.pass(); return; }
       const p = V.PERK[e.perk];
-      V.burst(e.x, e.y, World.LOOKS[World.to].glow, 34, 380, 0.9, 5, 120); V.float(s.x + 40, s.y - 64, p.name, '#ffffff', 22);
+      V.burst(e.x, e.y, V.tint(s), 34, 380, 0.9, 5, 120); V.float(s.x + 40, s.y - 64, p.name, '#ffffff', 22);
       fx.gate(); fx.perk(); S.host.vibrate(20);
       tell(p.icon, e.perk === 'light' ? 'HALF A LIGHT' : `${p.name}: YOURS FOR THIS FLIGHT`, e.perk === 'light' ? 'No perks left to give, so the bar fills up instead' : PERK_TEXT[e.perk], '', true);
       $('d-perks').innerHTML = s.perks.map((id) => `<i role="img" aria-label="${V.PERK[id].name}: ${PERK_TEXT[id]}">${icon(V.PERK[id].icon)}<small>${V.PERK[id].name}</small></i>`).join('');
       light();
     },
     stretch(e, s, fx) {
-      if (e.fresh) { World.enter(e.era); announce(); fx.era(); }
-      if (e.n % 5 === 4) World.whale();
-      if (e.n % 4 === 3) World.shower(5);
+      if (e.fresh && e.n > 1) fx.era();
+      if (e.n % 4 === 3) World.shower(4);
     },
+    cross(e, s, fx) {
+      const c = Eras.CROSS[e.era], id = 'x' + c.id, fact = S.facts.shift();
+      S.been.push(id); fx.pass();
+      TALK.list.length = 0;
+      if (known(id) < 2 && !S.met.has(id)) { S.met.add(id); learn(id); tell(c.icon, c.name.toUpperCase(), c.tell, '#ffe3b8', true, true); if (fact) S.facts.unshift(fact); }
+      else if (fact) { const f = Eras.FIND[fact]; tell('frame', `${f.name.toUpperCase()} · ${f.label}`, f.fact, LABEL[f.label], true, true); }
+      else V.title(c.name, 'BETWEEN THE ERAS', '#d9d3f5');
+    },
+    sling(e, s, fx) { V.float(s.x + 60, s.y - 60, e.fast ? 'JUPITER FLINGS YOU ON' : 'JUPITER HOLDS YOU BACK', e.fast ? '#5cffb0' : '#c9c2ea', 19); if (e.fast) { fx.warp(); V.pop('#5cffb0', 0.12); } else fx.pass(); },
+    shot(e, s, fx) {
+      const f = Eras.FIND[e.id];
+      S.got.push({ id: e.id, bomb: e.bomb, fresh: e.fresh }); if (!S.pilot || S.keep) Save.keepFind(e.id, e.bomb, S.got.length === 1);
+      if (e.fresh) S.facts.push(e.id);
+      if (fx !== SILENT) Sound.shutter();
+      const box = $('d-quest-pic').getBoundingClientRect(); V.snap(e, { x: box.left + box.width / 2 || 40, y: box.top + box.height / 2 || 160, w: box.width || 44 });
+      V.pop('#ffffff', 0.2); S.host.vibrate(18);
+      ask({ id: e.id, era: f.era, state: 'got', bomb: e.bomb }); S.quest.until = 6; light();
+      if (e.bomb) V.float(e.x, e.y - 74, 'PAST YOU GOT IN THE PICTURE', S.look.ghost, 17);
+      S.met.add('frame'); S.over.add(f.era);
+    },
+    missed() { S.over.add(S.sim.era); ask(null); },
     hit(e, s, fx) {
       S.hold = 0.11; V.kick(16); V.pop(S.look.ghost, 0.3); V.ring(e.x, e.y, '#ffffff', 6, 130, 0.5, 5); V.burst(e.x, e.y, Render.skinSolid(S.look.skin), 30, 380, 0.8, 5);
       S.hits.push([e.x, e.y]); fx.zap(); Music.rewind(); S.host.vibrate(30); light();
@@ -216,23 +304,39 @@
 
   function flight() {
     const s = S.sim, t = s.stats;
-    return { far: metres(s.x), era: s.era, sec: s.liveSec, coins: s.coins, ride: t.bestRide, rings: t.rings, allies: t.allies, steady: t.steady };
+    return { held: S.held, from: S.base, been: S.been.slice(), finds: S.got.slice(), bombs: t.bombs, far: metres(s.x), era: s.era, sec: s.liveSec, coins: s.coins, ride: t.bestRide, rings: t.rings, allies: t.allies, steady: t.steady };
   }
   function finish() {
     if (S.phase === 'end' || !S.sim) return;
     S.phase = 'end'; S.draw = 0; S.drawn = false; S.endAt = performance.now(); S.touch = null; S.keys = {};
-    const s = S.sim, f = flight(), res = S.host.settle(f), next = ERAS[s.era + 1], left = metres(s.startOf((s.era + 1) * D.ERA_EVERY + 1)) - f.far;
+    const s = S.sim, f = flight(), res = S.host.settle(f), next = Eras.ERA[s.era + 1], left = metres(s.startOf((s.era - S.base + 1) * D.ERA_EVERY + 1)) - f.far, at = s.where(s.x, S.at);
     S.dist = f.far; V.card = V.tag = null; V.floats.length = 0;
-    $('fl-era').textContent = `${ERAS[s.era].name.toUpperCase()} · ${World.LOOKS[s.era].year}`;
+    $('fl-era').textContent = `${s.cross ? 'BETWEEN THE ERAS' : Eras.ERA[at.era].name.toUpperCase()} · ${yearOf(at).toUpperCase()}`;
+    Sound.stop();
     const why = ENDS[s.killer] || ['STILL OUT THERE', 'You ended this flight yourself'];
     $('fl-title').textContent = why[0]; $('fl-why').textContent = why[1]; hush();
     $('fl-dist').textContent = '0';
-    $('fl-best').textContent = res.best && res.was ? `NEW BEST · ${say(f.far - res.was)} further than ever` : res.best ? 'Your first flight. Now beat it' : next && left > 0 && left < 420 ? `${next.name} was only ${say(left)} away` : `Best ${say(Save.data.drift.best)}`;
+    $('fl-best').textContent = S.base ? `You started from ${Eras.ERA[S.base].from}. Best distance counts from the beginning` : res.best && res.was ? `NEW BEST · ${say(f.far - res.was)} further than ever` : res.best ? 'Your first flight. Now beat it' : next && left > 0 && left < 420 ? `${next.name} was only ${say(left)} away` : `Best ${say(Save.data.drift.best)}`;
     $('fl-best').classList.toggle('up', res.best && res.was > 0);
+    showGot();
     const time = `${Math.floor(s.time / 60)}:${String(Math.floor(s.time % 60)).padStart(2, '0')}`;
     $('fl-stats').innerHTML = [[s.stats.gems, 'gems'], [s.stats.grazes, 'close calls'], [time, 'in the air'], [`+${say(res.earned)}`, 'coins']].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join('');
     S.host.show('flight');
     if (res.best && res.was) setTimeout(() => Sfx.best(), 300); else if (res.news) setTimeout(() => Sfx.coin(), 700);
+  }
+  function showGot() {
+    const list = S.got.filter((q, i) => S.got.findIndex((x) => x.id === q.id) === i), box = $('fl-finds');
+    box.classList.toggle('hidden', !list.length);
+    if (!list.length) return;
+    $('fl-finds-head').textContent = list.some((q) => q.fresh) ? 'NEW IN THE MUSEUM' : 'PICTURES TAKEN AGAIN';
+    $('fl-finds-row').innerHTML = '';
+    const pick = (q) => { const f = Eras.FIND[q.id]; $('fl-find-name').innerHTML = `${f.name} <i class="tag ${f.label.toLowerCase()}">${f.label}</i>`; $('fl-find-fact').textContent = f.fact; [...$('fl-finds-row').children].forEach((b, i) => { b.classList.toggle('on', list[i] === q); b.setAttribute('aria-pressed', String(list[i] === q)); }); };
+    for (const q of list) {
+      const b = document.createElement('button'), c = document.createElement('canvas'), f = Eras.FIND[q.id];
+      b.dataset.tip = f.name; b.setAttribute('aria-label', f.name); c.width = 132; c.height = 104; b.appendChild(c); $('fl-finds-row').appendChild(b);
+      Finds.photo(c, q.id, q.bomb ? S.look.ghost : ''); b.addEventListener('click', () => pick(q));
+    }
+    pick(list[list.length - 1]);
   }
   function portrait(p) {
     const c = $('fl-line'), r = c.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), w = r.width, h = r.height, L = S.log;
@@ -244,7 +348,7 @@
     let lo = 1e9, hi = -1e9;
     for (let i = 1; i < L.length; i += 2) { lo = Math.min(lo, L[i]); hi = Math.max(hi, L[i]); }
     const x0 = L[0], x1 = L[L.length - 2], mid = (lo + hi) / 2, span = Math.max(260, hi - lo);
-    const X = (x) => 12 + ((x - x0) / (x1 - x0)) * (w - 24), Y = (y) => h / 2 + ((y - mid) / span) * (h - 34), glow = (n) => World.LOOKS[Math.min(7, Math.floor((n - 1) / D.ERA_EVERY))].glow;
+    const X = (x) => 12 + ((x - x0) / (x1 - x0)) * (w - 24), Y = (y) => h / 2 + ((y - mid) / span) * (h - 34), glow = (n) => World.TINTS[sim.eraOf(n)][0];
     const grad = g.createLinearGradient(12, 0, w - 12, 0);
     for (let n = 1; n <= Math.min(16, sim.n); n++) {
       const at = (sim.startOf(n) - x0) / (x1 - x0);
@@ -269,24 +373,26 @@
   }
 
   function hud(s, x, real) {
-    spot(s); status(s); talk(real);
+    spot(s); arrive(s); look(s); status(s); talk(real);
+    if (S.quest && S.quest.until && (S.quest.until -= real) <= 0) ask(null);
     const d = say(metres(x)), dr = Save.data.drift;
     if (d !== S.shown) { S.shown = d; $('d-dist').textContent = d; }
     if (S.lit > 0 && (S.lit -= real) <= 0) $('dhud').classList.remove('lit');
-    if (dr.best && !S.beat && metres(x) > dr.best) {
+    if (dr.best && !S.base && !S.beat && metres(x) > dr.best) {
       S.beat = true; light(); $('d-best').textContent = 'NEW BEST';
       V.float(s.x + 60, s.y - 70, 'FURTHER THAN EVER', '#ffffff', 22); Sfx.best();
     }
-    if (s.n % D.ERA_EVERY === 0 && s.progress > 0.55) World.prepare(Math.min(7, s.era + 1));
   }
   const POWERS = [['phase', D.PHASE], ['stasis', D.STASIS], ['hunt', D.HUNT], ['truce', D.TRUCE], ['leap', D.LEAP], ['warp', D.WARP], ['haste', D.HASTE], ['dark', D.DARK]];
   function put(key, value, fn) { if (S.panel[key] === value) return false; S.panel[key] = value; fn(value); return true; }
   function status(s) {
-    put('where', `${ERAS[s.era].name.toUpperCase()} · STRETCH ${s.n}`, (v) => { $('d-where').textContent = v; });
+    const at = s.where(s.x, S.at), year = yearOf(at), spaced = (at.spot === 3 && at.f < 0.5) || (at.spot === -1 && at.f < 0.5) || (at.next === 3 && at.f >= 0.5);
+    if (year !== S.year) { if (S.year && performance.now() - S.tickAt > 62 && !S.quiet) { S.tickAt = performance.now(); Sound.year(s.rewinding); } S.year = year; }
+    put('where', `${spaced ? 'SPACE' : (Eras.ERA[at.era].tag || Eras.ERA[at.era].name).toUpperCase()} · ${year.toUpperCase()}`, (v) => { $('d-where').textContent = v; });
     const pips = `${s.lights}/${s.maxLights}`;
     if (put('pips', pips, () => { $('d-pips').innerHTML = Array.from({ length: s.maxLights }, (_, i) => `<i${i < s.lights ? ' class="on"' : ''}></i>`).join(''); $('d-lights').setAttribute('aria-label', `${s.lights} of ${s.maxLights} lights left`); $('d-lights').classList.toggle('low', !s.lights); })) light();
     put('spark', s.lights < s.maxLights ? Math.round(Math.min(1, s.spark / s.lightCost) * 20) : -1, (v) => { $('d-spark').style.width = Math.max(0, v) * 5 + '%'; $('d-spark').parentNode.classList.toggle('hidden', v < 0); });
-    put('back', s.line.gems.length, (v) => { $('d-back').classList.toggle('hidden', !v); $('d-back-n').textContent = v; });
+    put('back', s.cross ? 0 : s.line.gems.length, (v) => { $('d-back').classList.toggle('hidden', !v); $('d-back-n').textContent = v; });
     const on = POWERS.filter(([id]) => s[id + 'Until'] > s.clock);
     put('on', on.map((q) => q[0]).join(), () => { $('d-powers').innerHTML = on.map(([id]) => { const it = ITEM[id === 'dark' ? 'blackout' : id]; return `<span class="d-power${it.kind === 'avoid' ? ' bad' : ''}" style="--c:${it.color}">${S.host.itemIcon(it, true)}${it.name}<i></i></span>`; }).join(''); });
     on.forEach(([id, len], i) => { const el = $('d-powers').children[i], long = s.has('long') && !['leap', 'haste', 'dark'].includes(id) ? D.LONG : 1; if (el) el.lastChild.style.transform = `scaleX(${Math.min(1, (s[id + 'Until'] - s.clock) / (len * D.HZ * long)).toFixed(3)})`; });
@@ -294,6 +400,7 @@
   function how(list) {
     const row = (mark, name, text) => `<li class="gi">${mark}<span class="gi-t"><b>${name}</b><small>${text}</small></span></li>`;
     const perks = S.sim ? S.sim.perks.map((id) => row(icon(V.PERK[id].icon), V.PERK[id].name, PERK_TEXT[id])).join('') : '';
+    $('pause-where').textContent = S.sim ? `STRETCH ${S.sim.n}` : '';
     list.innerHTML = HOW.map(([m, name, text]) => row(MARK[m] || (m === 'past' ? past() : S.host.itemIcon(ITEM[m], true)), name, text)).join('') + (perks ? `<li class="gi-mine"><div class="gi-head"><b>YOUR PERKS</b><small>Until this flight ends</small></div><ul>${perks}</ul></li>` : '');
   }
   function pace(real) {
@@ -311,9 +418,10 @@
     if (S.phase === 'fly' && dt) advance(dt);
     const f = S.phase === 'fly' && S.hold <= 0 ? S.acc / D.DT : 1, x = s.px + (s.x - s.px) * f, y = s.py + (s.y - s.py) * f, flying = S.phase === 'fly' && !paused;
     if (S.phase === 'end') { S.draw = Math.min(1, S.draw + real / 1.5); const p = 1 - Math.pow(1 - S.draw, 3); if (S.draw < 1 || !S.drawn) { portrait(p); $('fl-dist').textContent = say(Math.floor(S.dist * p)); } S.drawn = S.draw >= 1; }
-    const goal = s.leaping ? 1 : Math.min(1, Math.max(0.05, s.heat(Math.max(0, s.progress)) * 0.72 + (s.flow / D.FLOW_MAX) * 0.34));
+    const goal = s.cross ? 0 : s.leaping ? 1 : Math.min(1, Math.max(0.05, s.heat(Math.max(0, s.progress)) * 0.72 + (s.flow / D.FLOW_MAX) * 0.34));
     S.heat += (goal - S.heat) * Math.min(1, dt * 0.9);
-    World.tick(paused ? 0 : real, s.n > 1 && s.progress > 0.86 ? 1 : Math.max(0, 1 - S.heat * 1.7));
+    if (S.phase !== 'end') World.follow(s.where(x, S.at), paused ? 0 : real, s);
+    World.tick(paused ? 0 : real); Space.tick(paused ? 0 : real, s); Sound.tick(real, s, S.phase === 'fly' && !paused);
     V.tick(paused ? 0 : dt || real * 0.2, s);
     V.look(s, x, y, paused ? 0 : real);
     if (flying) hud(s, x, real);
@@ -358,12 +466,21 @@
     get settled() { return S.phase === 'end' && performance.now() - S.endAt > 550; },
     escaping() { return !!document.fullscreenElement || performance.now() - S.leftFull < 500; },
     release() { S.keys = {}; S.touch = null; S.acc = 0; },
-    resize() { if (S.on) { V.resize(); V.look(S.sim, S.sim.x, S.sim.y, 0, true); S.drawn = false; } },
+    resize() { if (S.on) { const w = V.w, h = V.h; V.resize(); if (V.w !== w || V.h !== h) World.resize(); V.look(S.sim, S.sim.x, S.sim.y, 0, true); S.drawn = false; } },
     settings() { if (S.on) V.calm = !Save.data.shake; },
-    skip(seconds, stop) { for (let i = 0; i < seconds * 60 && S.phase === 'fly' && !(stop && stop(S.sim)); i++) { S.hold = 0; advance(1 / 60, true); World.tick(1 / 60, 0.3); V.tick(1 / 60, S.sim); V.look(S.sim, S.sim.x, S.sim.y, 1 / 60); } },
-    sim: () => S.sim,
+    skip(seconds, stop) { for (let i = 0; i < seconds * 60 && S.phase === 'fly' && !(stop && stop(S.sim)); i++) { S.hold = 0; advance(1 / 60, true); V.tick(1 / 60, S.sim); V.look(S.sim, S.sim.x, S.sim.y, 1 / 60); } if (S.sim) { settle(); S.quiet = true; arrive(S.sim); look(S.sim); status(S.sim); S.quiet = false; } },
+    sim: () => S.sim, plan: () => S.plan, keep(on) { S.keep = on; },
     fast(seconds) { const draw = V.draw; V.draw = () => {}; for (let t = 0; t < seconds && S.on; t += 1 / 60) frame(1 / 60, false); V.draw = draw; },
-    peek() { const s = S.sim; return { on: S.on, phase: S.phase, quality: V.quality, scale: V.s, coach: TALK.now, sim: s && { x: s.x, y: s.y, vy: s.vy, n: s.n, era: s.era, lights: s.lights, alive: s.alive, coins: s.coins, hits: s.stats.hits, gems: s.stats.gems, wraps: s.stats.wraps, rewinding: s.rewinding, dark: s.dark, truce: s.truce, allies: s.allies.length, scar: !!s.scar } }; },
+    bank() { if (S.phase !== 'fly' || !S.sim) return null; S.phase = 'end'; S.endAt = performance.now(); Sound.stop(); return S.host.settle(flight()); },
+    eraNow() { return S.on && S.sim ? S.sim.era : Math.min(7, Save.data.drift.open); },
+    fill(n) { const dr = Save.data.drift; dr.open = 7; dr.flights = Math.max(dr.flights, 60); dr.found = {}; Eras.ALL.slice().sort((a, b) => a.at - b.at).slice(0, n).forEach((f, i) => { dr.found[f.id] = i % 4 ? 1 : 3; }); dr.been = n < 48 ? Eras.PLACES.flat().filter((p, i) => i % 5 < 3).map((p) => p.id).concat(Eras.CROSS.slice(0, 4).map((c) => 'x' + c.id)) : Eras.PLACES.flat().map((p) => p.id).concat(Eras.CROSS.map((c) => 'x' + c.id)); },
+    pretend(ids) { S.got = ids.map((id, i) => ({ id, bomb: i % 3 === 0, fresh: true })); },
+    visit(place, cross) {
+      const hit = (s) => { if (cross) return !!s.cross && s.cross.kind === cross && s.x > s.cross.x0 + 700; const at = s.where(s.x, S.at), q = S.plan[at.era].places[at.spot]; return !!q && q.id === place && at.f === 0 && s.x > at.from + (at.spot + 0.16) * at.part; };
+      const keep = S.pilot, free = S.sim.free; if (window.PS.Pilot) S.pilot = new window.PS.Pilot('good', 3); S.sim.free = true;
+      this.skip(200, hit); S.pilot = keep; S.sim.free = free; V.parts.length = V.rings.length = V.floats.length = 0; V.shot = null;
+    },
+    peek() { const s = S.sim; return { on: S.on, phase: S.phase, quality: V.quality, scale: V.s, coach: TALK.now, year: S.year, leg: S.leg, quest: S.quest && { id: S.quest.id, state: S.quest.state }, got: S.got.length, sets: World.sets.size, jobs: World.jobs.length, from: World.from, to: World.to, mix: World.mix, worst: World.worst, sim: s && { x: s.x, y: s.y, vy: s.vy, n: s.n, era: s.era, lights: s.lights, alive: s.alive, coins: s.coins, hits: s.stats.hits, gems: s.stats.gems, wraps: s.stats.wraps, rewinding: s.rewinding, dark: s.dark, truce: s.truce, allies: s.allies.length, scar: !!s.scar } }; },
   };
   window.PS = Object.assign(window.PS || {}, { DriftPlay });
 })();

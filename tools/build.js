@@ -7,9 +7,9 @@ const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
-const SRC = ['config.js', 'sim.js', 'replay.js', 'stages.js', 'icons.js', 'storage.js', 'audio.js', 'leaderboard.js', 'render.js', 'drift.js', 'drift-world.js', 'drift-view.js', 'drift-play.js', 'main.js'];
+const SRC = ['config.js', 'sim.js', 'replay.js', 'stages.js', 'icons.js', 'storage.js', 'audio.js', 'leaderboard.js', 'render.js', 'drift.js', 'drift-sky.js', 'drift-eras.js', 'drift-pen.js', 'drift-lands.js', 'drift-lands2.js', 'drift-finds.js', 'drift-space.js', 'drift-world.js', 'drift-view.js', 'drift-sound.js', 'drift-play.js', 'drift-museum.js', 'main.js'];
 const EXTRA = ['icon.svg', 'icon-512.png', 'og.png', 'manifest.webmanifest', 'sw.js', 'privacy.html', 'CREDITS.txt'];
-const ASSETS = ['fonts/oxanium.woff2', 'fonts/OFL.txt', 'fx/swirl.png', 'fx/sigil.png', 'fx/compass.png', 'fx/eclipse.png', 'fx/reactor.png', 'ships/dart.png', 'ships/needle.png', 'ships/manta.png', 'ships/flint.png', 'ships/rocket.png', 'ships/lancer.png', 'ships/talon.png', 'ships/warden.png', 'sfx/boom.mp3', 'sfx/field.mp3',
+const ASSETS = ['fonts/oxanium.woff2', 'fonts/OFL.txt', 'fx/swirl.png', 'fx/sigil.png', 'fx/compass.png', 'fx/eclipse.png', 'fx/reactor.png', 'fx/lens.svg', 'ships/dart.png', 'ships/needle.png', 'ships/manta.png', 'ships/flint.png', 'ships/rocket.png', 'ships/lancer.png', 'ships/talon.png', 'ships/warden.png', 'ships/voyager.svg', 'sfx/boom.mp3', 'sfx/field.mp3',
   'music/orbital.mp3', 'music/synthwave.mp3', 'music/portal.mp3', 'music/spacelife.mp3', 'music/prowler.mp3', 'music/boss.mp3', 'music/midnight.mp3', 'music/echoes.mp3', 'music/drift.mp3', 'music/drift-over.mp3'].map((f) => 'assets/' + f);
 const ZIP = 'past-self-web.zip';
 const LIMITS = { files: 1500, bytes: 20 * 1024 * 1024 };

@@ -44,6 +44,8 @@
       if (!seen.has(w) || Math.abs(w.x - x) > 44 || y < w.top - 16 || y > w.bottom + 16) continue;
       sum += need(Math.max(0, w.gap - Math.abs(y - w.y)), 26) * 3;
     }
+    const hole = sim.space && sim.space.kind === 'hole' ? sim.space : null;
+    if (hole && Math.abs(hole.x - x) < hole.r + 40) { const dx = hole.x - x, dy = hole.cy - y; sum += need(Math.sqrt(dx * dx + dy * dy) - hole.r, 44) * 3; }
     for (const q of sim.traps) if (!q.hit && seen.has(q) && Math.abs(q.x - x) < 40) sum += need(Math.abs(q.y - y), 40) * 0.5;
     return sum * scale;
   }
@@ -63,13 +65,20 @@
       if (v > best) { best = v; to = o.y; }
     };
     for (const g of sim.gems) if (!g.taken) see(g, g.type === 'gem' ? 1 : 2);
-    for (const s of sim.shards) if (!s.taken) see(s, (sim.lights < sim.maxLights ? 1.1 : 0.55) * greed);
+    if (sim.keen !== false) for (const f of sim.frames) if (!f.taken && !f.waiting) {
+      const dx = f.x - sim.x;
+      if (dx > 4 && dx < 1500 && Math.abs(f.y - sim.y) / (dx / sim.spd) < 300) { const v = 3.2 / (0.25 + dx / 900); if (v > best) { best = v; to = f.y; } }
+    }
+    const q = sim.cross;
+    if (q && q.kind === 'rings') { best = Math.max(best, 1.2); to = to === null || Math.abs(to - sim.gapAt(q, sim.x + 60)) > sim.gapWide(q, sim.x + 60) - 60 ? sim.gapAt(q, sim.x + 60) : to; }
+    if (q && q.kind === 'sling' && q.x > sim.x && q.x - sim.x < 1000) { best = 2; to = sim.planetY(q, q.x) - q.dir * (q.r + 90); }
+    for (const s of sim.shards) if (!s.taken && !s.veiled) see(s, (sim.lights < sim.maxLights ? 1.1 : 0.55) * greed);
     for (const g of sim.gates) if (!g.done) { const near = Math.abs(g.y1 - sim.y) < Math.abs(g.y2 - sim.y) ? g.y1 : g.y2; see({ x: g.x, y: near }, 3); }
     return to;
   }
 
   function think(sim, opt, queue) {
-    const look = opt.look, goal = wish(sim, look, opt.greed), wait = opt.lag * D.DT, seen = notice(sim, opt.mind);
+    const look = opt.look, goal = wish(sim, look, opt.greed), drag = sim.drag || 0, wait = opt.lag * D.DT, seen = notice(sim, opt.mind);
     let best = -1e9, pick = 0, y0 = sim.y, v0 = sim.vy;
     for (const q of queue) { v0 += (q * D.VY - v0) * D.GLIDE; y0 += v0 * D.DT; }
     y0 = Math.max(D.EDGE, Math.min(D.H - D.EDGE, y0));
@@ -82,7 +91,7 @@
         if (left <= 0) y = sim.y + (y0 - sim.y) * (t / wait);
         else {
           const slide = v0 * 0.15 * Math.min(1, left / 0.15), move = D.VY * 0.95 * Math.max(0, left - 0.13), dy = target - y0 - slide;
-          y = y0 + slide + (Math.abs(dy) < move ? dy : dy < 0 ? -move : move);
+          y = y0 + slide + drag * 0.5 * Math.min(left, 0.6) + (Math.abs(dy) < move ? dy : dy < 0 ? -move : move);
         }
         cost += risk(sim, seen, sim.x + sim.spd * t, y, t, sim.y, 1.7 - t / look);
       }

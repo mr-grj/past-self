@@ -226,7 +226,8 @@
   };
 
   const Sfx = {
-    init, sleep,
+    init, sleep, tone, noise,
+    desk() { return ctx && !asleep && ctx.state !== 'closed' ? { ctx, master, noise: noiseBuf, muted } : null; },
     setMuted(m) { muted = m; applyGain(); },
     setKey(k) { eraKey = Math.max(-12, Math.min(12, k | 0)); retune(); },
     gem(chain) {
