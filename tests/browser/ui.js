@@ -1430,12 +1430,15 @@ test('kill-cam shows the move that got you, and a tap skips it', async (cfg) => 
   return p;
 }, { timeout: 60000 });
 
+const lateDay = () => 24 - new Date().getUTCHours() - new Date().getUTCMinutes() / 60 < 3;
 test('daily medals: the next target on the button, a medal on the over screen', async (cfg) => {
   const p = await open(cfg, Object.assign({}, base, { name: 'Me' }), '?mocklb=12&lat=20');
-  await until(p, () => / for bronze$/.test(document.getElementById('daily-sub').textContent), null, 10000);
-  const par = (await save(p)).daily.par;
+  await until(p, () => JSON.parse(localStorage.getItem('pastself.v1')).daily.par.length === 3, null, 10000);
+  const par = (await save(p)).daily.par, late = /^\d+[hm] left$/;
   check(par.length === 3 && par[0] < par[1] && par[1] < par[2], 'targets computed and saved: ' + par);
-  check((await txt(p, '#daily-sub')) === `${par[0].toLocaleString('en-US')} for bronze`, 'button shows the first target: ' + (await txt(p, '#daily-sub')));
+  const first = `${par[0].toLocaleString('en-US')} for bronze`;
+  check(await until(p, ([t, l]) => { const now = document.getElementById('daily-sub').textContent; return l ? /^\d+[hm] left$/.test(now) : now === t; }, [first, lateDay()], 4000), 'the first target, or the time when the day is nearly over');
+  if (!lateDay()) check(!late.test(await txt(p, '#daily-sub')), 'no clock while there is time');
   check(!(await p.locator('#daily-medal').isVisible()), 'no medal before one is won');
   check(/^Daily \d+, .+, \d+[hm] left$/.test(await p.getAttribute('#btn-daily', 'aria-label')), 'the number and the time left are there for screen readers');
   await noOverflow(p);
@@ -1464,7 +1467,8 @@ test('daily medals: every state of the button, and the count in records', async 
     if (p) { check(!p.errors.length, p.errors.join()); await close(p); }
     p = await open(cfg, Object.assign({}, base, { name: 'Me', daily: { day: FX.day, best: [0, 500, 1043, 2000][m], medal: m, par }, dailyMedals: [12, 5, 1] }), '?mocklb=12&lat=20');
     await vis(p, '#menu');
-    check((await txt(p, '#daily-sub')).trim() === lines[m], `medal ${m}: ` + (await txt(p, '#daily-sub')));
+    const sub = (await txt(p, '#daily-sub')).trim();
+    check(sub === lines[m] || (m === 0 && lateDay() && /^\d+[hm] left$/.test(sub)), `medal ${m}: ${sub}`);
     check((await p.getAttribute('#daily-medal', 'class')) === (m ? `m${m}` : 'hidden') && (await p.locator('#daily-medal').isVisible()) === m > 0, 'medal on the calendar: ' + (await p.getAttribute('#daily-medal', 'class')));
     await noOverflow(p);
     await shot(p, `menu-medal-${m}`);
@@ -1925,6 +1929,7 @@ test('icons: one set everywhere, all of them drawn, no font symbols left', async
       for (const u of document.querySelectorAll('use')) {
         const t = document.querySelector(u.getAttribute('href'));
         if (!t) { out.push('missing ' + u.getAttribute('href')); continue; }
+        if (u.closest('.hidden')) continue;
         const b = u.closest('svg').getBoundingClientRect();
         if (b.width && (b.width < 8 || !u.getBBox().width)) out.push('empty ' + u.getAttribute('href'));
       }

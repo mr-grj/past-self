@@ -154,7 +154,7 @@ b.y { color: var(--yellow); } b.r { color: var(--ghost); }
 .modes .btn { position: relative; gap: 0; min-width: 0; height: 31cqw; padding: 0; color: #fff; letter-spacing: 0; }
 .modes .art { width: 21.7cqw; height: 14.5cqw; margin-bottom: 1.7cqw; }
 .modes .mode-title { font-size: 4.5cqw; line-height: 1; letter-spacing: 0.05em; }
-.modes small { display: flex; align-items: center; gap: 4px; margin-top: 1.7cqw; font-size: max(10.5px, 3.35cqw); font-weight: 700; line-height: 1; white-space: nowrap; }
+.modes small { display: flex; align-items: center; gap: 4px; margin-top: 1.7cqw; font-size: max(10px, 3.3cqw); font-weight: 700; line-height: 1; letter-spacing: -0.015em; white-space: nowrap; }
 .modes small .ic { width: 1.15em; height: 1.15em; }
 .mode-daily { background: linear-gradient(180deg, #a58bff, #7a5cf0); box-shadow: 0 5px 0 #4a34a3; }
 .mode-drift { background: linear-gradient(100deg, #35206e, #84408f 52%, #e07a5a); box-shadow: 0 5px 0 #3b1c55; }
