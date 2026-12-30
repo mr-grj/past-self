@@ -70,9 +70,9 @@
       if (dx > 4 && dx < 1500 && Math.abs(f.y - sim.y) / (dx / sim.spd) < 300) { const v = 3.2 / (0.25 + dx / 900); if (v > best) { best = v; to = f.y; } }
     }
     const q = sim.cross;
-    if (q && q.kind === 'rings') { best = Math.max(best, 1.2); to = to === null || Math.abs(to - sim.gapAt(q, sim.x + 60)) > sim.gapWide(q, sim.x + 60) - 60 ? sim.gapAt(q, sim.x + 60) : to; }
-    if (q && q.kind === 'sling' && q.x > sim.x && q.x - sim.x < 1000) { best = 2; to = sim.planetY(q, q.x) - q.dir * (q.r + 90); }
-    for (const s of sim.shards) if (!s.taken && !s.veiled) see(s, (sim.lights < sim.maxLights ? 1.1 : 0.55) * greed);
+    if (q && q.kind === 'rings') { if (to === null) to = sim.gapAt(q, sim.x + 60); }
+    if (q && q.kind === 'sling' && q.x > sim.x && q.x - sim.x < 1000) { best = 0.3; to = sim.planetY(q, q.x) - q.dir * (q.r + 90); }
+    for (const s of sim.shards) if (!s.taken && (!s.veiled || s.x - sim.x < 300)) see(s, (sim.lights < sim.maxLights ? (sim.cross ? 1.6 : 1.1) : 0.55) * greed);
     for (const g of sim.gates) if (!g.done) { const near = Math.abs(g.y1 - sim.y) < Math.abs(g.y2 - sim.y) ? g.y1 : g.y2; see({ x: g.x, y: near }, 3); }
     return to;
   }

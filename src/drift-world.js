@@ -49,11 +49,12 @@
       this.cancel();
       for (const id of keep) if (id) this.want(id);
     },
-    leg(era, spot) {
-      if (spot === 3) return 'x' + era;
-      if (spot === -1) return 'x' + (era - 1);
-      return this.places[era][spot].id;
+    leg(age, spot) {
+      if (spot === 3) return 'x' + (age % 8);
+      if (spot === -1) return 'x' + ((age + 7) % 8);
+      return this.places[age % this.places.length][spot].id;
     },
+    nearby(at, id) { return at.age + ((Eras.SPOT[id].era - at.era + 12) % 8) - 4; },
     want(id) {
       const s = this.sets.get(id);
       if ((s && !s.stale) || this.jobs.some((j) => j.id === id)) return;
@@ -102,7 +103,7 @@
     },
 
     follow(at, dt, sim) {
-      const a = this.leg(at.era, at.spot), b = at.f > 0 ? this.leg(at.era, at.next) : '', move = dt / 1.9;
+      const a = this.leg(at.age, at.spot), b = at.f > 0 ? this.leg(at.age, at.next) : '', move = dt / 1.9;
       this.want(a); if (b) this.want(b);
       if (this.from === a && (!this.to || this.to === b || !b)) {
         if (b) this.to = b;
@@ -115,12 +116,12 @@
       } else if (this.from === b && !this.to) { this.to = this.from; this.from = a; this.mix = this.ready(a) ? 1 : 0; if (!this.ready(a)) { this.from = b; this.to = ''; } }
       else if (this.ready(a)) { this.from = a; this.to = ''; this.mix = 0; }
       this.at = at;
-      const reach = Math.max(at.spot, at.f > 0 ? at.next : at.spot) + 1, soon = reach < 3 ? this.leg(at.era, reach) : at.era === 7 ? '' : reach === 3 ? 'x' + at.era : this.places[at.era + 1][0].id;
+      const reach = Math.max(at.spot, at.f > 0 ? at.next : at.spot) + 1, soon = reach < 4 ? this.leg(at.age, reach) : this.leg(at.age + 1, 0);
       if (soon) this.want(soon);
       for (const id of this.sets.keys()) if (id !== a && id !== b && id !== soon && id !== this.from && id !== this.to && this.far(id, at, sim)) { this.drop(this.sets.get(id)); this.sets.delete(id); }
     },
     far(id, at, sim) {
-      const back = at.spot > 0 ? this.leg(at.era, at.spot - 1) : at.spot === 0 && at.era > this.base ? 'x' + (at.era - 1) : at.spot === -1 ? this.places[at.era - 1][2].id : '';
+      const back = at.spot > 0 ? this.leg(at.age, at.spot - 1) : at.spot === 0 && at.age > this.base ? this.leg(at.age, -1) : at.spot === -1 ? this.leg(at.age - 1, 2) : '';
       if (id !== back) return true;
       return sim.x > (at.spot === 3 ? at.from + 3 * at.part : at.spot === -1 ? at.from - 620 : at.from + at.spot * at.part) + KEEP;
     },
@@ -135,7 +136,7 @@
 
     along(id, view) {
       if (id[0] === 'x') return 0;
-      const p = Eras.SPOT[id], list = this.places[p.era], [x0, part] = view.sim.spotX(p.era, list.indexOf(p));
+      const age = Math.max(this.base, this.nearby(this.at, id)), list = this.places[age % this.places.length], [x0, part] = view.sim.spotX(age, list.indexOf(Eras.SPOT[id]));
       return (view.x - x0) / part;
     },
     sky(g, id, a, tilt, along, view) {

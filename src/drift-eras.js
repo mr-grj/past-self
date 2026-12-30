@@ -136,7 +136,8 @@
     { id: 'sling', name: 'Slingshot at Jupiter', icon: 'sling', tell: 'Pass behind the planet to leave faster, in front to leave slower', label: 'FACT', fact: 'Pioneer 10 more than doubled its speed by flying behind Jupiter. Jupiter slowed down by almost nothing.', src: 'NASA and the American Journal of Physics', scale: 'A real flyby takes days.' },
     { id: 'dark', name: 'The lights go out', icon: 'dark', tell: 'Big bright stars burn out first. Small ones last far longer', label: 'FORECAST', fact: 'The last ordinary stars should fade about 100 trillion years from now. The universe is nearly 14 billion years old.', src: 'University of Michigan and NASA', scale: 'New stars will still be born for a long time. We only show the old ones leaving.' },
   ];
-  const WORMHOLE = { name: 'Wormhole', label: 'THEORY', text: 'The maths allows a tunnel like this. Nobody has ever found one' };
+  const WORMHOLE = { id: 'worm', name: 'Wormhole', icon: 'worm', label: 'THEORY', text: 'The maths allows a tunnel like this. Nobody has ever found one', tell: 'THEORY: nobody has found one. Ours leads back to the start', fact: 'A wormhole would look like a ball with another sky inside. Nobody has ever found one.', src: 'NASA and the American Journal of Physics', scale: 'The maths says it would snap shut before you got through. We hold it open for the story.' };
+  CROSS.push(WORMHOLE);
   const LABELS = [['FACT', 'We have the evidence.'], ['THEORY', 'The maths works, nobody has seen it.'], ['FORECAST', 'What scientists expect.']];
 
   const ALL = FINDS.flatMap((list, era) => list.map((f) => Object.assign(f, { era, place: PLACES[era][f.at] })));
@@ -161,22 +162,25 @@
   function between(a, b, f) {
     if (!b || a === b || f <= 0) return yearText(a);
     if (f >= 1) return yearText(b);
+    if (a.on !== undefined && b.on === undefined) return f < 0.5 ? ahead(Math.log10(a.on) * (1 - 2 * f)) : yearText({ y: NOW - 10 ** (Math.log10(NOW - b.y) * (2 * f - 1)) });
     if (b.on !== undefined) { const from = a.on === undefined ? 0 : Math.log10(a.on), to = Math.log10(b.on); return ahead(from + (to - from) * f); }
     if (a.y < -1e5) { const from = Math.log10(NOW - a.y), to = Math.log10(NOW - b.y), v = NOW - 10 ** (from + (to - from) * f); return yearText({ y: v }); }
     return dated(a.y + (b.y - a.y) * f || 1);
   }
 
-  function plan(seed, found, been, novice) {
-    const rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
-    return ERA.map((era, e) => {
-      const list = FINDS[e], roll = [rng(), rng(), rng(), rng(), rng(), rng()], open = list.filter((f) => !found[f.id]), shy = list.filter((f) => !(found[f.id] & 2));
-      const pool = open.length ? open : shy.length ? shy : list, first = FIND[era.first];
-      const find = novice && open.includes(first) ? first : pool[Math.floor(roll[0] * pool.length)];
-      let spots = novice ? era.best.slice() : [0, 1, 2, 3, 4].map((i) => [roll[1 + i] + (been.includes(PLACES[e][i].id) ? 0.45 : 0), i]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((q) => q[1]);
+  function plan(seed, found, been, novice, laps) {
+    const rng = mulberry32((seed ^ 0x9e3779b9) >>> 0), used = new Set(), flown = new Set();
+    return Array.from({ length: ERA.length * (laps || 1) }, (_, age) => {
+      const e = age % ERA.length, era = ERA[e], lap = Math.floor(age / ERA.length);
+      const list = FINDS[e], roll = [rng(), rng(), rng(), rng(), rng(), rng()], left = list.filter((f) => !used.has(f.id)), all = left.length ? left : list, open = all.filter((f) => !found[f.id]), shy = all.filter((f) => !(found[f.id] & 2));
+      const pool = open.length ? open : shy.length ? shy : all, first = FIND[era.first];
+      const find = novice && !lap && open.includes(first) ? first : pool[Math.floor(roll[0] * pool.length)];
+      let spots = novice && !lap ? era.best.slice() : [0, 1, 2, 3, 4].map((i) => [roll[1 + i] + (been.includes(PLACES[e][i].id) ? 0.45 : 0) + (flown.has(PLACES[e][i].id) ? 1 : 0), i]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((q) => q[1]);
       if (e === 7 && !spots.includes(4)) spots[2] = 4;
       if (!spots.includes(find.at)) spots[spots[1] === 4 && e === 7 ? 0 : 1] = find.at;
       spots = [...new Set(spots)].sort((a, b) => a - b);
-      return { era: e, spots, places: spots.map((i) => PLACES[e][i]), find, fresh: !found[find.id], quest: { slot: spots.indexOf(find.at), id: find.id, fresh: !found[find.id] } };
+      used.add(find.id); for (const i of spots) flown.add(PLACES[e][i].id);
+      return { era: e, age, spots, places: spots.map((i) => PLACES[e][i]), find, fresh: !found[find.id], quest: { slot: spots.indexOf(find.at), id: find.id, fresh: !found[find.id] } };
     });
   }
 

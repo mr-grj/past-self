@@ -35,6 +35,7 @@
       <div id="d-where" class="d-where"></div>
       <div id="d-lights" class="d-row" role="img"><span class="d-name">LIGHTS</span><span id="d-pips" class="d-pips"></span><span class="d-fill"><i id="d-spark"></i></span></div>
       <div id="d-back" class="d-row d-back hidden"><svg class="ic" aria-hidden="true"><use href="#i-ghost"/></svg><b id="d-back-n">0</b><span class="d-name">COMING BACK<em> AFTER THE GATE</em></span></div>
+      <div id="d-sweep" class="d-row d-sweep hidden"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6 11.8 8 8 13.4 4.2 8z" fill="#ffb45c"/></svg><b id="d-sweep-n"></b><span id="d-sweep-say" class="d-name"></span></div>
       <div id="d-quest" class="d-quest" role="status"><canvas id="d-quest-pic" width="132" height="104" aria-hidden="true"></canvas><span><small id="d-quest-tag">FIND</small><b id="d-quest-name"></b></span></div>
       <div id="d-powers" class="d-powers"></div>
     </div>
@@ -133,7 +134,7 @@
         </button>
         <button id="btn-drift" data-tip="No end, no rush" class="btn big drift mode">
           <span class="mode-title">DRIFT</span>
-          <small>Endless and calm</small>
+          <small id="drift-sub">Endless and calm</small>
           <span id="drift-best" class="mode-chip"></span>
         </button>
       </div>
@@ -369,7 +370,7 @@
       <div id="fl-stats" class="fl-stats"></div>
       <div id="fl-finds" class="fl-finds hidden"><small id="fl-finds-head" class="fl-finds-head"></small><div id="fl-finds-row" class="fl-finds-row"></div><div class="fl-find"><b id="fl-find-name"></b><p id="fl-find-fact"></p></div></div>
       <ul id="fl-news" class="news hidden" aria-label="Unlocked"></ul>
-      <button id="btn-fl-again" data-tip="One more. Just one." class="btn big drift">FLY AGAIN</button>
+      <button id="btn-fl-again" data-tip="One more. Just one." class="btn big drift">FLY AGAIN<small id="fl-next"></small></button>
       <div class="acts">
         <button id="btn-fl-museum" data-tip="Everything you found" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-museum"/></svg><span>MUSEUM</span></button>
         <button id="btn-fl-menu" data-tip="Back to the menu" class="btn sec"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span>MENU</span></button>

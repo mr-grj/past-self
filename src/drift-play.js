@@ -40,7 +40,7 @@
     ['undo', 'A HIT', 'Time rewinds, you try again'],
     ['shard', 'NEW LIGHT', 'From shards and close calls'],
     ['hit', 'THE END', 'A hit with no lights left'],
-    ['gate', 'GATE', 'Ends a stretch, gives a perk'],
+    ['gate', 'GATE', 'Pick help for what is NEXT'],
     ['frame', 'FRAME', 'Fly through it to take the picture'],
     ['radar', 'RADAR', 'Everything ahead of you'],
     ['arrow', 'ARROWS', 'Danger about to arrive'],
@@ -54,14 +54,15 @@
     line: ['path', 'THIS IS THE PATH YOU JUST FLEW', () => 'Past yous fly back along it. Do not touch them'],
     hit: ['undo', 'HIT: 1 LIGHT LOST', () => 'Time rewinds and you fly that part again'],
     frame: ['frame', 'FLY THROUGH THE FRAME', () => 'It takes a picture of it for your museum'],
+    guest: ['past', 'A PAST YOU IS COMING TOO', () => 'Fly through when it is close, and it stays in the picture'],
     close: ['light', 'CLOSE CALL', () => 'Near misses and shards fill the bar for a new light'],
   };
   const SILENT = new Proxy({}, { get: () => () => {} });
-  const DYING = 1.5, LOG_MAX = 2400;
+  const DYING = 1.5, LOG_MAX = 2400, LAPS = 4;
 
   const metres = (x) => Math.floor(x / 10), say = (n) => n.toLocaleString();
   const TALK = { list: [], left: 0, gap: 0, now: '' };
-  const S = { on: false, phase: '', sim: null, pilot: null, look: null, acc: 0, hold: 0, slow: 0, lit: 0, heat: 0, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', met: new Set(), draw: 0, dist: 0, leftFull: -1e9, times: [], host: null, plan: null, at: {}, leg: '', been: [], got: [], facts: [], over: new Set(), quest: null, year: '', tickAt: 0, base: 0 };
+  const S = { on: false, phase: '', sim: null, pilot: null, look: null, acc: 0, hold: 0, slow: 0, lit: 0, heat: 0, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', met: new Set(), draw: 0, dist: 0, leftFull: -1e9, times: [], host: null, plan: null, at: {}, leg: '', been: [], got: [], facts: [], over: new Set(), legs: new Set(), quest: null, year: '', tickAt: 0, base: 0 };
 
   function begin(opts) {
     const d = Save.data, dr = d.drift, spot = opts.place && Eras.SPOT[opts.place], base = spot ? spot.era : opts.era || 0;
@@ -70,13 +71,14 @@
     S.look = { skin: Save.skin() || SKINS[0], ghost: (Save.ghost() || GHOSTS[0]).color, form: Save.ship() || SHIPS[0] };
     V.ghostCol = S.look.ghost; V.calm = !d.shake;
     V.resize(); V.reset();
+    const skilled = Save.findCount() >= 2;
     const seed = opts.seed === undefined ? (Math.random() * 2 ** 32) >>> 0 : opts.seed;
-    S.plan = Eras.plan(seed, dr.found, dr.been, !dr.flights); S.held = Save.findCount();
+    S.plan = Eras.plan(seed, dr.found, dr.been, !dr.flights, LAPS); for (const q of S.plan) q.quest.close = skilled; S.held = Save.findCount();
     if (spot && !S.plan[base].places.includes(spot)) aim(S.plan[base], spot);
-    const s = S.sim = new Drift(seed, { from: opts.from || 1, free: !!opts.free, brisk: dr.flights >= 3 && dr.open >= 2, era: base, quests: S.plan.map((q) => q.quest) });
+    const s = S.sim = new Drift(seed, { from: opts.from || 1, free: !!opts.free, brisk: dr.flights >= 3 && dr.open >= 2, era: base, known: Object.keys(dr.seen).filter((id) => dr.seen[id] >= 2), quests: S.plan.map((q) => q.quest) });
     s.px = s.x; s.py = s.y; s.drain();
     Object.assign(S, { phase: 'fly', pilot: opts.pilot || null, acc: 0, hold: 0, heat: 0.1, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', draw: 0, leg: '', been: [], got: [], facts: [], quest: null, year: '', base });
-    S.met.clear(); S.over.clear(); Sound.begin();
+    S.met.clear(); S.over.clear(); S.legs.clear(); Sound.begin();
     World.begin(S.plan.map((q) => q.places), base); settle(); song();
     V.look(s, s.x, s.y, 0, true); V.best = base ? 0 : dr.best * 10;
     $('d-perks').innerHTML = $('d-powers').innerHTML = ''; $('d-dist').textContent = '0';
@@ -105,36 +107,38 @@
     Music.arm();
   }
   function settle() {
-    const s = S.sim, at = s.where(s.x, S.at), id = World.leg(at.era, at.f > 0.5 ? at.next : at.spot);
+    const s = S.sim, at = s.where(s.x, S.at), id = World.leg(at.age, at.f > 0.5 ? at.next : at.spot);
     World.now(id); World.from = id; World.to = ''; World.mix = 0; World.follow(at, 0, s);
   }
-  const placeOf = (at) => { const spot = at.f > 0.5 ? at.next : at.spot; return spot >= 0 && spot < 3 ? S.plan[at.era].places[spot] : null; };
+  const planOf = (age) => S.plan[age % S.plan.length];
   function yearOf(at) {
-    const list = S.plan[at.era].places, side = (era, i) => S.plan[era].places[i];
-    if (at.spot === -1 || (at.next === 0 && at.spot === 3)) return Eras.between(side(at.era - 1, 2), list[0], at.roll);
-    if (at.next === 3) return at.era < 7 ? Eras.between(list[2], side(at.era + 1, 0), at.roll) : Eras.yearText(list[2]);
+    const list = planOf(at.age).places, side = (age, i) => planOf(age).places[i];
+    if (at.spot === -1 || (at.next === 0 && at.spot === 3)) return Eras.between(side(at.age - 1, 2), list[0], at.roll);
+    if (at.next === 3) return Eras.between(list[2], side(at.age + 1, 0), at.roll);
     return Eras.between(list[at.spot], list[at.next], at.f);
   }
+  const heading = (p, first) => [p.name, `${first ? `${Eras.ERA[p.era].name.toUpperCase()} · ` : ''}${Eras.yearText(p).toUpperCase()}`, World.TINTS[p.era][0]];
   function arrive(s) {
-    const at = s.where(s.x, S.at), spot = at.f > 0.6 ? at.next : at.spot, id = World.leg(at.era, spot);
+    const at = s.where(s.x, S.at), spot = at.f > 0.6 ? at.next : at.spot, id = World.leg(at.age, spot);
     if (id === S.leg) return;
     const had = S.leg; S.leg = id;
     if (id[0] === 'x') { if (S.quest && S.quest.state !== 'got') ask(null); return; }
-    const p = Eras.SPOT[id], first = spot === 0;
-    if (s.rewinding || S.been.includes(id)) return;
-    S.been.push(id);
-    V.title(p.name, first ? `${Eras.ERA[at.era].name.toUpperCase()} · ${Eras.yearText(p).toUpperCase()}` : Eras.yearText(p).toUpperCase(), World.TINTS[at.era][0]);
+    const p = Eras.SPOT[id], first = spot === 0, key = `${at.age}/${id}`;
+    if (s.rewinding || S.legs.has(key)) return;
+    S.legs.add(key); if (!S.been.includes(id)) S.been.push(id);
+    V.title(...heading(p, first));
+    S.soon = first || spot === 1 ? heading(planOf(at.age).places[spot + 1]) : heading(planOf(at.age + 1).places[0], true); S.soonAt = 3;
     if (had) Sound.arrive();
     Sound.place(id);
   }
   function look(s) {
     if (S.quest || !S.leg || S.leg[0] === 'x' || s.rewinding) return;
-    const p = Eras.SPOT[S.leg]; if (!S.over.has(p.era)) quest(p.era, S.plan[p.era].places.indexOf(p));
+    const p = Eras.SPOT[S.leg], age = Math.max(S.base, World.nearby(s.where(s.x, S.at), S.leg)); if (!S.over.has(age)) quest(age, planOf(age).places.indexOf(p));
   }
-  function quest(era, spot) {
-    const q = S.plan[era];
-    if (q.quest.slot < spot) { S.over.add(era); return; }
-    ask({ id: q.find.id, era, state: q.fresh ? 'find' : 'again' });
+  function quest(age, spot) {
+    const q = planOf(age);
+    if (q.quest.slot < spot) { S.over.add(age); return; }
+    ask({ id: q.find.id, age, state: q.fresh ? 'find' : 'again' });
   }
   function ask(q) {
     S.quest = q;
@@ -142,7 +146,7 @@
     el.classList.toggle('on', !!q);
     if (!q) return;
     el.classList.toggle('got', q.state === 'got');
-    $('d-quest-tag').textContent = q.state === 'got' ? (q.bomb ? 'PAST YOU IS IN IT TOO' : 'IN YOUR MUSEUM') : q.state === 'again' ? 'FIND AGAIN' : 'FIND';
+    $('d-quest-tag').textContent = q.state === 'got' ? (q.bomb ? 'PAST YOU IS IN IT TOO' : 'IN YOUR MUSEUM') : q.state === 'again' ? (Save.data.drift.found[q.id] & 2 ? 'FIND AGAIN' : 'NOW WITH PAST YOU') : 'FIND';
     $('d-quest-name').textContent = Eras.FIND[q.id].name.toUpperCase();
     const c = $('d-quest-pic'), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
     V.corners(g, c.width / 2, c.height / 2, c.width / 2 - 4, c.height / 2 - 4, 16, 4, '#ffffff'); Finds.draw(g, q.id, c.width / 2, c.height / 2, c.width * 0.86, '#e2ddf6', '#12101f');
@@ -172,10 +176,10 @@
   function meet(id, at) {
     if (S.met.has(id)) return;
     S.met.add(id);
-    if (known(id) >= 2) return;
+    const it = ITEM[id], bad = it.kind === 'avoid', name = bad ? `AVOID: ${it.name}` : it.name, old = known(id) >= 2;
+    if (at && (!old || S.sim.leadOf(S.sim.n) === id)) V.say(at, it.name, bad ? V.DANGER : it.color);
+    if (old) return;
     learn(id);
-    const it = ITEM[id], bad = it.kind === 'avoid', name = bad ? `AVOID: ${it.name}` : it.name;
-    if (at) V.say(at, it.name, bad ? V.DANGER : it.color);
     tell(id, name, it.text, bad ? '#ff8a80' : it.color);
   }
   function spot(s) {
@@ -186,7 +190,7 @@
       for (const q of list) if (q.x < edge && q.x > s.x + 60 && q.y > 0 && Math.abs(q.y - V.camY) < V.vh / 2 - 60 && (!ok || ok(q))) { meet(id, q); return; }
     };
     const line = s.n > 1 && !s.cross && s.lineOf(s.n - 1);
-    for (const q of s.frames) if (!q.waiting && !q.taken && q.x < V.camX + V.vw * 1.3 && q.x > s.x + 200) teach('frame');
+    for (const q of s.frames) if (!q.waiting && !q.taken && q.x < V.camX + V.vw * 1.3 && q.x > s.x + 200) { teach('frame'); if (q.close) teach('guest'); }
     if (s.cross) return;
     if (line && s.x > s.line.x0 + 420) teach('line');
     if (line) see('shard', s.shards, (q) => !q.taken);
@@ -194,7 +198,7 @@
     see('clock', s.clocks); see('amber', s.ambers); see('wall', s.walls); see('mirror', s.mirrors, (q) => q.axis > 0);
     for (const q of s.traps) if (!q.hit) see(q.type, [q]);
     for (const q of s.gems) if (!q.taken && !S.met.has(q.twin ? 'fork' : q.type)) see(q.twin ? 'fork' : q.type, [q]);
-    for (const q of s.gates) if (q.x < edge && q.x > s.x + 60) meet('gate', { x: q.x, y: q.y2, r: 44 });
+    for (const q of s.gates) if (q.x < edge && q.x > s.x + 60) meet('gate', { x: q.x, y: q.y1, r: 44 });
   }
 
   const light = () => { S.lit = 2.2; $('dhud').classList.add('lit'); };
@@ -209,6 +213,7 @@
       V.burst(e.x, e.y, c, 26, 320, 0.8, 5, 160); V.ring(e.x, e.y, c, 16, 210, 0.7, 5); V.pop(c, 0.14); V.float(s.x + 60, s.y - 56, ITEM[e.power].name, c, 20);
       fx[{ truce: 'revive', leap: 'warp' }[e.power] || e.power]();
     },
+    gift(e, s, fx) { const c = V.COL[e.power]; V.ring(s.x, s.y, c, 16, 210, 0.7, 5); V.pop(c, 0.14); V.float(s.x + 60, s.y - 56, ITEM[e.power].name, c, 20); fx[{ truce: 'revive', leap: 'warp' }[e.power] || e.power](); light(); },
     erase(e) { V.float(e.x, e.y - 30, '1 PAST YOU GONE', V.COL.rewind, 16); V.burst(e.x, e.y, S.look.ghost, 16, 190, 0.6, 4); V.ring(e.x, e.y, V.COL.rewind, 8, 70, 0.5, 3); },
     fade(e) { V.burst(e.x, e.y, S.look.ghost, 8, 120, 0.5, 3); },
     ally(e) { V.ring(e.x, e.y, V.COL.truce, 8, 60, 0.5, 3); },
@@ -220,16 +225,17 @@
     shaken(e, s, fx) { V.float(s.x, s.y - 50, 'SHAKEN OFF', '#ffffff', 18); fx.pass(); },
     wrap(e, s, fx) {
       V.burst(e.x, e.from, V.COL.warp, 16, 260, 0.6, 5); V.ring(e.x, e.y, V.COL.warp, 10, 120, 0.6, 4); V.pop(V.COL.warp, 0.1); fx.wrap();
-      s.py = s.y; V.camY += Math.sign(s.y - e.from) * Math.min(Math.abs(s.y - e.from), Math.max(0, D.H + 140 - V.vh));
+      s.py = s.y; V.camY += Math.sign(s.y - e.from) * Math.min(Math.abs(s.y - e.from), V.slack);
       if (S.touch) { S.touch.from = s.y; S.touch.y0 = S.touch.y; }
     },
     gate(e, s, fx) {
       V.ring(e.x, e.y, '#ffffff', 40, 620, 1.1, 5); V.pop('#ffffff', 0.16); Music.lift();
       if (!e.perk) { fx.pass(); return; }
-      const p = V.PERK[e.perk];
-      V.burst(e.x, e.y, V.tint(s), 34, 380, 0.9, 5, 120); V.float(s.x + 40, s.y - 64, p.name, '#ffffff', 22);
-      fx.gate(); fx.perk(); S.host.vibrate(20);
-      tell(p.icon, e.perk === 'light' ? 'HALF A LIGHT' : `${p.name}: YOURS FOR THIS FLIGHT`, e.perk === 'light' ? 'No perks left to give, so the bar fills up instead' : PERK_TEXT[e.perk], '', true);
+      const p = V.PERK[e.perk] || ITEM[e.perk], gift = !V.PERK[e.perk];
+      V.burst(e.x, e.y, V.tint(s), 34, 380, 0.9, 5, 120); V.float(s.x + 40, s.y - 64, p.name, gift ? p.color : '#ffffff', 22);
+      fx.gate(); if (gift && !e.later) fx[{ truce: 'revive', leap: 'warp' }[e.perk] || e.perk](); else fx.perk(); S.host.vibrate(20);
+      if (gift) { tell(e.perk, `${p.name}, TWICE AS LONG`, e.later ? 'It starts when you are back from space' : p.text.replace(/, \ds$/, ''), p.color, true); light(); return; }
+      tell(p.icon, e.perk === 'light' ? 'HALF A LIGHT' : `${p.name}: YOURS FOR THIS FLIGHT`, e.perk === 'light' ? 'The bar for a new light fills up by half' : PERK_TEXT[e.perk], '', true);
       $('d-perks').innerHTML = s.perks.map((id) => `<i role="img" aria-label="${V.PERK[id].name}: ${PERK_TEXT[id]}">${icon(V.PERK[id].icon)}<small>${V.PERK[id].name}</small></i>`).join('');
       light();
     },
@@ -244,7 +250,15 @@
       if (known(id) < 2 && !S.met.has(id)) { S.met.add(id); learn(id); tell(c.icon, c.name.toUpperCase(), c.tell, '#ffe3b8', true, true); if (fact) S.facts.unshift(fact); }
       else if (fact) { const f = Eras.FIND[fact]; tell('frame', `${f.name.toUpperCase()} · ${f.label}`, f.fact, LABEL[f.label], true, true); }
       else V.title(c.name, 'BETWEEN THE ERAS', '#d9d3f5');
+      light();
     },
+    worm(e, s, fx) {
+      const q = s.cross;
+      V.mouth = { x: V.X(q.x), y: V.Y(q.cy), r: q.r * V.s }; V.door = 0.001; V.pop('#d8ccff', 0.3); Music.lift(); S.host.vibrate(30);
+      if (fx !== SILENT) Sound.door();
+      TALK.list.length = 0; tell('worm', `LAP ${s.lap + 2}: TIME STARTS OVER`, 'Your old paths came with you', '#c9b8ff', true);
+    },
+    sweep(e, s, fx) { V.float(s.x + 60, s.y - 60, e.light ? 'ALL OF THEM: A LIGHT BACK' : 'ALL OF THEM: +3 COINS', V.COL.shard, 20); V.ring(s.x, s.y, V.COL.shard, 20, 220, 0.8, 4); V.pop(V.COL.shard, 0.14); fx.gate(); S.host.vibrate(20); light(); },
     sling(e, s, fx) { V.float(s.x + 60, s.y - 60, e.fast ? 'JUPITER FLINGS YOU ON' : 'JUPITER HOLDS YOU BACK', e.fast ? '#5cffb0' : '#c9c2ea', 19); if (e.fast) { fx.warp(); V.pop('#5cffb0', 0.12); } else fx.pass(); },
     shot(e, s, fx) {
       const f = Eras.FIND[e.id];
@@ -253,11 +267,11 @@
       if (fx !== SILENT) Sound.shutter();
       const box = $('d-quest-pic').getBoundingClientRect(); V.snap(e, { x: box.left + box.width / 2 || 40, y: box.top + box.height / 2 || 160, w: box.width || 44 });
       V.pop('#ffffff', 0.2); S.host.vibrate(18);
-      ask({ id: e.id, era: f.era, state: 'got', bomb: e.bomb }); S.quest.until = 6; light();
+      ask({ id: e.id, age: e.age, state: 'got', bomb: e.bomb }); S.quest.until = 6; light();
       if (e.bomb) V.float(e.x, e.y - 74, 'PAST YOU GOT IN THE PICTURE', S.look.ghost, 17);
-      S.met.add('frame'); S.over.add(f.era);
+      S.met.add('frame'); S.over.add(e.age);
     },
-    missed() { S.over.add(S.sim.era); ask(null); },
+    missed(e) { S.over.add(e.age); ask(null); },
     hit(e, s, fx) {
       S.hold = 0.11; V.kick(16); V.pop(S.look.ghost, 0.3); V.ring(e.x, e.y, '#ffffff', 6, 130, 0.5, 5); V.burst(e.x, e.y, Render.skinSolid(S.look.skin), 30, 380, 0.8, 5);
       S.hits.push([e.x, e.y]); fx.zap(); Music.rewind(); S.host.vibrate(30); light();
@@ -304,12 +318,12 @@
 
   function flight() {
     const s = S.sim, t = s.stats;
-    return { held: S.held, from: S.base, been: S.been.slice(), finds: S.got.slice(), bombs: t.bombs, far: metres(s.x), era: s.era, sec: s.liveSec, coins: s.coins, ride: t.bestRide, rings: t.rings, allies: t.allies, steady: t.steady };
+    return { held: S.held, from: S.base, been: S.been.slice(), finds: S.got.slice(), bombs: t.bombs, far: metres(s.x), era: s.reached, sec: s.liveSec, coins: s.coins, ride: t.bestRide, rings: t.rings, allies: t.allies, steady: t.steady };
   }
   function finish() {
     if (S.phase === 'end' || !S.sim) return;
     S.phase = 'end'; S.draw = 0; S.drawn = false; S.endAt = performance.now(); S.touch = null; S.keys = {};
-    const s = S.sim, f = flight(), res = S.host.settle(f), next = Eras.ERA[s.era + 1], left = metres(s.startOf((s.era - S.base + 1) * D.ERA_EVERY + 1)) - f.far, at = s.where(s.x, S.at);
+    const s = S.sim, f = flight(), res = S.host.settle(f), next = s.lap ? null : Eras.ERA[s.era + 1], left = metres(s.startOf((s.age - S.base + 1) * D.ERA_EVERY + 1)) - f.far, at = s.where(s.x, S.at);
     S.dist = f.far; V.card = V.tag = null; V.floats.length = 0;
     $('fl-era').textContent = `${s.cross ? 'BETWEEN THE ERAS' : Eras.ERA[at.era].name.toUpperCase()} · ${yearOf(at).toUpperCase()}`;
     Sound.stop();
@@ -319,10 +333,15 @@
     $('fl-best').textContent = S.base ? `You started from ${Eras.ERA[S.base].from}. Best distance counts from the beginning` : res.best && res.was ? `NEW BEST · ${say(f.far - res.was)} further than ever` : res.best ? 'Your first flight. Now beat it' : next && left > 0 && left < 420 ? `${next.name} was only ${say(left)} away` : `Best ${say(Save.data.drift.best)}`;
     $('fl-best').classList.toggle('up', res.best && res.was > 0);
     showGot();
+    $('fl-next').textContent = Save.nextFlight(nextEra());
     const time = `${Math.floor(s.time / 60)}:${String(Math.floor(s.time % 60)).padStart(2, '0')}`;
     $('fl-stats').innerHTML = [[s.stats.gems, 'gems'], [s.stats.grazes, 'close calls'], [time, 'in the air'], [`+${say(res.earned)}`, 'coins']].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join('');
     S.host.show('flight');
     if (res.best && res.was) setTimeout(() => Sfx.best(), 300); else if (res.news) setTimeout(() => Sfx.coin(), 700);
+  }
+  function nextEra() {
+    const e = Save.data.drift.era + 1, first = Save.data.drift.flights >= 3 && Save.data.drift.open >= 2 ? D.BRISK : D.FIRST, names = Eras.ERA.map((x) => x.from);
+    return { name: e < 8 ? names[e] : '', far: e < 8 ? metres(first + D.SOON + (2 * e - 2) * D.LEN + e * D.CROSS) : 0, names };
   }
   function showGot() {
     const list = S.got.filter((q, i) => S.got.findIndex((x) => x.id === q.id) === i), box = $('fl-finds');
@@ -350,7 +369,7 @@
     const x0 = L[0], x1 = L[L.length - 2], mid = (lo + hi) / 2, span = Math.max(260, hi - lo);
     const X = (x) => 12 + ((x - x0) / (x1 - x0)) * (w - 24), Y = (y) => h / 2 + ((y - mid) / span) * (h - 34), glow = (n) => World.TINTS[sim.eraOf(n)][0];
     const grad = g.createLinearGradient(12, 0, w - 12, 0);
-    for (let n = 1; n <= Math.min(16, sim.n); n++) {
+    for (let n = 1; n <= Math.min(80, sim.n); n++) {
       const at = (sim.startOf(n) - x0) / (x1 - x0);
       if (at < 0 || at > 1) continue;
       grad.addColorStop(at, glow(n));
@@ -374,6 +393,7 @@
 
   function hud(s, x, real) {
     spot(s); arrive(s); look(s); status(s); talk(real);
+    if (S.soon && (S.soonAt -= real) < 0 && !V.prime(S.soon)) S.soon = null;
     if (S.quest && S.quest.until && (S.quest.until -= real) <= 0) ask(null);
     const d = say(metres(x)), dr = Save.data.drift;
     if (d !== S.shown) { S.shown = d; $('d-dist').textContent = d; }
@@ -393,9 +413,17 @@
     if (put('pips', pips, () => { $('d-pips').innerHTML = Array.from({ length: s.maxLights }, (_, i) => `<i${i < s.lights ? ' class="on"' : ''}></i>`).join(''); $('d-lights').setAttribute('aria-label', `${s.lights} of ${s.maxLights} lights left`); $('d-lights').classList.toggle('low', !s.lights); })) light();
     put('spark', s.lights < s.maxLights ? Math.round(Math.min(1, s.spark / s.lightCost) * 20) : -1, (v) => { $('d-spark').style.width = Math.max(0, v) * 5 + '%'; $('d-spark').parentNode.classList.toggle('hidden', v < 0); });
     put('back', s.cross ? 0 : s.line.gems.length, (v) => { $('d-back').classList.toggle('hidden', !v); $('d-back-n').textContent = v; });
+    const q = s.cross, lost = !!q && q.lost > 0;
+    put('sweep', q ? `${q.got}/${q.all}/${lost}/${s.lights < s.maxLights}` : '', (v) => {
+      $('d-sweep').classList.toggle('hidden', !v);
+      if (!v) return;
+      const done = q.got === q.all;
+      $('d-sweep').classList.toggle('lost', lost && !done); $('d-sweep-n').textContent = `${q.got}/${q.all}`;
+      $('d-sweep-say').textContent = done ? 'ALL OF THEM' : lost ? 'SHARDS' : s.lights < s.maxLights ? 'TAKE ALL: 1 LIGHT' : 'TAKE ALL: 3 COINS';
+    });
     const on = POWERS.filter(([id]) => s[id + 'Until'] > s.clock);
     put('on', on.map((q) => q[0]).join(), () => { $('d-powers').innerHTML = on.map(([id]) => { const it = ITEM[id === 'dark' ? 'blackout' : id]; return `<span class="d-power${it.kind === 'avoid' ? ' bad' : ''}" style="--c:${it.color}">${S.host.itemIcon(it, true)}${it.name}<i></i></span>`; }).join(''); });
-    on.forEach(([id, len], i) => { const el = $('d-powers').children[i], long = s.has('long') && !['leap', 'haste', 'dark'].includes(id) ? D.LONG : 1; if (el) el.lastChild.style.transform = `scaleX(${Math.min(1, (s[id + 'Until'] - s.clock) / (len * D.HZ * long)).toFixed(3)})`; });
+    on.forEach(([id, len], i) => { const el = $('d-powers').children[i]; if (el) el.lastChild.style.transform = `scaleX(${Math.min(1, (s[id + 'Until'] - s.clock) / (s.spans[id] || len * D.HZ)).toFixed(3)})`; });
   }
   function how(list) {
     const row = (mark, name, text) => `<li class="gi">${mark}<span class="gi-t"><b>${name}</b><small>${text}</small></span></li>`;
@@ -476,7 +504,7 @@
     fill(n) { const dr = Save.data.drift; dr.open = 7; dr.flights = Math.max(dr.flights, 60); dr.found = {}; Eras.ALL.slice().sort((a, b) => a.at - b.at).slice(0, n).forEach((f, i) => { dr.found[f.id] = i % 4 ? 1 : 3; }); dr.been = n < 48 ? Eras.PLACES.flat().filter((p, i) => i % 5 < 3).map((p) => p.id).concat(Eras.CROSS.slice(0, 4).map((c) => 'x' + c.id)) : Eras.PLACES.flat().map((p) => p.id).concat(Eras.CROSS.map((c) => 'x' + c.id)); },
     pretend(ids) { S.got = ids.map((id, i) => ({ id, bomb: i % 3 === 0, fresh: true })); },
     visit(place, cross) {
-      const hit = (s) => { if (cross) return !!s.cross && s.cross.kind === cross && s.x > s.cross.x0 + 700; const at = s.where(s.x, S.at), q = S.plan[at.era].places[at.spot]; return !!q && q.id === place && at.f === 0 && s.x > at.from + (at.spot + 0.16) * at.part; };
+      const hit = (s) => { if (cross) return !!s.cross && s.cross.kind === cross && s.x > s.cross.x0 + 700; const at = s.where(s.x, S.at), q = planOf(at.age).places[at.spot]; return !!q && q.id === place && at.f === 0 && s.x > at.from + (at.spot + 0.16) * at.part; };
       const keep = S.pilot, free = S.sim.free; if (window.PS.Pilot) S.pilot = new window.PS.Pilot('good', 3); S.sim.free = true;
       this.skip(200, hit); S.pilot = keep; S.sim.free = free; V.parts.length = V.rings.length = V.floats.length = 0; V.shot = null;
     },

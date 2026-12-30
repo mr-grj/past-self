@@ -3,10 +3,11 @@
   const { D, handAt, lineY, DRIFT_ITEMS, PERK_INFO, ICONS, Render, gemMark, trapMark, FONT, DriftWorld: World, DriftSpace: Space, DriftEras: Eras, DriftFinds: Finds, DriftSky: Sky } = window.PS;
   const TAU = Math.PI * 2;
   const COL = Object.fromEntries(DRIFT_ITEMS.map((i) => [i.id, i.color]));
-  const DANGER = '#ff3b30', INK = '#f2efff';
+  const AVOID = new Set(DRIFT_ITEMS.filter((i) => i.kind === 'avoid').map((i) => i.id)), DANGER = '#ff3b30', INK = '#f2efff';
   const GLYPH = { rewind: 'rewind', phase: 'ghost', truce: 'heart', leap: 'arrows' };
   const MAP = { back: 260, span: 2560, pad: 60 };
   const PERK = Object.fromEntries(PERK_INFO.map((p) => [p.id, p]).concat([['light', { id: 'light', name: 'LIGHT', icon: 'star', text: 'Halfway to a new light' }]]));
+  const NAME = Object.fromEntries(DRIFT_ITEMS.map((i) => [i.id, i.name])), CLEAR = { top: 138, low: 106 };
   const paths = {}, sprites = {}, labels = new Map();
 
   const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
@@ -20,10 +21,10 @@
     g.fillStyle = grad; g.fillRect(0, 0, 96, 96);
     return (sprites[color] = c);
   }
-  function label(text, color, weight, size, spacing) {
-    const key = [text, color, weight, size, spacing].join('|'), hit = labels.get(key);
+  function label(text, color, weight, size, spacing, fine) {
+    const key = [text, color, weight, size, spacing, fine].join('|'), hit = labels.get(key);
     if (hit) return hit;
-    const k = 2.5, c = canvas(4, 4), g = c.getContext('2d'), font = `${weight} ${size}px ${FONT}`, sp = spacing || 0;
+    const k = fine || 2.5, c = canvas(4, 4), g = c.getContext('2d'), font = `${weight} ${size}px ${FONT}`, sp = spacing || 0;
     g.font = font;
     let w = 0; const adv = [...text].map((ch) => { const m = g.measureText(ch).width + sp; w += m; return m; });
     w = Math.ceil(w - sp) + 12; const h = Math.ceil(size * 1.4) + 8;
@@ -78,9 +79,16 @@
     kick(n) { if (!this.calm) this.shake = Math.max(this.shake, n); },
     pop(col, a) { if (!this.calm) { this.flashCol = col; this.flash = Math.max(this.flash, a); } },
     title(name, sub, color) { this.card = { name: this.big(name, color), sub: label(sub, INK, 600, 17, 3), life: 4.6, max: 4.6 }; },
-    big(name, color) { return label(name.toUpperCase(), color, 300, name.length > 22 ? 38 : 48, name.length > 22 ? 7 : 11); },
+    prime(soon) {
+      if (this.next) return true;
+      const part = soon.part = (soon.part || 0) + 1;
+      if (part > 2) return false;
+      this.next = part === 1 ? this.big(soon[0], soon[2]) : label(soon[1], INK, 600, 17, 3);
+      return true;
+    },
+    big(name, color) { const long = name.length > 22, wide = name.length * (long ? 32 : 44); return label(name.toUpperCase(), color, 300, long ? 38 : 48, long ? 7 : 11, Math.round(clamp(this.dpr * 1.1 * Math.min(1, (this.w * 0.84) / wide), 0.8, 2.5) * 10) / 10); },
     say(at, name, color) { this.tag = { at, name: label(name, color, 800, 20, 1.4), life: 3.6, max: 3.6 }; },
-    reset() { this.parts.length = this.rings.length = this.floats.length = 0; this.card = this.tag = this.shot = null; this.back = 0; },
+    reset() { this.parts.length = this.rings.length = this.floats.length = 0; this.card = this.tag = this.shot = this.mouth = this.next = null; this.back = 0; },
 
     tick(dt, sim) {
       this.t += dt; Render.t = this.t;
@@ -91,7 +99,7 @@
       if (this.card && !(this.door > 0) && (this.card.life -= dt) <= 0) this.card = null;
       if (this.tag && (this.tag.life -= dt) <= 0) this.tag = null;
       if (this.shot) this.shot.t += dt;
-      if (this.door && (this.door += dt) > 2.7) this.door = 0;
+      if (this.door && (this.door += dt) > 2.7) { this.door = 0; this.mouth = null; }
       this.shake *= Math.pow(0.002, dt); this.flash *= Math.pow(0.004, dt);
       this.back += ((sim && sim.rewinding ? 1 : 0) - this.back) * Math.min(1, dt * 12);
     },
@@ -101,9 +109,9 @@
       this.zoom += (z - this.zoom) * (snap ? 1 : Math.min(1, dt * 2));
       const s = this.base * this.zoom, vh = this.h / s, vw = this.w / s;
       this.camX = x - this.front * vw;
-      const lead = y + sim.vy * 0.2, room = 70, want = vh >= D.H + room * 2 ? D.H / 2 : clamp(lead, vh / 2 - room, D.H + room - vh / 2);
+      const lead = y + sim.vy * 0.2, tall = this.h > this.w * 1.1, top = tall ? CLEAR.top / s : 70, low = tall ? CLEAR.low / s : 70, want = vh >= D.H + top + low ? D.H / 2 + (low - top) / 2 : clamp(lead, vh / 2 - top, D.H + low - vh / 2);
       this.camY += (want - this.camY) * (snap ? 1 : 1 - Math.exp(-dt * 3.4));
-      this.vw = vw; this.vh = vh; this.s = s;
+      this.vw = vw; this.vh = vh; this.s = s; this.slack = Math.max(0, D.H + top + low - vh);
     },
 
     draw(sim, f, o) {
@@ -115,6 +123,7 @@
       World.draw(g, w, h, tilt, this.view(sim, x));
       if (this.door) this.wormhole(g, w, h);
       if (this.card && !this.door) this.drawCard(g, w, h);
+      if (this.next) { g.globalAlpha = 0.01; g.drawImage(this.next.c, 0, 0, 2, 2); g.globalAlpha = 1; this.next = null; }
       const k = this.s * dpr, sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
       this.x0 = this.camX; this.y0 = this.camY - this.vh / 2;
       g.setTransform(k, 0, 0, k, (sx - this.x0 * this.s) * dpr, (sy - this.y0 * this.s) * dpr);
@@ -122,11 +131,11 @@
       Space.front(g, this, sim, sim.space && World.sets.get('x' + sim.space.era));
       this.edges(g, sim); this.ambers(g, sim); this.lines(g, sim, f, o);
       if (this.best > 0 && this.best > this.l && this.best < this.r) this.flag(g);
-      for (const q of sim.gates) if (this.on(q.x, 80)) this.gate(g, sim, q);
+      for (const q of sim.gates) if (this.on(q.x, 80)) this.gate(g, sim, q); else if (q.x > this.r && q.x < this.r + 700) this.warm(g, q);
       for (const q of sim.walls) if (this.on(q.x, 60)) this.wall(g, q, sim);
       for (const q of sim.clocks) if (this.on(q.x, q.r + 20)) this.clock(g, sim, q, f);
       for (const q of sim.shards) if (!q.taken && this.on(q.x, 20)) this.shard(g, q, q.veiled ? Space.lit(sim, sim.space, q.x, q.y) : 1);
-      for (const q of sim.frames) if (!q.waiting && !q.taken && this.on(q.x, 90)) this.frame(g, q);
+      for (const q of sim.frames) if (!q.waiting && !q.taken) if (this.on(q.x, 90)) this.frame(g, q); else if (q.x > this.r && q.x < this.r + 700) this.warm(g, q);
       for (const q of sim.gems) if (!q.taken && this.on(q.x, 60)) this.gem(g, q);
       for (const q of sim.traps) if (!q.hit && this.on(q.x, 50)) this.trap(g, q);
       this.past(g, sim, f, o);
@@ -145,15 +154,11 @@
       if (this.flash > 0.01) { g.globalAlpha = Math.min(1, this.flash); g.fillStyle = this.flashCol; g.fillRect(0, 0, w, h); g.globalAlpha = 1; }
     },
     wormhole(g, w, h) {
-      const u = clamp(this.door / 2.7, 0, 1), far = Math.sqrt(w * w + h * h) * 0.62, r = Math.min(w, h) * 0.1 + far * Math.pow(u, 3.2), x = w * (0.62 - 0.12 * u), y = h * (0.44 + 0.06 * u), a = 1 - Math.pow(u, 9);
+      const u = clamp(this.door / 2.7, 0, 1), far = Math.sqrt(w * w + h * h) * 0.62, q = this.mouth, r = (q ? q.r : Math.min(w, h) * 0.1) + far * Math.pow(u, 3.2), x = q ? q.x + (w / 2 - q.x) * u : w * (0.62 - 0.12 * u), y = q ? q.y + (h / 2 - q.y) * u : h * (0.44 + 0.06 * u), a = 1 - Math.pow(u, 9);
       const small = Math.min(1, Math.max((r * 2.75) / h, 0.2)), dw = w * small, dh = h * small;
       if (small < 1) { g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip(); g.drawImage(this.cv, x - dw * 0.5, y - dh * 0.62, dw, dh); g.restore(); }
       g.save(); g.beginPath(); g.rect(0, 0, w, h); g.arc(x, y, r, 0, TAU, true); g.clip(); g.globalAlpha = a; g.fillStyle = '#04040d'; g.fillRect(0, 0, w, h);
-      g.fillStyle = g.strokeStyle = '#e6e9ff'; g.lineCap = 'round';
-      for (let i = 0; i < 150; i++) {
-        const an = i * 2.39996, b = Math.sqrt((i + 0.5) / 150) * far * 1.25, at = (b + Math.sqrt(b * b + 1.6 * r * r)) / 2, half = Math.min(0.5, 0.006 + (0.012 * r * r) / (b * b + 1)); if (at < r * 1.02) continue;
-        g.globalAlpha = a * (0.35 + 0.6 * ((i * 0.618) % 1)); g.lineWidth = 0.9 + ((i * 0.37) % 1) * 1.3; g.beginPath(); g.arc(x, y, at, an - half, an + half); g.stroke();
-      }
+      Space.arcs(g, x, y, r, far, 150, a);
       g.restore(); g.globalAlpha = a; g.strokeStyle = '#d8ccff'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.strokeStyle = 'rgba(180,150,255,0.3)'; g.lineWidth = 12; g.beginPath(); g.arc(x, y, r + 5, 0, TAU); g.stroke(); g.globalAlpha = 1;
     },
     view(sim, x) { const o = this.eye || (this.eye = { X: (v) => this.X(v), Y: (v) => this.Y(v) }); o.sim = sim; o.x = x; o.s = this.s; return o; },
@@ -225,21 +230,48 @@
       grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(0.5, 'rgba(255,255,255,0.5)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = grad; g.fillRect(x - 1, this.y0, 2, this.vh); this.put(label('YOUR BEST', INK, 700, 15, 2), x, this.camY - this.vh * 0.2, 0.9);
     },
+    signs(q) {
+      if (q.id) {
+        const find = Eras.FIND[q.id], p = find.place, far = find.else;
+        return [[find.name.toUpperCase(), '#ffffff', 800, 18, 0.8], [far ? (/^in |^deep s/.test(far) ? far[0].toUpperCase() + far.slice(1) : `${far[0].toUpperCase() + far.slice(1)}, same year`) : `Here, ${Eras.yearText(p).toLowerCase().replace('bc', 'BC')}`, '#cfc8ee', 600, 15, 0.2]];
+      }
+      const lead = q.next, name = (p) => (PERK[p] ? [PERK[p].name, '#ffffff'] : [NAME[p], COL[p]]), make = [];
+      for (const p of [q.p1, q.p2]) { const [text, col] = name(p); make.push([text, col, 800, 17, 1]); }
+      if (lead) make.push(['NEXT', INK, 700, 13, 2], [lead === 'past' ? 'PAST YOUS' : NAME[lead], lead === 'past' ? this.ghostCol : AVOID.has(lead) ? '#ff8a80' : COL[lead], 800, 19, 1.2]);
+      return make;
+    },
+    warm(g, q) {
+      if (!q.signs) q.signs = this.signs(q);
+      const n = q.warm || 0, art = q.id && n === q.signs.length;
+      q.warm = n + 1;
+      if (n >= q.signs.length && !art) return;
+      g.globalAlpha = 0.01; g.drawImage(art ? this.art(q) : label(...q.signs[n]).c, this.camX, this.y0, 1, 1); g.globalAlpha = 1;
+    },
     gate(g, sim, q) {
+      const signs = q.signs || (q.signs = this.signs(q));
       const past = q.done, a = past ? 0.3 : 1, t = this.t;
       const grad = g.createLinearGradient(q.x - 60, 0, q.x + 60, 0);
       grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(0.5, `rgba(255,255,255,${0.17 * a})`); grad.addColorStop(1, 'rgba(255,255,255,0)');
       g.globalCompositeOperation = 'lighter'; g.fillStyle = grad; g.fillRect(q.x - 60, this.y0 - 20, 120, this.vh + 40);
       g.fillStyle = `rgba(255,255,255,${0.35 * a})`; g.fillRect(q.x - 0.7, this.y0 - 20, 1.4, this.vh + 40); g.globalCompositeOperation = 'source-over';
       for (const [y, p, i] of [[q.y1, q.p1, 1], [q.y2, q.p2, 2]]) {
-        const k = PERK[p], won = q.won === i, R = D.GATE_R - 4;
+        const k = PERK[p] || { name: NAME[p] }, won = q.won === i, R = D.GATE_R - 4;
         g.globalAlpha = past ? (won ? 1 : 0.2) : 1;
         g.globalCompositeOperation = 'lighter'; this.halo('#ffffff', q.x, y, 92); g.globalCompositeOperation = 'source-over';
         g.save(); g.translate(q.x, y); g.rotate(t * 0.7); g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.setLineDash([11, 7.3]); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.stroke();
         g.rotate(-t * 1.6); g.strokeStyle = this.tint(sim); g.lineWidth = 2; g.setLineDash([4, 8]); g.beginPath(); g.arc(0, 0, R - 8, 0, TAU); g.stroke(); g.setLineDash([]); g.restore();
-        this.glyph(k.icon, q.x, y, 36, '#ffffff'); this.put(label(k.name, '#ffffff', 800, 17, 1), q.x, i === 1 ? y - R - 18 : y + R + 18, g.globalAlpha);
+        if (k.icon) this.glyph(k.icon, q.x, y, 36, '#ffffff'); else this.power(g, p, q.x, y, 21);
+        this.put(label(...signs[i - 1]), q.x, i === 1 ? y - R - 18 : y + R + 18, g.globalAlpha);
       }
       g.globalAlpha = 1;
+      if (!q.next || past) return;
+      const mid = (q.y1 + q.y2) / 2;
+      this.put(label(...signs[2]), q.x, mid - 14 * this.type, 0.9);
+      this.put(label(...signs[3]), q.x, mid + 9 * this.type, 1);
+    },
+    power(g, id, x, y, r) {
+      this.diamond(g, x, y, r * 1.12, 0, COL[id]);
+      if (GLYPH[id]) this.glyph(GLYPH[id], x, y, 17, '#0b0818'); else { g.save(); g.translate(x, y); g.scale(1.35, 1.35); gemMark(g, id, 0, 0); g.restore(); }
     },
     tint(sim) { return World.TINTS[sim.era][0]; },
     wall(g, q, sim) {
@@ -292,13 +324,14 @@
       for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(x + i * w, y + j * (h - l)); g.lineTo(x + i * w, y + j * h); g.lineTo(x + i * (w - l), y + j * h); }
       g.stroke();
     },
+    art(q) { return Finds.sprite(q.id, '#e2ddf6', '#0a0817'); },
     frame(g, q) {
-      const W = D.FRAME_W, H = D.FRAME_H, find = Eras.FIND[q.id], breathe = 1 + Math.sin(this.t * 2.6) * 0.025;
+      const W = D.FRAME_W, H = D.FRAME_H, signs = q.signs || (q.signs = this.signs(q)), breathe = 1 + Math.sin(this.t * 2.6) * 0.025;
       g.fillStyle = 'rgba(6,5,14,0.62)'; g.beginPath(); g.roundRect(q.x - W, q.y - H, W * 2, H * 2, 9); g.fill();
       this.corners(g, q.x, q.y, (W + 5) * breathe, (H + 5) * breathe, 20, 4, INK);
-      const art = Finds.sprite(q.id, '#e2ddf6', '#0a0817'); g.drawImage(art, q.x - W * 0.94, q.y - W * 0.94 * (art.height / art.width), W * 1.88, W * 1.88 * (art.height / art.width));
-      this.put(label(find.name.toUpperCase(), '#ffffff', 800, 18, 0.8), q.x, q.y + H + 8 + 15 * this.type, 1);
-      const p = find.place; this.put(label(find.else ? (/^in |^deep s/.test(find.else) ? find.else[0].toUpperCase() + find.else.slice(1) : `${find.else[0].toUpperCase() + find.else.slice(1)}, same year`) : `Here, ${Eras.yearText(p).toLowerCase().replace('bc', 'BC')}`, '#cfc8ee', 600, 15, 0.2), q.x, q.y + H + 8 + 35 * this.type, 1);
+      const art = this.art(q); g.drawImage(art, q.x - W * 0.94, q.y - W * 0.94 * (art.height / art.width), W * 1.88, W * 1.88 * (art.height / art.width));
+      this.put(label(...signs[0]), q.x, q.y + H + 8 + 15 * this.type, 1);
+      this.put(label(...signs[1]), q.x, q.y + H + 8 + 35 * this.type, 1);
     },
     snap(q, target) { this.shot = { q, target, t: 0, sx: this.X(q.x), sy: this.Y(q.y), s: this.s }; },
     picture(g) {
@@ -319,7 +352,7 @@
       g.globalCompositeOperation = 'lighter'; this.halo(col, q.x, y, power ? 66 : 44); g.globalCompositeOperation = 'source-over';
       if (power) {
         g.strokeStyle = hexA(col, 0.8); g.lineWidth = 2; g.beginPath(); g.arc(q.x, y, 29 + Math.sin(this.t * 4) * 2, 0, TAU); g.stroke();
-        this.diamond(g, q.x, y, r * 1.12, 0, col); if (GLYPH[q.type]) this.glyph(GLYPH[q.type], q.x, y, 17, '#0b0818'); else { g.save(); g.translate(q.x, y); g.scale(1.35, 1.35); gemMark(g, q.type, 0, 0); g.restore(); }
+        this.power(g, q.type, q.x, y, r);
       } else { this.diamond(g, q.x, y, r, Math.sin(this.t * 1.6 + q.x) * 0.35, col); g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.moveTo(q.x, y - 10); g.lineTo(q.x + 4, y - 2); g.lineTo(q.x, y + 1); g.lineTo(q.x - 4, y - 2); g.closePath(); g.fill(); }
     },
     trap(g, q) {
@@ -398,7 +431,7 @@
       for (const [id, len] of [['phase', D.PHASE], ['stasis', D.STASIS], ['hunt', D.HUNT], ['truce', D.TRUCE], ['leap', D.LEAP], ['warp', D.WARP], ['haste', D.HASTE], ['dark', D.DARK]]) {
         const left = sim[id + 'Until'] - sim.clock; if (left <= 0) continue;
         const r = 38 + ring++ * 6; g.lineWidth = 2.6; const col = COL[id] || COL.blackout; g.strokeStyle = hexA(col, 0.2); g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
-        g.strokeStyle = col; g.beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, left / (len * D.HZ * (sim.has('long') && !['leap', 'haste', 'dark'].includes(id) ? D.LONG : 1)))); g.stroke();
+        g.strokeStyle = col; g.beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, left / (sim.spans[id] || len * D.HZ))); g.stroke();
       }
     },
     fx(g) {
@@ -467,6 +500,7 @@
       if (q.kind === 'hole' && inside(q.x)) { g.fillStyle = '#000000'; g.strokeStyle = DANGER; g.lineWidth = 1.4; g.beginPath(); g.arc(X(q.x), Y(q.cy), q.r * k + 1, 0, TAU); g.fill(); g.stroke(); }
       if (q.kind === 'sling' && inside(q.x)) { g.fillStyle = '#c9a883'; g.beginPath(); g.arc(X(q.x), Y(sim.planetY(q, this.x)), q.r * k, 0, TAU); g.fill(); }
       if (q.kind === 'pulsar' && inside(q.x)) { g.fillStyle = '#bfe1ff'; g.beginPath(); g.arc(X(q.x), Y(q.cy), 2.4, 0, TAU); g.fill(); }
+      if (q.kind === 'worm' && inside(q.x) && !q.done) { g.fillStyle = '#22325e'; g.strokeStyle = '#d8ccff'; g.lineWidth = 1.4; g.beginPath(); g.arc(X(q.x), Y(q.cy), q.r * k, 0, TAU); g.fill(); g.stroke(); }
       if (q.kind === 'rings') { g.strokeStyle = 'rgba(226,206,172,0.8)'; g.lineWidth = 1.2; for (const s of [-1, 1]) { g.beginPath(); let on = false; for (let x = q.x0; x <= q.x0 + q.len; x += 80) if (inside(x)) { const y = Y(sim.gapAt(q, x) + s * sim.gapWide(q, x)); if (on) g.lineTo(X(x), y); else g.moveTo(X(x), y); on = true; } g.stroke(); } }
     },
     alerts(g, sim, w, h) {

@@ -198,6 +198,7 @@
         `<small class="m-sub"><b>NEMESIS</b> It got you ${nem.kills} times · bonus every run</small>`;
       ul.appendChild(li);
     }
+    $('drift-sub').textContent = Save.findCount() ? `${Save.findCount()} of 48 found` : 'Endless and calm';
     $('drift-best').textContent = d.drift.best ? `Best ${d.drift.best.toLocaleString()}` : 'New';
     renderEra();
   }
@@ -2354,7 +2355,7 @@
       await loadDrift();
       if (flag('pilot') || flag('place') || flag('cross')) await loadScript('tools/drift-pilot.js').catch((e) => console.warn(e));
       if (flag('found')) DriftPlay.fill(+flag('found'));
-      flyDrift({ era: flag('cross') ? ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark'].indexOf(flag('cross')) : +flag('era') || 0, place: flag('place'), quick: flag('quick') === '1', from: +flag('from') || 0, seed: flag('seed') ? +flag('seed') >>> 0 : undefined, free: flag('free') === '1', pilot: flag('pilot') && PS.Pilot && new PS.Pilot(flag('pilot'), 1) });
+      flyDrift({ era: flag('cross') ? ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark', 'worm'].indexOf(flag('cross')) : +flag('era') || 0, place: flag('place'), quick: flag('quick') === '1', from: +flag('from') || 0, seed: flag('seed') ? +flag('seed') >>> 0 : undefined, free: flag('free') === '1', pilot: flag('pilot') && PS.Pilot && new PS.Pilot(flag('pilot'), 1) });
       if (flag('place') || flag('cross')) DriftPlay.visit(flag('place'), flag('cross'));
       DriftPlay.skip(+flag('ff') || 0);
       if (flag('museum')) openMuseum('pause', +flag('museum') - 1);

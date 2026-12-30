@@ -2601,8 +2601,8 @@ test('a first flight explains everything, in order, in plain words', async (cfg)
   for (const say of ['STEER UP AND DOWN', 'GEM', 'FLY THROUGH THE FRAME', 'YOU HAVE 3 LIGHTS', '1 PAST YOU WILL COME BACK']) await next(say);
   const count = await p.evaluate(() => [document.getElementById('d-back-n').textContent, window.PS.DriftPlay.sim().line.gems.length]);
   check(+count[0] === count[1] && count[1] > 0, 'the counter shows how many will come back: ' + count);
+  check(/^FOSSIL · \d+ MILLION YEARS AGO$/.test(await txt(p, '#d-where')) && (await p.locator('#d-pips .on').count()) === 3, 'where you are and your lights are always shown');
   for (const say of ['RADAR, BOTTOM RIGHT', 'YOU WILL MEET THIS PATH AGAIN', 'GATE', 'THIS IS THE PATH YOU JUST FLEW', 'SHARD']) { await next(say); if (say === 'GATE') await shot(p, 'drift-coach'); }
-  check(/^FOSSIL · \d+ MILLION YEARS AGO$/.test(await txt(p, '#d-where')) && (await p.locator('#d-pips .on').count()) >= 2, 'where you are and your lights are always shown');
   await p.evaluate(() => { const s = window.PS.DriftPlay.sim(); s.truceUntil = s.clock + 600; s.hasteUntil = s.clock + 300; });
   await until(p, () => document.querySelectorAll('.d-power').length === 2);
   check((await txt(p, '#d-powers')).replace(/\s+/g, ' ') === 'TRUCE HASTE', 'active powers are named: ' + (await txt(p, '#d-powers')));
@@ -2708,6 +2708,8 @@ test('drift works offline from the leaderboard: it never calls the server', asyn
   return p;
 }, { only: 'phone' });
 
+const longestGoal = (p) => p.evaluate(() => { window.PS.Save.nextFlight = () => 'Grab 25 shards in a row in Drift: +100 coins'; });
+
 test('drift fits every window size, with the guide full and three unlocks at once', async (cfg) => {
   const seen = Object.fromEntries(require('../../src/storage.js').DRIFT_ITEMS.map((i) => [i.id, true]));
   const sizes = cfg === 'phone' ? [[320, 568], [360, 640], [390, 844], [430, 932], [568, 320], [740, 360], [844, 390], [768, 1024]] : [[800, 450], [907, 510], [1080, 607], [1366, 768], [1920, 1080], [3440, 1440]];
@@ -2724,6 +2726,7 @@ test('drift fits every window size, with the guide full and three unlocks at onc
     }, id);
     if (r.length) bad.push(`${where} ${id}: ${r.join(', ')}`);
   };
+  await longestGoal(p);
   for (const [w, h] of sizes) {
     const at = `${w}x${h}`;
     await p.setViewportSize({ width: w, height: h });
@@ -2809,7 +2812,7 @@ test('a missed quest comes once more, an ignored one ends in silence', async (cf
 test('a hit just after a crossing gives the quest back, a closed tab keeps the picture', async (cfg) => {
   const p = await open(cfg, flownSave, '?drift=1&seed=12&quick=1');
   await flying(p);
-  const r = await p.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(); s.free = true; d.skip(120, (q) => q.era === 1 && q.x > q.line.x0 + 60); const a = d.peek().quest; s.free = false; s.lights = 3; s.safeUntil = 0; s.hit('ghost', false, null); d.skip(1, (q) => !q.rewinding); const mid = d.peek().leg; d.skip(4, (q) => !q.cross && q.x > q.line.x0 + 200); return { a, mid, b: d.peek().quest }; });
+  const r = await p.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(); s.free = true; d.skip(120, (q) => q.era === 1 && q.x > q.line.x0 + 60); const a = d.peek().quest; s.free = false; s.lights = 3; s.safeUntil = 0; s.hit('ghost', false, null); d.skip(1, (q) => !q.rewinding); const mid = d.peek().leg; d.skip(4, (q) => !q.cross && q.x > q.line.x0 + 200); s.free = true; return { a, mid, b: d.peek().quest }; });
   check(r.a && r.b && r.a.id === r.b.id, 'the same quest is back: ' + JSON.stringify(r));
   check(await steerTo(p, 60), 'and it can still be taken');
   await p.reload(); await flying(p);
@@ -2836,15 +2839,16 @@ test('a hit rolls the year back, and past you can get in the picture', async (cf
   return p;
 });
 
-test('all seven crossings: named, clean, and the way through is open', async (cfg) => {
+test('all eight crossings: named, clean, and the way through is open', async (cfg) => {
   const p = await open(cfg, museumSave({}, []), '?drift=1&quick=1&seed=5&cross=dust');
   await flying(p); await p.close();
-  for (const [kind, name] of [['dust', 'STAR DUST'], ['hole', 'BLACK HOLE'], ['pulsar', 'PULSAR'], ['rings', 'SATURN\'S RINGS'], ['eclipse', 'THE ECLIPSE OF 1919'], ['sling', 'SLINGSHOT AT JUPITER'], ['dark', 'THE LIGHTS GO OUT']]) {
+  for (const [kind, name] of [['dust', 'STAR DUST'], ['hole', 'BLACK HOLE'], ['pulsar', 'PULSAR'], ['rings', 'SATURN\'S RINGS'], ['eclipse', 'THE ECLIPSE OF 1919'], ['sling', 'SLINGSHOT AT JUPITER'], ['dark', 'THE LIGHTS GO OUT'], ['worm', 'WORMHOLE']]) {
     const q = await open(cfg, museumSave({}, []), `?drift=1&quick=1&seed=5&cross=${kind}`);
     await flying(q); await sleep(700);
     const a = await peek(q);
     check(a.from[0] === 'x' && a.coach === name, `${kind} is told by name: ${a.coach}, ${a.from}`);
     check(/^SPACE · /.test(await txt(q, '#d-where')), await txt(q, '#d-where'));
+    check(/^\d+\/\d+ (TAKE ALL: 3 COINS|SHARDS)$/.test((await txt(q, '#d-sweep')).replace(/\s+/g, ' ')) && !(await q.locator('#d-back').isVisible()), `${kind} counts its shards: ${await txt(q, '#d-sweep')}`);
     await noOverflow(q); await shot(q, 'cross-' + kind);
     const out = await q.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(), h = s.stats.hits; while (s.cross) { const c = s.cross; s.vy = c.kind === 'hole' ? (s.y < c.cy ? -330 : 330) : s.vy; d.skip(1 / 30); } return { hits: s.stats.hits - h, era: s.era, been: !!s }; });
     check(out.hits === 0, `${kind} can be passed unhurt`);
@@ -2873,6 +2877,64 @@ test('all forty places draw cleanly and say where they are', async (cfg) => {
   check(!bad.length, bad.join(' | '));
   return p;
 }, { timeout: 120000 });
+
+test('after the end of time the wormhole starts lap two, with other places and its own pictures', async (cfg) => {
+  const p = await open(cfg, museumSave({}, []), '?drift=1&quick=1&seed=5&era=7&pilot=good&free=1');
+  await flying(p);
+  const mid = await p.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(); d.skip(200, (q) => q.cross && q.x > q.cross.x - 420); return { kind: s.cross.kind, year: d.peek().year, off: Math.abs(s.y - s.cross.cy) }; });
+  check(mid.kind === 'worm', JSON.stringify(mid));
+  await sleep(250); await shot(p, 'wormhole-ahead');
+  await until(p, () => window.PS.DriftView.door > 0.5, null, 20000); await shot(p, 'wormhole-through');
+  await until(p, () => window.PS.DriftPlay.peek().coach === 'LAP 2: TIME STARTS OVER');
+  await until(p, () => !window.PS.DriftView.door, null, 20000);
+  const r = await p.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(); d.skip(60, (q) => !q.cross && q.x > q.line.x0 + 1500); const plan = d.plan(); return { era: s.era, lap: s.lap, lines: s.lines.length, leg: d.peek().leg, plan: plan.length, same: plan[7].quest.id === plan[15].quest.id }; });
+  check(r.era === 0 && r.lap === 1 && r.lines > 1 && !r.same, 'the beginning again, and your paths came along: ' + JSON.stringify(r));
+  await sleep(400);
+  check(/^FOSSIL · [\d.]+ MILLION YEARS AGO$/.test(await txt(p, '#d-where')) && (await peek(p)).from === r.leg, await txt(p, '#d-where'));
+  await shot(p, 'lap-two');
+  await p.click('#btn-d-pause'); await p.click('#btn-pause-menu'); await vis(p, '#flight'); await sleep(300);
+  const sv = (await save(p)).drift;
+  check(sv.open === 7 && sv.best === 7200 && sv.been.includes('xworm') && sv.been.includes('hell'), 'the save knows how far you got: ' + JSON.stringify([sv.open, sv.best, sv.been]));
+  await noOverflow(p); await p.click('#btn-fl-museum'); await vis(p, '#museum'); await p.click('#mu-eras [data-era="7"]'); await sleep(200);
+  check((await txt(p, '#mu-cross b')) === 'Wormhole', 'and it hangs in the museum'); await p.click('#mu-cross'); await sleep(200);
+  check((await txt(p, '#mu-tag')) === 'THEORY' && /Nobody has ever found one/.test(await txt(p, '#mu-fact')), 'marked as a theory'); await cleanMuseum(p, 'wormhole');
+  return p;
+}, { timeout: 60000 });
+
+test('a gate says what comes next, and every shard of a crossing gives a light back', async (cfg) => {
+  const p = await open(cfg, flownSave, '?drift=1&quick=1&seed=5&pilot=ace&free=1');
+  await flying(p);
+  const g = await p.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(), out = []; for (let i = 0; i < 9; i++) { const n = s.n; d.skip(90, (q) => q.gates.some((k) => !k.done && k.x - q.x < 260)); const gate = s.gates.find((k) => !k.done); const from = n; d.skip(60, (q) => q.n > from); out.push([gate.next, s.leadOf(s.n), gate.p1, gate.p2]); } return out; });
+  check(g.every((q) => q[0] === q[1]) && new Set(g.map((q) => q[0])).size > 6, 'what the gate says is what comes: ' + g.map((q) => q[0]).join());
+  check(g.slice(6).every((q) => q[2] !== q[3]), 'and there is always something to choose: ' + JSON.stringify(g));
+  const r = await p.evaluate(() => { const d = window.PS.DriftPlay, s = d.sim(); d.skip(200, (q) => q.cross); s.lights = 1; const mine = s.shards.filter((q) => q.of === s.cross); for (const q of mine.slice(1)) if (!q.taken) { q.taken = true; s.cross.got++; } const one = mine[0]; if (one.taken) { one.taken = false; s.cross.got--; } one.x = s.x + 20; one.y = s.y; d.skip(0.2); return { lights: s.lights, sweeps: s.stats.sweeps }; });
+  check(r.lights === 2 && r.sweeps >= 1, 'a light comes back: ' + JSON.stringify(r));
+  await until(p, () => /ALL OF THEM/.test(document.getElementById('d-sweep-say').textContent)); await shot(p, 'sweep');
+  return p;
+}, { timeout: 60000 });
+
+test('the ship never hides behind the status text on an upright phone', async (cfg) => {
+  if (cfg !== 'phone') return null;
+  const p = await open(cfg, museumSave({}, []), '?drift=1&quick=1&seed=5&free=1');
+  await flying(p);
+  for (const [w, h] of [[390, 844], [360, 640], [320, 568], [768, 1024]]) {
+    await p.setViewportSize({ width: w, height: h }); await sleep(300);
+    for (const side of [-1, 1]) {
+      const at = await p.evaluate((u) => { const d = window.PS.DriftPlay, V = window.PS.DriftView, s = d.sim(); for (let i = 0; i < 150; i++) { s.y = u < 0 ? 34 : 1466; s.vy = 0; d.skip(1 / 60); } const box = (id) => document.getElementById(id).getBoundingClientRect(); return { y: V.Y(s.y), low: box('d-back').bottom || box('d-lights').bottom, map: box('radar').top }; }, side);
+      check(side < 0 ? at.y > at.low + 8 : at.y < at.map - 8, `${w}x${h}: the ship stays clear of the text (${JSON.stringify(at)})`);
+    }
+  }
+  return p;
+});
+
+test('the end screen and the menu give a reason to fly again', async (cfg) => {
+  const { DRIFT_FINDS } = require('../../src/storage.js'), all = DRIFT_FINDS.flat();
+  const p = await open(cfg, museumSave(Object.fromEntries(all.slice(0, 11).map((id) => [id, 1])), []), '');
+  await vis(p, '#menu'); check((await txt(p, '#drift-sub')) === '11 of 48 found', await txt(p, '#drift-sub')); await noOverflow(p);
+  await p.click('#btn-drift'); await flying(p); await sleep(300); await p.click('#btn-d-pause'); await p.click('#btn-pause-menu'); await vis(p, '#flight'); await sleep(300);
+  check((await txt(p, '#fl-next')) === '1 more find for the Starlight trail', await txt(p, '#fl-next')); await noOverflow(p); await shot(p, 'fly-again');
+  return p;
+});
 
 test('fly from any era: through the wormhole, gently, without touching your best', async (cfg) => {
   const p = await open(cfg, museumSave({}, []), '?drift=1&quick=1&seed=5');
@@ -2958,14 +3020,36 @@ test('turning the phone, resizing and losing focus never lose the flight or the 
 test('the end screen holds a whole museum haul on every window size', async (cfg) => {
   const p = await open(cfg, museumSave({}, []), '?drift=1&seed=5&quick=1');
   await flying(p); const bad = [];
+  await longestGoal(p);
   for (const [w, h] of cfg === 'phone' ? [[320, 568], [360, 640], [390, 844], [844, 390], [740, 360], [568, 320]] : [[907, 510], [1366, 768], [1440, 900], [3440, 1440]]) {
     await p.setViewportSize({ width: w, height: h }); await sleep(120);
     await p.evaluate(() => { const d = window.PS.DriftPlay; d.begin({ quick: true, seed: 5 }); d.pretend(['trex', 'hippo', 'mammoth', 'giraffe', 'flyer', 'record', 'falls', 'evaporate']); d.finish(); });
     await vis(p, '#flight'); await sleep(250);
-    const r = await p.evaluate(() => { const el = document.getElementById('flight'), out = []; if (el.scrollHeight > el.clientHeight + 1) out.push('scrolls ' + (el.scrollHeight - el.clientHeight)); for (const b of el.querySelectorAll('button, p, h2')) { const x = b.getBoundingClientRect(); if (x.width && (x.left < 0 || x.right > innerWidth + 1 || x.top < 0 || x.bottom > innerHeight + 1)) out.push((b.id || b.className || b.tagName) + ' cut'); } return out.slice(0, 3); });
+    const r = await p.evaluate(() => { const el = document.getElementById('flight'), out = []; if (el.scrollHeight > el.clientHeight + 1) out.push('scrolls ' + (el.scrollHeight - el.clientHeight)); const g = document.getElementById('fl-next'); if (g.scrollWidth > g.clientWidth + 1 || g.getBoundingClientRect().right > g.parentNode.getBoundingClientRect().right) out.push('goal cut'); for (const b of el.querySelectorAll('button, p, h2')) { const x = b.getBoundingClientRect(); if (x.width && (x.left < 0 || x.right > innerWidth + 1 || x.top < 0 || x.bottom > innerHeight + 1)) out.push((b.id || b.className || b.tagName) + ' cut'); } return out.slice(0, 3); });
     if (r.length) bad.push(`${w}x${h}: ${r.join(', ')}`);
     await shot(p, `haul-${w}`);
     await p.locator('#fl-finds-row button').first().click(); check(/T\. rex/.test(await txt(p, '#fl-find-name')), 'a tap shows its fact');
+  }
+  check(!bad.length, bad.join(' | '));
+  return p;
+}, { timeout: 60000 });
+
+test('the fullest end screen fits every window: finds, three unlocks, a mission and the longest goal', async (cfg) => {
+  const p = await open(cfg, museumSave({}, []), '?drift=1&seed=5&quick=1');
+  await flying(p); await longestGoal(p); const bad = [];
+  await p.evaluate(() => {
+    const S = window.PS.Save, real = S.applyDrift;
+    S.applyDrift = function (f) { this.data.log = {}; const r = real.call(this, Object.assign(f, { allies: 6, steady: 3, era: 7, coins: 1234 })); r.completed = [{ text: 'Grab 25 shards in a row in Drift', reward: 100 }]; return r; };
+  });
+  for (const [w, h] of cfg === 'phone' ? [[320, 568], [360, 640], [390, 664], [390, 844], [430, 932], [568, 320], [667, 375], [740, 360], [844, 390], [932, 430], [768, 1024]] : [[800, 450], [907, 510], [1080, 607], [1280, 700], [1366, 768], [1440, 898], [1440, 900], [1440, 920], [1440, 980], [1920, 1080], [3440, 1440]]) {
+    await p.setViewportSize({ width: w, height: h });
+    for (const finds of [['trex'], ['trex', 'hippo', 'mammoth', 'giraffe', 'flyer', 'record', 'falls', 'evaporate']]) {
+      await p.evaluate((ids) => { const d = window.PS.DriftPlay; d.begin({ quick: true, seed: 5 }); d.pretend(ids); d.finish(); }, finds);
+      await vis(p, '#fl-news'); await vis(p, '#fl-finds'); await sleep(120);
+      const over = await p.evaluate(() => { const e = document.getElementById('flight'); return Math.max(e.scrollHeight - e.clientHeight, document.getElementById('btn-fl-menu').getBoundingClientRect().bottom - innerHeight); });
+      if (over > 1) bad.push(`${w}x${h} with ${finds.length}: ${Math.round(over)} too tall`);
+    }
+    await sleep(700); await shot(p, `full-${w}x${h}`);
   }
   check(!bad.length, bad.join(' | '));
   return p;

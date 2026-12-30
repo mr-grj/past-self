@@ -167,7 +167,7 @@
     { id: 'gem',      kind: 'grab',  text: 'Faster, and 1 past you comes back' },
     { id: 'shard',    kind: 'grab',  text: 'On your old path. Fills a new light' },
     { id: 'fork',     kind: 'grab',  text: 'Two gems: take either', stretch: 5 },
-    { id: 'gate',     kind: 'gate',  text: 'Ends a stretch. A ring gives a perk', stretch: 2 },
+    { id: 'gate',     kind: 'gate',  text: 'A ring helps you. NEXT is what comes', stretch: 2 },
     { id: 'rewind',   kind: 'grab',  text: 'Erases the nearest ghost', stretch: 3 },
     { id: 'phase',    kind: 'grab',  text: 'Pass through ghosts, 3.5s', stretch: 4 },
     { id: 'stasis',   kind: 'grab',  text: 'Freezes your past for 3s', stretch: 5 },
@@ -186,8 +186,8 @@
     { id: 'blackout', kind: 'avoid', text: 'You only see up close, 3s', stretch: 14 },
   ].map((it) => Object.assign({}, ITEMS.find((x) => x.id === it.id), { fresh: !!it.stretch, from: `in stretch ${it.stretch}` }, it));
 
-  const DRIFT_CROSSINGS = ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark'];
-  const DRIFT_LESSONS = ['steer', 'back', 'lights', 'radar', 'record', 'line', 'hit', 'close', 'frame'].concat(DRIFT_CROSSINGS.map((k) => 'x' + k));
+  const DRIFT_CROSSINGS = ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark', 'worm'];
+  const DRIFT_LESSONS = ['steer', 'back', 'lights', 'radar', 'record', 'line', 'hit', 'close', 'frame', 'guest'].concat(DRIFT_CROSSINGS.map((k) => 'x' + k));
   const DRIFT_FINDS = ['trex titanoboa penguin basilosaurus teleoceras camel', 'diprotodon flute sloth pillar hippo roofdoor', 'beads boat mammoth drain ball bone', 'giraffe screw chinampa bridge tulip telescope', 'railway quagga iguanodon jonathan ferris flyer', 'coelacanth sputnik mirror tubeworm kakapo record', 'falls footprint lageos gliese sliding lasteclipse', 'swelling wanderer proxima crystal second evaporate'].map((s) => s.split(' '));
   const DRIFT_PLACES = ['hell cerrejon whales nebraska ellesmere', 'australia jura sands gobekli sahara', 'uruk giza mohenjo knossos anyang', 'ming florence tenochtitlan istanbul padua', 'manchester london ginza chicago kitty', 'calder baikonur florida tokyo atacama', 'niagara island california oneland coast', 'giantsun frozen laststars dark nothing'].map((s) => s.split(' '));
   const PERK_INFO = [
@@ -615,10 +615,22 @@
     const had = dr.found[id] || 0;
     if (first) dr.tries++;
     dr.open = Math.max(dr.open, era); dr.found[id] = had | 1 | (bomb ? 2 : 0);
+    dr.tries = Math.max(dr.tries, DRIFT_FINDS[era].filter((x) => dr.found[x]).length);
     this.save();
     return !had;
   };
   Save.findCount = function () { return finds(this.data); };
+  Save.bombCount = function () { return Object.values(this.data.drift.found).filter((n) => n & 2).length; };
+  Save.nextFlight = function (toEra) {
+    const d = this.data, dr = d.drift, held = finds(d), bombs = this.bombCount(), list = [], add = (frac, text) => { if (frac < 1) list.push([frac, text]); };
+    for (const [set, kind] of [[SKINS, 'trail'], [SHIPS, 'ship'], [SHAPES, 'rift']]) for (const x of set) if (x.finds && held < x.finds) add((held / x.finds) * (x.finds - held > 6 ? 0.8 : 1), `${x.finds - held} more ${x.finds - held === 1 ? 'find' : 'finds'} for the ${x.name} ${kind}`);
+    if (held && !d.log.bomb) add(bombs / 10, `Past you in ${10 - bombs} more ${bombs === 9 ? 'picture' : 'pictures'}: +150 coins`);
+    if (toEra && toEra.far > dr.best) add(dr.best / toEra.far, `Reach ${toEra.name}, ${(toEra.far - dr.best).toLocaleString()} past your best`);
+    DRIFT_FINDS.slice(0, dr.open + 1).forEach((ids, e) => { const left = ids.filter((id) => !dr.found[id]).length; if (left && left < ids.length) add(0.9 * (1 - left / ids.length), `${left} ${left === 1 ? 'find' : 'finds'} left in ${toEra.names[e]}`); });
+    for (const m of d.missions) if (MISSIONS[m.t].stat.startsWith('fly')) add(Math.min(0.99, (m.progress || 0) / m.target + 0.05), `${this.missionText(m)}: +${m.reward} coins`);
+    if (held >= 10 && bombs < held) add(0.3 + (0.6 * bombs) / held, `Past you is in ${bombs} of ${held} pictures`);
+    return list.length ? list.sort((a, b) => b[0] - a[0])[0][1] : 'You have it all. Beat your best';
+  };
   Save.applyDrift = function (flight) {
     const d = this.data, dr = d.drift, before = d.era, was = dr.best, from = int(flight.from, ERAS.length - 1), whole = int(flight.far, 1e8), far = from ? 0 : whole, held = finds(d);
     const reachedEra = int(flight.era, ERAS.length - 1), run = { flyEra: from ? 0 : reachedEra, flyRide: int(flight.ride, 1e5), flyRings: int(flight.rings, 1e5), flyFar: whole, flyAllies: int(flight.allies, 100), flySteady: int(flight.steady, 1e5) };

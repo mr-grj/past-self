@@ -11,7 +11,7 @@
     SPEED: 205, SPEED_UP: 6, SPEED_STEPS: 12, FLOW_SPEED: 0.25, FLOW_MAX: 9, FLOW_HOLD: 3.4,
     PAST: 95, PAST_UP: 3,
     AHEAD: 2400, BEHIND: 820,
-    FIRST: 9000, BRISK: 5400, LEN: 8400, SLOT: 300, SLOT_FROM: 600, SLOT_TO: 700,
+    FIRST: 5700, BRISK: 4500, SOON: 6600, LEN: 8400, SLOT: 300, SLOT_FROM: 600, SLOT_TO: 700,
     GRID: 10,
     GEM_R: 32, SHARD_R: 27, MAGNET: 16,
     GRAZE: 38,
@@ -25,20 +25,23 @@
     TRAP_R: 20,
     TAIL: 26, TAIL_SHORT: 12,
     SHADOW_FROM: 330, SHADOW_CLOSE: 55, SHADOW_SHAKE: 95, SHADOW_TIME: 8,
-    ERA_EVERY: 2, SECOND: 6, THIRD: 9, CROWD: 11, CROWD_GAP: 120,
+    ERA_EVERY: 2, SECOND: 6, THIRD: 9, CROWD: 11, CROWD_GAP: 120, CROWD_LEAD: 4, LEAD: 4, SHOWN: 7,
     FORK: 4, FORK_P: 0.3, FORK_GAP: 105, SPARE: 8, SPARE_P: 0.03,
     JUMP: 400, EFFORT: 300, STEADY: 7,
-    CROSS: 2350, CROSS_FROM: 300, CROSS_WAKE: 560, TURN: 420, RISE: 620,
-    FRAME_W: 62, FRAME_H: 50, FRAME_AT: [[0.46, 0.86], [0.3, 0.68], [0.25, 0.72]], POCKET: 480, CLEAR: 330, BOMB_X: 150, BOMB_Y: 110,
+    CROSS: 2350, CROSS_WAKE: 560, EASY: 12, TURN: 420, RISE: 620,
+    FRAME_W: 62, FRAME_H: 50, FRAME_AT: [[0.46, 0.86], [0.3, 0.68], [0.25, 0.72]], POCKET: 480, CLEAR: 330, GUEST_AT: 1500, BESIDE: 72, BOMB_X: 150, BOMB_Y: 110,
     HOLE_R: 92, PULL: 125, PULL_AT: 230, HOLE_AT: 1560,
     PULSE: 155, GAP: 215, GAP_PUSH: 440, GAP_WAVE: 1500, GAP_RISE: 230,
-    PLANET_R: 150, PLANET_AT: 1250, PLANET_V: 0.3, SLING: 8, SLING_X: 1.35, SLING_SLOW: 0.85, HUM: 0.45,
+    PLANET_R: 150, PLANET_AT: 1250, PLANET_V: 0.3, SLING: 8, SLING_X: 1.35, SLING_SLOW: 0.85,
+    WORM_AT: 1720, WORM_R: 120, WORM_PULL: 900,
   };
   const PERKS = ['magnet', 'net', 'short', 'dare', 'long'];
   const NEW = { 3: 'clock', 4: 'amber', 5: 'wall', 6: 'truce', 7: 'warp', 8: 'mirror', 9: 'leap', 10: 'shadow', 11: 'hunt', 12: 'haste', 13: 'echo', 14: 'blackout' };
-  const TRAPS = { haste: 12, echo: 13, blackout: 14 };
-  const POWERS = [['rewind', 3], ['phase', 4], ['stasis', 5], ['truce', 7], ['warp', 8], ['leap', 10], ['hunt', 12]];
-  const PLOTS = [['clock', 4, 5], ['amber', 5, 1.5], ['wall', 6, 3], ['mirror', 9, 2.5], ['shadow', 11, 1.2]];
+  const TRAPS = ['haste', 'echo', 'blackout'];
+  const POWERS = [['rewind', 3], ['phase', 4], ['stasis', 5], ['truce'], ['warp'], ['leap'], ['hunt']];
+  const PLOTS = [['clock', 5], ['amber', 1.5], ['wall', 3], ['mirror', 2.5], ['shadow', 1.2]];
+  const GIFTS = ['truce', 'warp', 'leap', 'hunt'], GIFT = 2;
+  const CROWDED = ['past', 'hunt', 'truce'];
   const R3 = 0.8660254037844386;
   const DIAL = [[0, -1], [0.5, -R3], [R3, -0.5], [1, 0], [R3, 0.5], [0.5, R3], [0, 1], [-0.5, R3], [-R3, 0.5], [-1, 0], [-R3, -0.5], [-0.5, -R3]];
 
@@ -62,7 +65,7 @@
     const f = clamp(s / D.GRID, 0, line.known), i = Math.floor(f), j = Math.min(i + 1, line.known), a = line.y[i], b = line.y[j];
     return a - b > D.JUMP || b - a > D.JUMP ? (f - i < 0.5 ? a : b) : a + (b - a) * (f - i);
   }
-  const CROSSINGS = ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark'];
+  const CROSSINGS = ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark', 'worm'], ERAS = CROSSINGS.length;
   const smooth = (v) => { const u = clamp(v, 0, 1); return u * u * (3 - 2 * u); };
 
   class Drift {
@@ -73,6 +76,7 @@
       this.base = clamp((opts && opts.era) | 0, 0, 7);
       this.quests = (opts && opts.quests) || [];
       this.luck = mulberry32((this.seed ^ 0x5bd1e995) >>> 0);
+      this.deal((opts && opts.known) || []);
       this.space = null; this.cross = null; this.frames = []; this.asked = {}; this.slingUntil = 0; this.slung = 0;
       this.first = opts && opts.brisk ? D.BRISK : D.FIRST;
       this.x = 0; this.y = D.H / 2; this.vy = 0; this.spd = D.SPEED * 0.6;
@@ -83,10 +87,10 @@
       this.safeUntil = 0; this.undo = 0; this.scar = null;
       this.gems = []; this.shards = []; this.traps = []; this.clocks = []; this.walls = []; this.ambers = []; this.mirrors = []; this.gates = [];
       this.ghosts = []; this.allies = []; this.shadow = null;
-      this.phaseUntil = 0; this.stasisUntil = 0; this.huntUntil = 0; this.truceUntil = 0; this.leapUntil = 0; this.warpUntil = 0; this.hasteUntil = 0; this.darkUntil = 0; this.spared = false;
+      this.held = ''; this.spans = {}; this.phaseUntil = 0; this.stasisUntil = 0; this.huntUntil = 0; this.truceUntil = 0; this.leapUntil = 0; this.warpUntil = 0; this.hasteUntil = 0; this.darkUntil = 0; this.spared = false;
       this.inAmber = false; this.pastV = 0;
       this.perks = [];
-      this.stats = { gems: 0, shards: 0, grazes: 0, hits: 0, caught: 0, gates: 0, rings: 0, powers: 0, met: 0, wraps: 0, allies: 0, ride: 0, bestRide: 0, steady: 0, coins: 0, live: 0, shots: 0, bombs: 0 };
+      this.stats = { gems: 0, shards: 0, grazes: 0, hits: 0, caught: 0, gates: 0, rings: 0, powers: 0, met: 0, wraps: 0, allies: 0, ride: 0, bestRide: 0, steady: 0, coins: 0, live: 0, shots: 0, bombs: 0, sweeps: 0 };
       this.purse = 0; this.effort = 0; this.since = 0; this.hurt = 0;
       this.hx = new Float64Array(D.HIST); this.hy = new Float64Array(D.HIST); this.hv = new Float64Array(D.HIST);
       this.hg = new Float64Array(D.HIST); this.hs = new Float64Array(D.HIST); this.hp = new Float64Array(D.HIST);
@@ -101,8 +105,33 @@
     }
 
     has(p) { return this.perks.includes(p); }
+    deal(known) {
+      const cards = this.cards = mulberry32((this.seed ^ 0x2c1b3c6d) >>> 0), slots = Object.keys(NEW).map(Number), old = slots.filter((n) => known.includes(NEW[n])), ids = old.map((n) => NEW[n]);
+      for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(cards() * (i + 1)), id = ids[i]; ids[i] = ids[j]; ids[j] = id; }
+      const put = (n, id) => { this.menu[n] = id; this.from[id] = n; };
+      this.menu = {}; this.from = {};
+      for (const n of slots) if (!old.includes(n)) put(n, NEW[n]);
+      old.forEach((n, i) => put(this.menu[n - 1] ? n : n - 1, ids[i]));
+      this.leads = ['', '']; this.bag = []; this.keen = ids.length / slots.length;
+    }
+    leadOf(n) {
+      while (this.leads.length <= n) {
+        const k = this.leads.length;
+        if (this.menu[k]) { this.leads.push(this.menu[k]); continue; }
+        if (k === 2) { this.leads.push('past'); continue; }
+        if (!this.bag.length) this.bag = Object.values(NEW).filter((id) => this.from[id] < k).concat('past').filter((id) => id !== this.leads[k - 1]);
+        this.leads.push(this.bag.splice(Math.floor(this.cards() * this.bag.length), 1)[0]);
+      }
+      return this.leads[n];
+    }
+    open(id, n) { return n > this.from[id]; }
+    met(id, n, j) { return this.open(id, n) || (this.menu[n] === id && j > D.SHOWN); }
     get time() { return this.step * D.DT; }
-    eraOf(n) { return Math.min(7, this.base + Math.floor((n - 1) / D.ERA_EVERY)); }
+    ageOf(n) { return this.base + Math.floor((n - 1) / D.ERA_EVERY); }
+    eraOf(n) { return this.ageOf(n) % ERAS; }
+    get age() { return this.ageOf(this.n); }
+    get lap() { return Math.floor(this.age / ERAS); }
+    get reached() { return Math.min(ERAS - 1, this.age); }
     get era() { return this.eraOf(this.n); }
     get phasing() { return this.clock < this.phaseUntil; }
     get frozen() { return this.clock < this.stasisUntil; }
@@ -117,19 +146,19 @@
     get rewinding() { return this.undo > 0; }
     get progress() { return (this.x - this.line.x0) / this.line.len; }
     get lightCost() { return D.LIGHT_COST + D.LIGHT_UP * (this.n - 1); }
-    lenOf(n) { return n === 1 ? this.first : D.LEN; }
-    startOf(n) { return n === 1 ? 0 : this.first + (n - 2) * D.LEN + D.CROSS * Math.min(Math.floor((n - 1) / D.ERA_EVERY), 7 - this.base); }
+    lenOf(n) { return n === 1 ? this.first : n === 2 ? D.SOON : D.LEN; }
+    startOf(n) { return n === 1 ? 0 : this.first + (n > 2 ? D.SOON + (n - 3) * D.LEN : 0) + D.CROSS * Math.floor((n - 1) / D.ERA_EVERY); }
     endOf(n) { return this.startOf(n) + this.lenOf(n); }
-    crossAfter(n) { return n % D.ERA_EVERY === 0 && this.base + n / D.ERA_EVERY <= 7; }
+    crossAfter(n) { return n % D.ERA_EVERY === 0; }
     fresh(n) { return n > 1 && this.crossAfter(n - 1); }
-    spotX(era, spot) { const k = era - this.base, from = this.startOf(2 * k + 1); return [from + (spot * (this.endOf(2 * k + 2) - from)) / 3, (this.endOf(2 * k + 2) - from) / 3]; }
+    spotX(age, spot) { const k = age - this.base, from = this.startOf(2 * k + 1); return [from + (spot * (this.endOf(2 * k + 2) - from)) / 3, (this.endOf(2 * k + 2) - from) / 3]; }
     where(x, out) {
-      const o = out || {}, last = 7 - this.base;
+      const o = out || {};
       let k = 0;
-      while (k < last && x >= this.startOf(2 * k + 3) - D.RISE) k++;
+      while (x >= this.startOf(2 * k + 3) - D.RISE) k++;
       const from = this.startOf(2 * k + 1), to = this.endOf(2 * k + 2), part = (to - from) / 3;
-      o.era = this.base + k; o.roll = 0; o.f = 0; o.from = from; o.part = part;
-      if (x >= to - 160 && k < last) {
+      o.age = this.base + k; o.era = o.age % ERAS; o.roll = 0; o.f = 0; o.from = from; o.part = part;
+      if (x >= to - 160) {
         o.spot = 3; o.next = 3; o.roll = clamp((x - to) / D.CROSS, 0, 1);
         if (x < to + D.RISE) { o.spot = 2; o.f = smooth((x - to + 160) / (D.RISE + 160)); }
         return o;
@@ -159,7 +188,8 @@
       const line = { n, x0: this.startOf(n), len, y: reuse && reuse.y.length === size ? reuse.y : new Float32Array(size), known: 0, gems: [] };
       line.y[0] = y || this.y;
       this.lines.push(line); this.line = line; this.n = n; this.netUsed = 0;
-      this.emit('stretch', { n, era: this.eraOf(n), fresh: n === 1 || this.eraOf(n) !== this.eraOf(n - 1) });
+      if (this.held && !this.crossAfter(n)) { this.power(this.held, GIFT); this.emit('gift', { power: this.held }); this.held = ''; }
+      this.emit('stretch', { n, era: this.eraOf(n), age: this.ageOf(n), fresh: n === 1 || this.eraOf(n) !== this.eraOf(n - 1) });
     }
 
     skipTo(n) {
@@ -175,14 +205,14 @@
       this.trails[0].next = this.x + 950; this.trails[1].next = this.x + 1500;
       this.y = this.line.y[this.line.known];
       this.begin(n, this.y);
-      for (let e = 0; e < this.eraOf(n); e++) this.asked[e] = 2;
+      for (let e = 0; e < this.ageOf(n); e++) this.asked[e] = 2;
       this.events = this.events.slice(-1);
     }
 
     cruise(n) { return D.SPEED + D.SPEED_UP * Math.min(n - 1, D.SPEED_STEPS); }
     pastSpeed() { return this.frozen ? 0 : (D.PAST + D.PAST_UP * Math.min(this.n, D.SPEED_STEPS)) * (this.hasted ? D.HASTE_X : 1); }
     heat(p) {
-      const n = this.n, top = Math.min(1, 0.45 + 0.07 * n);
+      const n = this.n, top = Math.min(1, 0.45 + 0.15 * this.keen + (0.07 - 0.02 * this.keen) * n);
       const wave = p < 0.14 ? 0.2 : p < 0.78 ? 0.2 + 0.8 * ((p - 0.14) / 0.64) : p < 0.88 ? 1 - ((p - 0.78) / 0.1) * 0.85 : 0.15;
       return n === 1 ? 0.12 + 0.1 * p : top * wave;
     }
@@ -226,48 +256,48 @@
           const s = line.gems[line[key]];
           if (x0 + s > cursor) break;
           line[key]++;
-          if (s < (this.fresh(n) ? D.CROSS_WAKE : 900) || s > this.lenOf(n) - 400) continue;
+          if (s < (this.fresh(n) || n === 2 ? D.CROSS_WAKE : 900) || s > this.lenOf(n) - 400) continue;
           this.ghosts.push({ line, x0, x: x0 + s, from: x0 + s, y: lineY(line, s), age, near: false, grazed: false, id: ++this.stats.met });
-          if (n > D.CROWD && (s * 7) % 10 < n - D.CROWD) this.follow(line, x0, x0 + s + D.CROWD_GAP, age);
+          if ((s * 7) % 10 < (n > 2 && CROWDED.includes(this.leadOf(n)) ? D.CROWD_LEAD : 0) + Math.max(0, n - D.CROWD)) this.follow(line, x0, x0 + s + D.CROWD_GAP, age);
         }
       }
     }
 
     follow(line, x0, x, age) {
-      if (x - x0 > D.LEN - 100) return;
+      if (x - x0 > Math.min(line.len, D.LEN) - 100) return;
       this.ghosts.push({ line, x0, x, from: x, y: lineY(line, x - x0), age, near: false, grazed: false, id: ++this.stats.met });
     }
 
     slot(n, j, x, s, len) {
       const rng = this.rng, line = n > 1 ? this.lineOf(n - 1) : null, p = s / len, h = n === this.n ? this.heat(p) : 0.12;
       if (line) this.scatter(n, line, s, x);
-      this.strew(n, x, x + D.SLOT, x - s, line, h, j <= this.quietTo);
+      this.strew(n, x, x + D.SLOT, x - s, line, h, j <= this.quietTo, j);
       this.fill(n, j, x, s, line, h);
       if (this.frames.length) this.hush();
     }
 
     fill(n, j, x, s, line, h) {
       const rng = this.rng;
-      const fresh = NEW[n];
+      const fresh = this.menu[n];
       if (fresh && j === 4) { this.introduce(fresh, x + 60, line, s + 60); this.quietTo = j + (fresh === 'shadow' || fresh === 'blackout' ? 6 : 3); return; }
       if (fresh && j === 3) return;
       const quiet = j <= this.quietTo;
       if (this.powerAt.includes(j) && !quiet) this.addPower(n, x);
-      else if (j % 2 && !quiet && n > 2 && rng() < 0.12 + h) this.plot(n, j, x, s, line);
+      else if (j % 2 && !quiet && n > 1 && rng() < 0.12 + h) this.plot(n, j, x, s, line);
     }
 
     scatter(n, line, s, x) {
       for (let k = 0; k < 4; k++) {
         const at = s + k * 75, m = at % 1200;
-        if (at < 900 || at > D.LEN - 900 || m >= 375) continue;
+        if (at < (n === 2 ? 500 : 900) || at > Math.min(line.len, D.LEN) - (n === 2 ? 300 : 900) || m >= 375) continue;
         this.shards.push({ x: x + k * 75, y: lineY(line, at), taken: false });
       }
     }
 
     addPower(n, x) {
-      const rng = this.rng, open = POWERS.filter((q) => n >= q[1]), pick = rng(), y = clamp(this.y + (rng() - 0.5) * 260, 90, D.H - 90), lucky = rng();
+      const rng = this.rng, lead = this.leadOf(n), open = POWERS.filter((q) => (q[1] ? n >= q[1] : this.open(q[0], n)) || q[0] === lead), pick = rng(), y = clamp(this.y + (rng() - 0.5) * 260, 90, D.H - 90), lucky = rng();
       if (n > D.SPARE && !this.spared && lucky < D.SPARE_P) { this.spared = true; this.gems.push({ x, y, type: 'spare', taken: false }); }
-      else if (open.length) this.gems.push({ x, y, type: open[Math.floor(pick * open.length)][0], taken: false });
+      else if (open.length) this.gems.push({ x, y, type: x - this.startOf(n) > D.LEN * 0.5 && open.some((q) => q[0] === lead) ? lead : open[Math.floor(pick * open.length)][0], taken: false });
     }
 
     solid(x, y) {
@@ -280,15 +310,26 @@
     }
 
     ask(cursor) {
-      const k = Math.floor((this.slotN - 1) / D.ERA_EVERY), era = this.base + k, q = this.quests[era], tries = this.asked[era] || 0;
-      if (era > 7 || !q || tries > 1) return;
+      const k = Math.floor((this.slotN - 1) / D.ERA_EVERY), age = this.base + k, era = age % ERAS, q = this.quests[age % (this.quests.length || 1)], tries = this.asked[age] || 0;
+      if (!q || tries > 1) return;
       const from = this.startOf(2 * k + 1), part = (this.endOf(2 * k + 2) - from) / 3, x = from + (q.slot + D.FRAME_AT[q.slot][tries]) * part;
       if (x - D.POCKET - D.SLOT > cursor) return;
-      const side = this.luck() < 0.5 ? -1 : 1, y = this.y + side * (110 + this.luck() * 300);
-      this.asked[era] = tries + 1;
+      const side = this.luck() < 0.5 ? -1 : 1, roam = this.y + side * (110 + this.luck() * 300), path = q.close ? this.beside(x, side) : -1, y = path < 0 ? roam : path;
+      this.asked[age] = tries + 1;
       if (x < cursor - 900) return;
-      this.frames.push({ x, y: y < 250 || y > D.H - 250 ? clamp(this.y - side * 260, 250, D.H - 250) : y, era, id: q.id, fresh: !!q.fresh, last: tries === 1, waiting: this.frames.some((f) => f.era === era && !f.passed), taken: false });
+      if (path >= 0) this.plan.push({ at: x - D.GUEST_AT, x, kind: 'guest' });
+      this.frames.push({ x, close: path >= 0, y: path < 0 && (y < 250 || y > D.H - 250) ? clamp(this.y - side * 260, 250, D.H - 250) : y, era, age, id: q.id, fresh: !!q.fresh, last: tries === 1, waiting: this.frames.some((f) => f.age === age && !f.passed), taken: false });
       this.hush();
+    }
+    beside(x, side) {
+      const n = this.slotN, line = this.lineOf(n - 1), s = x - this.startOf(n);
+      if (!line || s < 1100 || s > Math.min(line.len, line.known * D.GRID) - 700) return -1;
+      const y = lineY(line, s), up = y - D.BESIDE, low = y + D.BESIDE;
+      return up < 200 ? low : low > D.H - 200 ? up : side < 0 ? up : low;
+    }
+    guest(p) {
+      const n = this.n, line = this.lineOf(n - 1), x0 = this.line.x0, v = D.PAST + D.PAST_UP * Math.min(n, D.SPEED_STEPS), x = p.x + 20 + (v * (p.x - this.x)) / this.spd;
+      if (line && x - x0 < line.len - 100) this.ghosts.push({ line, x0, x, from: x, y: lineY(line, x - x0), age: 1, near: false, grazed: false, guest: true, id: ++this.stats.met });
     }
     hush() {
       for (const f of this.frames) {
@@ -297,7 +338,7 @@
         this.traps = this.traps.filter((t) => !near(t, 40));
         this.walls = this.walls.filter((w) => w.x < f.x - D.POCKET || w.x > f.x + 300);
         this.mirrors = this.mirrors.filter((m) => m.from < f.x - 500 || m.from > f.x + 900);
-        this.plan = this.plan.filter((p) => p.done || p.at < f.x - 2300 || p.at > f.x + 200);
+        this.plan = this.plan.filter((p) => p.done || p.kind === 'guest' || p.at < f.x - 2300 || p.at > f.x + 200);
       }
     }
     look() {
@@ -308,35 +349,38 @@
         if (Math.abs(f.x - this.x) < D.FRAME_W && Math.abs(f.y - this.y) < D.FRAME_H + D.PR) { this.snap(f); break; }
         if (f.passed || f.x > this.x - 90) continue;
         f.passed = true;
-        if (f.last) this.emit('missed', { id: f.id }); else if (list[i + 1]) list[i + 1].waiting = false;
+        if (f.last) this.emit('missed', { id: f.id, age: f.age }); else if (list[i + 1]) list[i + 1].waiting = false;
       }
       if (list.length && list[0].x < this.x - 900) list.shift();
     }
     snap(f) {
       const close = (o) => !o.gone && Math.abs(o.x - f.x) < D.BOMB_X && Math.abs(o.y - f.y) < D.BOMB_Y, bomb = this.ghosts.some(close) || this.allies.some(close);
-      f.taken = true; f.at = this.clock; f.bomb = bomb; this.asked[f.era] = 2; this.frames = [f];
+      f.taken = true; f.at = this.clock; f.bomb = bomb; this.asked[f.age] = 2; this.frames = [f]; this.plan = this.plan.filter((p) => p.kind !== 'guest');
       this.stats.shots++; if (bomb) this.stats.bombs++;
-      if (f.fresh) this.purse += 10;
+      if (f.fresh) this.purse += 5;
       this.light(Math.ceil(this.lightCost / 3));
-      this.emit('shot', { id: f.id, x: f.x, y: f.y, bomb, fresh: f.fresh, last: f.last });
+      this.emit('shot', { id: f.id, age: f.age, x: f.x, y: f.y, bomb, fresh: f.fresh, last: f.last });
     }
 
     openSpace(n) {
       const era = this.eraOf(n), kind = CROSSINGS[era], x0 = this.endOf(n), luck = this.luck, side = luck() < 0.5 ? -1 : 1, y = clamp(this.y, 480, D.H - 480);
-      const q = this.space = { n, era, kind, x0, len: D.CROSS, y: new Float32Array(Math.floor(D.CROSS / D.GRID) + 2), known: 0, side, phase: luck() };
-      const drop = (x, at, veiled) => this.shards.push({ x: x0 + x, y: clamp(at, 70, D.H - 70), taken: false, veiled: !!veiled });
+      const q = this.space = { n, era, kind, x0, len: D.CROSS, y: new Float32Array(Math.floor(D.CROSS / D.GRID) + 2), known: 0, side, phase: luck(), all: 0, got: 0, lost: 0 };
+      const drop = (x, at, veiled) => { q.all++; this.shards.push({ x: x0 + x, y: clamp(at, 70, D.H - 70), taken: false, veiled: !!veiled, of: q }); };
       if (kind === 'hole') {
         q.x = x0 + D.HOLE_AT; q.r = D.HOLE_R; q.cy = clamp(y + side * (60 + luck() * 120), 520, D.H - 520);
         for (let k = -4; k <= 4; k++) { const u = k / 4; drop(D.HOLE_AT + u * 250, q.cy - side * (D.HOLE_R + 88) * (1 - 0.3 * u * u)); }
       } else if (kind === 'rings') {
         q.cy = D.H / 2;
-        for (let k = 0; k < 12; k++) { const x = 620 + k * 125; drop(x, this.gapAt(q, x0 + x) + (k % 4 < 2 ? -70 : 70)); }
+        for (let k = 0; k < 12; k++) { const x = 560 + k * 125; drop(x, q.cy + (this.gapAt(q, x0 + x) - q.cy) * 0.45); }
       } else if (kind === 'sling') {
         q.x = x0 + D.PLANET_AT; q.r = D.PLANET_R; q.dir = side; q.cy = y;
         for (let k = 0; k < 8; k++) { const u = (k - 3.5) / 3.5; drop(D.PLANET_AT + u * 330, this.planetY(q, q.x) - side * (D.PLANET_R + 75 - 60 * u * u)); }
+      } else if (kind === 'worm') {
+        q.x = x0 + D.WORM_AT; q.r = D.WORM_R; q.cy = y;
+        for (let k = 0; k < 11; k++) { const u = k / 10; drop(420 + u * (D.WORM_AT - 560), q.cy + side * wave(u) * 110 * (1 - u * 0.6)); }
       } else {
-        const n2 = kind === 'pulsar' ? 14 : 10, tall = kind === 'dark' ? 170 : 240, long = kind === 'pulsar' ? 1650 : 1500;
-        for (let k = 0; k < n2; k++) drop(420 + (k * long) / (n2 - 1), y + wave(q.phase + k * (kind === 'eclipse' ? 0.07 : 0.085)) * tall, kind === 'pulsar');
+        const n2 = kind === 'pulsar' ? 14 : 10, tall = kind === 'pulsar' ? 115 : 160, long = kind === 'pulsar' ? 1650 : 1500;
+        for (let k = 0; k < n2; k++) drop(420 + (k * long) / (n2 - 1), y + side * wave(k * (kind === 'eclipse' ? 0.07 : 0.085)) * tall, kind === 'pulsar');
         if (kind === 'pulsar') { q.x = x0 + 1300; q.cy = y < D.H / 2 ? y + 330 : y - 330; }
       }
     }
@@ -355,6 +399,10 @@
         const off = this.y - this.gapAt(q, this.x), over = Math.abs(off) - this.gapWide(q, this.x) + 30;
         return over > 0 ? (off > 0 ? -1 : 1) * Math.min(D.GAP_PUSH, over * 9) : 0;
       }
+      if (q.kind === 'worm') {
+        const near = smooth((this.x - q.x + 900) / 620) * (this.x < q.x + 40 ? 1 : 0), off = q.cy - this.y;
+        return near * clamp(off * 4, -D.WORM_PULL, D.WORM_PULL);
+      }
       if (q.kind === 'sling') {
         const dx = q.x - this.x, dy = this.planetY(q, this.x) - this.y, d = Math.sqrt(dx * dx + dy * dy) || 1, rim = q.r + 34 - d;
         if (rim > 0) return (dy > 0 ? -1 : 1) * Math.min(D.GAP_PUSH, 200 + rim * 12);
@@ -364,6 +412,7 @@
     }
     swing(px) {
       const q = this.cross;
+      if (q && q.kind === 'worm' && !q.done && this.x >= q.x && px < q.x) { q.done = true; this.emit('worm'); return; }
       if (!q || q.kind !== 'sling' || q.done || this.x < q.x || px >= q.x) return;
       const behind = (this.y - this.planetY(q, q.x)) * q.dir < 0;
       q.done = true; this.slung = behind ? 1 : -1; this.slingUntil = this.clock + D.SLING * D.HZ;
@@ -379,7 +428,7 @@
       t.slope = (rng() - 0.5) * 1.1; t.bend = (rng() - 0.5) * 0.55;
       if (Math.abs(t.slope) < 0.2) t.slope += t.slope < 0 ? -0.2 : 0.2;
     }
-    strew(n, x0, x1, start, line, h, quiet) {
+    strew(n, x0, x1, start, line, h, quiet, j) {
       const rng = this.rng;
       for (const t of this.trails) {
         while (t.next < x1) {
@@ -395,12 +444,13 @@
             if (!this.solid(x, up.y) && !this.solid(x, low.y)) this.gems.push(up, low);
           } else {
             this.addGem(x, y);
-            if (n > TRAPS.haste && !quiet && b < h * 0.13) this.addTrap(x - 95, y + (a < 0.5 ? -46 : 46), this.trapKind(n, a));
+            const kind = quiet ? '' : this.trapKind(n, a, j);
+            if (kind && b < h * (kind === this.leadOf(n) ? 0.32 : 0.13)) this.addTrap(x - 95, y + (a < 0.5 ? -46 : 46), kind);
           }
           t.turn += 0.21;
           t.y += t.slope * D.TRAIL_STEP; t.slope = clamp(t.slope + t.bend, -0.75, 0.75);
           if (t.y < 130 || t.y > D.H - 130) { t.y = clamp(t.y, 130, D.H - 130); t.slope = -t.slope * 0.7; t.bend = 0; }
-          t.next = x + D.TRAIL_STEP + (t.near ? 0 : 40) + (t.left ? 0 : (t.near ? 260 : 620) + rng() * 420);
+          t.next = x + D.TRAIL_STEP + (t.near ? 0 : 40) + (t.left ? 0 : ((t.near ? 260 : 620) + rng() * 420) * (n === 1 ? 0.4 : 1));
         }
       }
     }
@@ -417,17 +467,17 @@
       else if (kind === 'wall') this.addWall(x, line, s);
       else if (kind === 'mirror') this.addMirror(x);
       else if (kind === 'shadow') this.plan.push({ at: x - 900, kind: 'shadow' });
-      else if (TRAPS[kind]) this.addTrap(x, y, kind);
+      else if (TRAPS.includes(kind)) this.addTrap(x, y, kind);
       else this.gems.push({ x, y, type: kind, taken: false });
     }
 
     plot(n, j, x, s, line) {
       const rng = this.rng;
-      const open = PLOTS.filter((q) => n >= q[1] && !(q[0] === 'shadow' && (s < 2400 || s > D.LEN - 3400)));
-      if (NEW[n - 1] === 'clock' || n === 3) open.push(['clock', 3, 5]);
-      let sum = 0; for (const q of open) sum += q[2];
-      let at = rng() * sum, kind = 'clock';
-      for (const q of open) { at -= q[2]; if (at < 0) { kind = q[0]; break; } }
+      const lead = this.leadOf(n), open = PLOTS.filter((q) => this.met(q[0], n, j) && !(q[0] === 'shadow' && (s < 2400 || s > D.LEN - 3400))), worth = (q) => q[1] * (q[0] === lead ? D.LEAD : 1);
+      let sum = 0; for (const q of open) sum += worth(q);
+      let at = rng() * sum, kind = '';
+      for (const q of open) { at -= worth(q); if (at < 0) { kind = q[0]; break; } }
+      if (!kind) return;
       if (kind === 'wall') { this.addWall(x, line, s); this.quietTo = j + 2; return; }
       if (kind === 'amber') { this.addAmber(x, this.y + (rng() - 0.5) * 300); return; }
       if (kind === 'mirror') { this.addMirror(x); this.quietTo = j + 1; return; }
@@ -442,7 +492,7 @@
       }
     }
 
-    trapKind(n, d) { const open = Object.keys(TRAPS).filter((k) => n > TRAPS[k]); return open[Math.floor(((d * 7) % 1) * open.length)] || 'haste'; }
+    trapKind(n, d, j) { const lead = this.leadOf(n), open = TRAPS.filter((k) => this.met(k, n, j)); return open.includes(lead) ? lead : open[Math.floor(((d * 7) % 1) * open.length)] || ''; }
     addTrap(x, y, type) { this.traps.push({ x, y: clamp(y, 80, D.H - 80), type, hit: false }); }
     addClock(x, y, r) {
       const rng = this.rng, a = Math.floor(rng() * 12), dir = rng() < 0.5 ? -1 : 1;
@@ -458,8 +508,8 @@
     addMirror(x) { this.mirrors.push({ x, from: x, axis: -1, y: D.H / 2, near: false, grazed: false }); }
     addGate(x) {
       const rng = this.rng, left = PERKS.filter((p) => !this.perks.includes(p)), y = clamp(this.y, 240, D.H - 240);
-      const take = () => (left.length ? left.splice(Math.floor(rng() * left.length), 1)[0] : 'light');
-      this.gates.push({ x, y1: y - D.GATE_GAP, y2: y + D.GATE_GAP, p1: take(), p2: take(), done: false });
+      const take = (none) => { const at = Math.floor(rng() * left.length); return left.length ? left.splice(at, 1)[0] : none; }, n = this.slotN, gifts = GIFTS.filter((id) => this.open(id, n));
+      this.gates.push({ x, y1: y - D.GATE_GAP, y2: y + D.GATE_GAP, p1: take('light'), p2: take(gifts[Math.floor(this.cards() * gifts.length)] || 'light'), next: this.leadOf(n + 1), done: false });
     }
 
     yAt(x) {
@@ -473,7 +523,14 @@
       this.spark += n;
       if (this.spark < this.lightCost) return;
       this.spark = 0;
-      if (this.lights < this.maxLights) { this.lights++; this.emit('light'); } else this.purse += 3;
+      if (this.lights < this.maxLights) { this.lights++; this.emit('light'); } else this.purse++;
+    }
+
+    sweep() {
+      const need = this.lights < this.maxLights;
+      this.stats.sweeps++;
+      if (need) this.lights++; else this.purse += 3;
+      this.emit('sweep', { light: need });
     }
 
     hit(kind, past, at) {
@@ -496,7 +553,10 @@
       if (!back) this.resume();
       return true;
     }
-    resume() { this.undo = 0; this.safeUntil = this.step + D.SAFE; this.vy = 0; this.emit('resume'); }
+    resume() {
+      for (const s of this.shards) if (s.lost && !s.taken && s.x > this.x) { s.lost = false; if (s.of) s.of.lost--; }
+      this.undo = 0; this.safeUntil = this.step + D.SAFE; this.vy = 0; this.emit('resume');
+    }
 
     stepBack() {
       for (let k = 0; k < D.UNDO_RATE && this.undo > 0 && this.histN > 0; k++) {
@@ -556,7 +616,7 @@
       const q = this.space;
       this.pay();
       q.known = 0; q.y[0] = this.y; this.cross = q;
-      this.emit('cross', { kind: q.kind, era: q.era });
+      this.emit('cross', { kind: q.kind, era: q.era, age: this.ageOf(q.n) });
     }
 
     atEdge() {
@@ -576,8 +636,8 @@
         if (!p) { this.emit('gate', { perk: '' }); continue; }
         this.purse += 5; this.stats.rings++;
         g.won = p === g.p1 ? 1 : 2;
-        if (p !== 'light') this.perks.push(p); else this.light(5);
-        this.emit('gate', { perk: p });
+        if (GIFTS.includes(p)) { if (this.crossAfter(this.n)) this.held = p; else this.power(p, GIFT); } else if (p === 'light') this.light(Math.ceil(this.lightCost / 2)); else this.perks.push(p);
+        this.emit('gate', { perk: p, later: this.held === p });
       }
     }
 
@@ -598,14 +658,14 @@
       for (const g of this.ghosts) {
         g.x -= gv; g.y = lineY(g.line, g.x - g.x0);
         if (g.x < g.x0) { g.gone = true; continue; }
-        for (const w of this.walls) if (g.x < w.x && g.x > w.x - 30 && g.from > w.x) { g.gone = true; this.emit('fade', { x: g.x, y: g.y }); }
+        if (!g.guest) for (const w of this.walls) if (g.x < w.x && g.x > w.x - 30 && g.from > w.x) { g.gone = true; this.emit('fade', { x: g.x, y: g.y }); }
       }
       for (const m of this.mirrors) {
         if (m.x - this.x > 1150) continue;
         if (m.axis < 0) m.axis = this.y;
         m.x -= mv; m.y = 2 * m.axis - this.yAt(this.x - 60);
       }
-      for (const p of this.plan) if (!p.done && this.x >= p.at) { p.done = true; if (!this.shadow) { this.shadow = { gap: D.SHADOW_FROM, until: this.clock + D.SHADOW_TIME * D.HZ, y: this.y }; this.emit('shadow'); } }
+      for (const p of this.plan) if (!p.done && this.x >= p.at) { p.done = true; if (p.kind === 'guest') this.guest(p); else if (!this.shadow) { this.shadow = { gap: D.SHADOW_FROM, until: this.clock + D.SHADOW_TIME * D.HZ, y: this.y }; this.emit('shadow'); } }
       const s = this.shadow;
       if (s) {
         const still = Math.abs(this.vy) < 90;
@@ -626,12 +686,14 @@
       const mag = (this.has('magnet') ? D.MAGNET : 0) + (this.leaping ? 60 : 0);
       for (const g of this.gems) if (!g.taken && Math.abs(g.x - this.x) < 130 && this.reach(g, D.GEM_R + mag)) this.take(g);
       for (const s of this.shards) {
-        if (!s.taken && !s.lost && s.x < this.x - 60) { s.lost = true; this.stats.ride = 0; }
-        if (s.taken || Math.abs(s.x - this.x) >= 130 || !this.reach(s, D.SHARD_R + mag)) continue;
+        if (!s.taken && !s.lost && s.x < this.x - 60) { s.lost = true; this.stats.ride = 0; if (s.of) s.of.lost++; }
+        if (s.taken || Math.abs(s.x - this.x) >= 130 || !this.reach(s, D.SHARD_R + mag + (s.of ? D.EASY : 0))) continue;
         s.taken = true; this.stats.shards++; this.stats.ride++;
         if (this.stats.ride > this.stats.bestRide) this.stats.bestRide = this.stats.ride;
-        if (this.stats.shards % 2 === 0) this.purse++;
+        if (this.stats.shards % 3 === 0) this.purse++;
         this.light(1); this.emit('shard', { x: s.x, y: s.y });
+        if (s.of && s.lost) s.of.lost--;
+        if (s.of && ++s.of.got === s.of.all) this.sweep();
       }
       for (const t of this.traps) {
         if (t.hit || this.leaping || this.phasing) continue;
@@ -652,8 +714,14 @@
       this.emit('trap', { kind: t.type, x: t.x, y: t.y });
     }
 
+    power(type, times) {
+      const len = { phase: D.PHASE, stasis: D.STASIS, hunt: D.HUNT, truce: D.TRUCE, leap: D.LEAP, warp: D.WARP }[type];
+      if (!len) return;
+      this.spans[type] = Math.round(len * D.HZ * times * (this.has('long') && type !== 'leap' ? D.LONG : 1));
+      this[type + 'Until'] = this.clock + this.spans[type];
+    }
     take(g) {
-      const long = this.has('long') ? D.LONG : 1, st = this.stats;
+      const st = this.stats;
       g.taken = true;
       if (g.twin) g.twin.taken = true;
       if (g.type === 'gem') {
@@ -668,8 +736,7 @@
         return;
       }
       st.powers++;
-      const len = { phase: D.PHASE, stasis: D.STASIS, hunt: D.HUNT, truce: D.TRUCE, leap: D.LEAP, warp: D.WARP }[g.type];
-      if (len) this[g.type + 'Until'] = this.clock + Math.round(len * D.HZ * (g.type === 'leap' ? 1 : long));
+      this.power(g.type, 1);
       if (g.type === 'spare') { this.maxLights++; this.lights++; }
       if (g.type === 'rewind') {
         let best = null;

@@ -1,5 +1,5 @@
 'use strict';
-const { Drift, D, handAt, lineY, segD2 } = require('../src/drift.js');
+const { Drift, D, DRIFT_NEW, handAt, lineY, segD2 } = require('../src/drift.js');
 const { Pilot } = require('./drift-pilot.js');
 
 const quant = (a, p) => a[Math.floor((a.length - 1) * p)];
@@ -37,8 +37,8 @@ function blocked(sim) {
   return row;
 }
 const spread = (open, row) => row.map((bad, i) => { if (bad) return 0; for (let k = -REACH; k <= REACH; k++) if (open[i + k]) return 1; return 0; });
-function passable(seed, skill, minutes) {
-  const sim = new Drift(seed, { free: true, quests: QUESTS }), pilot = new Pilot(skill, seed), rows = [];
+function passable(seed, skill, minutes, opts) {
+  const sim = new Drift(seed, Object.assign({ free: true, quests: QUESTS }, opts)), pilot = new Pilot(skill, seed), rows = [];
   while (sim.time < minutes * 60) {
     sim.update(pilot.turn(sim)); sim.events.length = 0;
     if (sim.step % TICK === 0) rows.push(blocked(sim));
@@ -58,7 +58,7 @@ function passable(seed, skill, minutes) {
 }
 
 function print(i, seconds) {
-  const sim = new Drift(seedOf(i), { quests: QUESTS, era: i > 2 ? i : 0 }), pilot = new Pilot(i % 2 ? 'good' : 'casual', i);
+  const sim = new Drift(seedOf(i), { quests: i % 2 ? QUESTS : QUESTS.map((q) => Object.assign({}, q, { close: true })), era: i > 2 ? i + 3 : 0, known: i % 2 ? [] : Object.values(DRIFT_NEW) }), pilot = new Pilot(i % 2 ? 'good' : 'casual', i);
   let h = 2166136261;
   const eat = (v) => { h = Math.imul(h ^ Math.round(v * 1000), 16777619); };
   while (sim.alive && sim.time < seconds) {

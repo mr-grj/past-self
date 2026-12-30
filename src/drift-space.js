@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { mulberry32, D, DriftSky: Sky } = window.PS;
-  const TAU = Math.PI * 2, KINDS = ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark'];
+  const TAU = Math.PI * 2, KINDS = ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark', 'worm'];
   const canvas = Sky.canvas, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), smooth = (v) => { const u = clamp(v, 0, 1); return u * u * (3 - 2 * u); };
   const LOOK = {
     dust: { sky: [[0, '#03050e'], [1, '#0a1428']], milky: 0.9, seed: 71 },
@@ -11,6 +11,7 @@
     eclipse: { sky: [[0, '#02040a'], [1, '#081222']], milky: 0.25, seed: 75 },
     sling: { sky: [[0, '#03040c'], [1, '#0b1022']], milky: 0.8, seed: 79 },
     dark: { sky: [[0, '#02030a'], [1, '#060a18']], milky: 0.7, seed: 73 },
+    worm: { sky: [[0, '#010106'], [1, '#05040f']], milky: 0, seed: 78 },
   };
   const COUNT = 460, HOLE_SPAN = 262, RS = 25;
 
@@ -184,6 +185,7 @@
       else if (q.kind === 'pulsar') this.pulsar(g, V, q, sim);
       else if (q.kind === 'rings') this.rings(g, V, q, sim);
       else if (q.kind === 'sling') this.jupiter(g, V, q, sim, set);
+      else if (q.kind === 'worm') this.mouth(g, V, q, sim);
     },
     hole(g, V, q, set) {
       if (!V.on(q.x, HOLE_SPAN + 20)) return;
@@ -225,6 +227,23 @@
       const mx = V.x + Math.min(520, V.vw * 0.55), inside = mx > q.x0 + 500 && mx < q.x0 + q.len - 300;
       if (inside) { const my = sim.gapAt(q, mx); g.fillStyle = '#cfc4b2'; g.beginPath(); g.ellipse(mx, my, 15, 12, 0.2, 0, TAU); g.fill(); g.fillStyle = 'rgba(30,24,22,0.55)'; g.beginPath(); g.ellipse(mx + 4, my + 3, 12.5, 10, 0.2, 0, TAU); g.fill(); g.fillStyle = 'rgba(60,50,44,0.6)'; g.beginPath(); g.arc(mx - 5, my - 3, 2.8, 0, TAU); g.fill(); }
     },
+    mouth(g, V, q, sim) {
+      const r = q.r * (1 + 0.03 * Math.sin(V.t * 2)), World = window.PS.DriftWorld, next = World.sets.get(World.leg(sim.ageOf(q.n) + 1, 0));
+      if (q.done || !V.on(q.x, r * 5)) return;
+      g.save(); g.beginPath(); g.arc(q.x, q.cy, r, 0, TAU); g.clip();
+      if (next && next.sky) { const w = r * 3.4, h = (w * next.sky.height) / next.sky.width; g.drawImage(next.sky, q.x - w / 2, q.cy - Math.max(h, r * 2) / 2, w, Math.max(h, r * 2)); } else { g.fillStyle = '#22325e'; g.fillRect(q.x - r, q.cy - r, r * 2, r * 2); }
+      const rim = g.createRadialGradient(q.x, q.cy, r * 0.62, q.x, q.cy, r); rim.addColorStop(0, 'rgba(216,204,255,0)'); rim.addColorStop(1, 'rgba(216,204,255,0.55)'); g.fillStyle = rim; g.fillRect(q.x - r, q.cy - r, r * 2, r * 2); g.restore();
+      this.arcs(g, q.x, q.cy, r, r * 4.6, 90, 1);
+      g.strokeStyle = '#d8ccff'; g.lineWidth = 3; g.beginPath(); g.arc(q.x, q.cy, r, 0, TAU); g.stroke(); g.strokeStyle = 'rgba(180,150,255,0.28)'; g.lineWidth = 13; g.beginPath(); g.arc(q.x, q.cy, r + 6, 0, TAU); g.stroke();
+    },
+    arcs(g, x, y, r, far, n, a) {
+      g.strokeStyle = '#e6e9ff'; g.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const an = i * 2.39996, b = Math.sqrt((i + 0.5) / n) * far * 1.25, at = (b + Math.sqrt(b * b + 1.6 * r * r)) / 2, half = Math.min(0.5, 0.006 + (0.012 * r * r) / (b * b + 1)); if (at < r * 1.02) continue;
+        g.globalAlpha = a * (0.35 + 0.6 * ((i * 0.618) % 1)); g.lineWidth = 0.9 + ((i * 0.37) % 1) * 1.3; g.beginPath(); g.arc(x, y, at, an - half, an + half); g.stroke();
+      }
+      g.globalAlpha = 1;
+    },
     jupiter(g, V, q, sim, set) {
       const y = sim.planetY(q, V.x), r = q.r;
       if (!V.on(q.x, r + 200)) return;
@@ -249,6 +268,7 @@
     else if (kind === 'dust') { const a = run(veil(4, [[96, 150, 190], [236, 190, 130]])); g.globalCompositeOperation = 'lighter'; g.drawImage(a, -w * 0.1, -h * 0.1, w * 1.2, h * 1.25); g.globalCompositeOperation = 'source-over'; }
     else if (kind === 'pulsar') { g.save(); g.translate(x, y); g.rotate(-0.5); for (const s of [1, -1]) { const q = g.createLinearGradient(0, 0, s * w * 0.5, 0); q.addColorStop(0, 'rgba(200,230,255,0.9)'); q.addColorStop(1, 'rgba(140,190,255,0)'); g.fillStyle = q; g.beginPath(); g.moveTo(0, -1); g.lineTo(s * w * 0.5, -h * 0.09); g.lineTo(s * w * 0.5, h * 0.09); g.lineTo(0, 1); g.fill(); } g.restore(); g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, h * 0.05, 0, TAU); g.fill(); }
     else if (kind === 'rings') { for (const s of [-1, 1]) for (let j = 0; j < 9; j++) { g.strokeStyle = `rgba(${212 - j * 8},${190 - j * 8},${158 - j * 6},${[0.8, 0.3, 0.6, 0.25, 0.5, 0.4, 0.2, 0.4, 0.3][j]})`; g.lineWidth = h * 0.03; g.beginPath(); for (let i = 0; i <= 40; i++) { const X = (i / 40) * w, Y = y + s * (h * 0.17 + j * h * 0.04) + (Math.sin((i / 40) * 9) * h * 0.07) / (1 + j * 0.5); if (i) g.lineTo(X, Y); else g.moveTo(X, Y); } g.stroke(); } g.fillStyle = '#d8cdb8'; g.beginPath(); g.arc(w * 0.52, y, h * 0.045, 0, TAU); g.fill(); }
+    else if (kind === 'worm') { g.fillStyle = '#22325e'; g.beginPath(); g.arc(x, y, r * 1.2, 0, TAU); g.fill(); g.fillStyle = '#ffcf86'; g.beginPath(); g.moveTo(x - r * 0.8, y + r * 0.7); g.lineTo(x - r * 0.1, y - r * 0.2); g.lineTo(x + r * 0.25, y + r * 0.25); g.lineTo(x + r * 0.45, y + r * 0.05); g.lineTo(x + r * 0.85, y + r * 0.7); g.fill(); this.arcs(g, x, y, r * 1.2, w * 0.5, 70, 1); g.strokeStyle = '#d8ccff'; g.lineWidth = Math.max(1, h * 0.012); g.beginPath(); g.arc(x, y, r * 1.2, 0, TAU); g.stroke(); }
     else if (kind === 'dark') { for (const [a, b, on] of [[0.2, 0.3, 1], [0.44, 0.62, 0], [0.7, 0.34, 0], [0.82, 0.7, 1]]) { g.strokeStyle = g.fillStyle = on ? '#ffd9a8' : 'rgba(170,160,215,0.6)'; g.lineWidth = Math.max(1, h * 0.012); g.beginPath(); g.arc(w * a, h * b, h * 0.045, 0, TAU); if (on) g.fill(); else g.stroke(); } }
   };
   window.PS.DriftSpace = Space;

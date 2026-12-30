@@ -54,10 +54,10 @@
     card.classList.toggle('hidden', !x);
     if (x) {
       card.className = `mu-card mu-cross${seen ? '' : ' no'}${S.pick === 'x' + x.id ? ' on' : ''}`; card.dataset.id = 'x' + x.id; card.dataset.tip = seen ? 'Read about it' : 'Fly past this era to see it';
-      card.querySelector('b').textContent = seen ? x.name : 'NOT SEEN YET'; card.querySelector('small').textContent = `Space, on the way to ${Eras.ERA[S.era + 1].from}`;
+      card.querySelector('b').textContent = seen ? x.name : 'NOT SEEN YET'; card.querySelector('small').textContent = S.era < 7 ? `Space, on the way to ${Eras.ERA[S.era + 1].from}` : 'The way back to the beginning';
       const c = card.querySelector('canvas'); size(c, sharp()); World.postcard(c, 'x' + S.era, seen);
     }
-    $('mu-note').textContent = total === Eras.ALL.length ? 'You found everything. The frames still come: get past you into the picture.' : !open(S.era) ? 'Fly this far once, and you can start from here.' : left ? `${left} left to find here. Any flight through this era brings one.` : 'This shelf is full.';
+    $('mu-note').textContent = total === Eras.ALL.length ? (Save.bombCount() === total ? 'You found everything, and past you is in every picture.' : `You found everything. Past you is in ${Save.bombCount()} of ${total}. Get past you into them all.`) : !open(S.era) ? 'Fly this far once, and you can start from here.' : left ? `${left} left to find here. Any flight through this era brings one.` : `This shelf is full. Past you is in ${list.filter((f) => found()[f.id] & 2).length} of ${list.length} pictures.`;
     if (S.host.paused() && open(S.era)) $('mu-note').textContent += ' Starting here ends the flight you paused, and you keep what it earned.';
     const fly = $('btn-mu-fly');
     fly.disabled = !open(S.era);
