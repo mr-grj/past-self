@@ -28,12 +28,23 @@
     ERA_EVERY: 2, SECOND: 6, THIRD: 9, CROWD: 11, CROWD_GAP: 120, CROWD_LEAD: 4, LEAD: 4, SHOWN: 7,
     FORK: 4, FORK_P: 0.3, FORK_GAP: 105, SPARE: 8, SPARE_P: 0.03,
     JUMP: 400, EFFORT: 300, STEADY: 7,
-    CROSS: 2350, CROSS_WAKE: 560, EASY: 12, TURN: 420, RISE: 620,
+    CROSS: 2350, CROSS_WAKE: 560, TUG_RATE: 0.05, TURN: 420, RISE: 620,
     FRAME_W: 62, FRAME_H: 50, FRAME_AT: [[0.46, 0.86], [0.3, 0.68], [0.25, 0.72]], POCKET: 480, CLEAR: 330, GUEST_AT: 1500, BESIDE: 72, BOMB_X: 150, BOMB_Y: 110,
-    HOLE_R: 92, PULL: 125, PULL_AT: 230, HOLE_AT: 1560,
-    PULSE: 155, GAP: 215, GAP_PUSH: 440, GAP_WAVE: 1500, GAP_RISE: 230,
+    HOLE_R: 92, PULL_AT: 800, HOLE_AT: 1240,
+    GAP: 215, GAP_PUSH: 440, GAP_WAVE: 1500, GAP_RISE: 230,
     PLANET_R: 150, PLANET_AT: 1250, PLANET_V: 0.3, SLING: 8, SLING_X: 1.35, SLING_SLOW: 0.85,
-    WORM_AT: 1720, WORM_R: 120, WORM_PULL: 900,
+    LINE_FROM: 180, LOST: 110, BEAT: 330, SLIDE_FROM: 640, SLIDE_LEN: 420,
+    WORM_AT: 2270, WORM_R: 120, WORM_PULL: 900,
+  };
+  const SORT = {
+    dust: { n: 12, amp: 24, push: 125, tug: 104, easy: 34 },
+    hole: { n: 13, amp: 18, push: 110, tug: 126, easy: 38 },
+    pulsar: { n: 13, amp: 40, push: 123, tug: 111, easy: 22 },
+    rings: { n: 13, amp: 18, push: 84, tug: 87, easy: 27 },
+    eclipse: { n: 14, amp: 48, push: 95, tug: 110, easy: 42 },
+    sling: { n: 13, amp: 97, push: 75, tug: 120, easy: 31 },
+    dark: { n: 13, amp: 24, push: 108, tug: 110, easy: 30 },
+    worm: { n: 13, amp: 62, push: 117, tug: 85, easy: 34 },
   };
   const PERKS = ['magnet', 'net', 'short', 'dare', 'long'];
   const NEW = { 3: 'clock', 4: 'amber', 5: 'wall', 6: 'truce', 7: 'warp', 8: 'mirror', 9: 'leap', 10: 'shadow', 11: 'hunt', 12: 'haste', 13: 'echo', 14: 'blackout' };
@@ -46,6 +57,8 @@
   const DIAL = [[0, -1], [0.5, -R3], [R3, -0.5], [1, 0], [R3, 0.5], [0.5, R3], [0, 1], [-0.5, R3], [-R3, 0.5], [-1, 0], [-R3, -0.5], [-0.5, -R3]];
 
   const wave = (t) => { const u = (t - Math.floor(t)) * 2 - 1; return 4 * u * (1 - Math.abs(u)); };
+  const beat = (t) => { const u = t - Math.floor(t); return u < 0.5 ? 4 * u - 1 : 3 - 4 * u; };
+  const along = (pts, x) => { let i = 1; while (i < pts.length - 1 && x > pts[i][0]) i++; const a = pts[i - 1], b = pts[i], t = clamp((x - a[0]) / (b[0] - a[0]), 0, 1); return a[1] + (b[1] - a[1]) * (t + (t * t * (3 - 2 * t) - t) * 0.35); };
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   function segD2(px, py, ax, ay, bx, by) {
     const vx = bx - ax, vy = by - ay, len = vx * vx + vy * vy;
@@ -152,19 +165,20 @@
     crossAfter(n) { return n % D.ERA_EVERY === 0; }
     fresh(n) { return n > 1 && this.crossAfter(n - 1); }
     spotX(age, spot) { const k = age - this.base, from = this.startOf(2 * k + 1); return [from + (spot * (this.endOf(2 * k + 2) - from)) / 3, (this.endOf(2 * k + 2) - from) / 3]; }
+    riseOf(age) { return age % ERAS === ERAS - 1 ? D.CROSS - D.WORM_AT : D.RISE; }
     where(x, out) {
       const o = out || {};
       let k = 0;
-      while (x >= this.startOf(2 * k + 3) - D.RISE) k++;
-      const from = this.startOf(2 * k + 1), to = this.endOf(2 * k + 2), part = (to - from) / 3;
+      while (x >= this.startOf(2 * k + 3) - this.riseOf(this.base + k)) k++;
+      const rise = k ? this.riseOf(this.base + k - 1) : D.RISE, from = this.startOf(2 * k + 1), to = this.endOf(2 * k + 2), part = (to - from) / 3;
       o.age = this.base + k; o.era = o.age % ERAS; o.roll = 0; o.f = 0; o.from = from; o.part = part;
       if (x >= to - 160) {
         o.spot = 3; o.next = 3; o.roll = clamp((x - to) / D.CROSS, 0, 1);
         if (x < to + D.RISE) { o.spot = 2; o.f = smooth((x - to + 160) / (D.RISE + 160)); }
         return o;
       }
-      if (x < from) { o.spot = -1; o.next = 0; o.f = smooth((x - from + D.RISE) / (D.RISE + 160)); o.roll = clamp((x - from + D.CROSS) / D.CROSS, 0, 1); return o; }
-      if (k > 0 && x < from + 160) { o.spot = -1; o.next = 0; o.f = smooth((x - from + D.RISE) / (D.RISE + 160)); o.roll = 1; return o; }
+      if (x < from) { o.spot = -1; o.next = 0; o.f = smooth((x - from + rise) / (rise + 160)); o.roll = clamp((x - from + D.CROSS) / D.CROSS, 0, 1); return o; }
+      if (k > 0 && x < from + 160) { o.spot = -1; o.next = 0; o.f = smooth((x - from + rise) / (rise + 160)); o.roll = 1; return o; }
       const at = clamp((x - from) / part, 0, 2.999), i = Math.floor(at), near = Math.max(1, Math.round(at)), gap = x - from - near * part;
       o.spot = i; o.next = i;
       if (near < 3 && gap > -D.TURN && gap < D.TURN) { o.spot = near - 1; o.next = near; o.f = smooth((gap + D.TURN) / (2 * D.TURN)); o.roll = o.f; }
@@ -364,51 +378,68 @@
 
     openSpace(n) {
       const era = this.eraOf(n), kind = CROSSINGS[era], x0 = this.endOf(n), luck = this.luck, side = luck() < 0.5 ? -1 : 1, y = clamp(this.y, 480, D.H - 480);
-      const q = this.space = { n, era, kind, x0, len: D.CROSS, y: new Float32Array(Math.floor(D.CROSS / D.GRID) + 2), known: 0, side, phase: luck(), all: 0, got: 0, lost: 0 };
-      const drop = (x, at, veiled) => { q.all++; this.shards.push({ x: x0 + x, y: clamp(at, 70, D.H - 70), taken: false, veiled: !!veiled, of: q }); };
-      if (kind === 'hole') {
-        q.x = x0 + D.HOLE_AT; q.r = D.HOLE_R; q.cy = clamp(y + side * (60 + luck() * 120), 520, D.H - 520);
-        for (let k = -4; k <= 4; k++) { const u = k / 4; drop(D.HOLE_AT + u * 250, q.cy - side * (D.HOLE_R + 88) * (1 - 0.3 * u * u)); }
-      } else if (kind === 'rings') {
-        q.cy = D.H / 2;
-        for (let k = 0; k < 12; k++) { const x = 560 + k * 125; drop(x, q.cy + (this.gapAt(q, x0 + x) - q.cy) * 0.45); }
-      } else if (kind === 'sling') {
-        q.x = x0 + D.PLANET_AT; q.r = D.PLANET_R; q.dir = side; q.cy = y;
-        for (let k = 0; k < 8; k++) { const u = (k - 3.5) / 3.5; drop(D.PLANET_AT + u * 330, this.planetY(q, q.x) - side * (D.PLANET_R + 75 - 60 * u * u)); }
-      } else if (kind === 'worm') {
-        q.x = x0 + D.WORM_AT; q.r = D.WORM_R; q.cy = y;
-        for (let k = 0; k < 11; k++) { const u = k / 10; drop(420 + u * (D.WORM_AT - 560), q.cy + side * wave(u) * 110 * (1 - u * 0.6)); }
-      } else {
-        const n2 = kind === 'pulsar' ? 14 : 10, tall = kind === 'pulsar' ? 115 : 160, long = kind === 'pulsar' ? 1650 : 1500;
-        for (let k = 0; k < n2; k++) drop(420 + (k * long) / (n2 - 1), y + side * wave(k * (kind === 'eclipse' ? 0.07 : 0.085)) * tall, kind === 'pulsar');
-        if (kind === 'pulsar') { q.x = x0 + 1300; q.cy = y < D.H / 2 ? y + 330 : y - 330; }
+      const q = this.space = { n, era, kind, x0, len: D.CROSS, y: new Float32Array(Math.floor(D.CROSS / D.GRID) + 2), known: 0, side, sort: SORT[kind], phase: luck(), all: 0, got: 0, lost: 0 };
+      q.cy = y; q.mid = y; q.end = 2315;
+      if (kind === 'hole') { q.x = x0 + D.HOLE_AT; q.r = D.HOLE_R; q.cy = clamp(y + side * 60, 540, D.H - 540); }
+      else if (kind === 'pulsar') { q.x = x0 + 1300; q.cy = y < D.H / 2 ? y + 330 : y - 330; }
+      else if (kind === 'rings') q.cy = D.H / 2;
+      else if (kind === 'sling') { q.x = x0 + D.PLANET_AT; q.r = D.PLANET_R; q.side = q.dir = y < D.H / 2 ? -1 : 1; }
+      else if (kind === 'worm') { q.x = x0 + D.WORM_AT; q.r = D.WORM_R; q.end = D.WORM_AT - 110; }
+      else if (kind === 'dark') { q.turns = []; for (let x = D.LINE_FROM; x < D.CROSS;) q.turns.push(x += 380 + luck() * 340); }
+      const { n: many } = q.sort;
+      for (let k = 0; k < many; k++) {
+        const x = D.LINE_FROM + (k * (q.end - D.LINE_FROM)) / (many - 1), at = clamp(this.lane(q, x), 70, D.H - 70);
+        q.all++;
+        this.shards.push({ x: x0 + x, y: kind === 'eclipse' ? y : at, taken: false, veiled: kind === 'pulsar', of: q, slide: kind === 'eclipse' ? at - y : 0, slid: 0 });
       }
+    }
+    lane(q, x) {
+      const u = x - D.LINE_FROM, a = q.sort.amp * q.side;
+      if (q.kind === 'dust') { const v = u / 640, t = v - Math.floor(v); return q.mid - a * (t < 0.66 ? 2 * (t / 0.66) - 1 : 1 - 2 * ((t - 0.66) / 0.34)); }
+      if (q.kind === 'hole') return q.cy + q.side * this.around(x - D.HOLE_AT, D.HOLE_R + q.sort.amp);
+      if (q.kind === 'pulsar') return q.mid - a * beat(u / (2 * D.BEAT) + 0.25);
+      if (q.kind === 'rings') return q.mid + (q.cy + (this.gapAt(q, q.x0 + x) - q.cy) * 0.5 - q.mid) * smooth(u / 700) + a * beat(u / 440 + 0.25);
+      if (q.kind === 'eclipse') return q.mid + a * wave(u / 1067);
+      if (q.kind === 'sling') return this.planetY(q, q.x) - q.side * along([[D.LINE_FROM, 0], [700, -Math.abs(a)], [D.PLANET_AT, D.PLANET_R + 78], [q.end, D.PLANET_R + 320]], x);
+      if (q.kind === 'dark') { const i = this.turned(q, x); return q.mid + a * (i % 2 ? -1 : 1) * (1 - 2 * smooth((x - q.turns[i] + 120) / 120)); }
+      const v = clamp(u / (D.WORM_AT - D.LINE_FROM), 0, 1);
+      return q.mid + a * beat(1.6 * v + 1.9 * v * v + 0.25) * (1.15 - v);
+    }
+    turned(q, x) { let i = 0; while (i < q.turns.length - 1 && x >= q.turns[i]) i++; return i; }
+    around(x, far) {
+      const k = D.HOLE_AT, pts = [[D.LINE_FROM - k, 0.8], [-560, 1.55], [0, -1], [540, 1.4], [2315 - k, 2]];
+      return far * along(pts, x);
+    }
+    push(q, x, y) {
+      const most = q.sort.push * smooth((x - 20) / 90) * smooth((q.len - x) / 60);
+      if (q.kind === 'eclipse') return this.ease(q, x, y, -most);
+      if (q.kind === 'dark') return this.ease(q, x, y, most * q.side * (this.turned(q, x) % 2 ? -1 : 1));
+      return this.ease(q, x, y, -most * clamp((this.lane(q, x + 24) - this.lane(q, x - 24)) / 5, -1, 1));
+    }
+    ease(q, x, y, force) {
+      const off = y - this.lane(q, x), lost = smooth((Math.abs(off) - D.LOST) / 90);
+      return force * (1 - lost) - (off > 0 ? 1 : -1) * q.sort.push * lost;
     }
     gapAt(q, x) { const u = x - q.x0; return q.cy + wave(q.phase + u / D.GAP_WAVE) * D.GAP_RISE * smooth((u - 200) / 500) * smooth((q.len - 150 - u) / 500); }
     gapWide(q, x) { const u = x - q.x0; return D.GAP + 700 * (1 - smooth((u - 150) / 450) * smooth((q.len - 100 - u) / 450)); }
     planetY(q, x) { return q.cy + q.dir * D.PLANET_V * (x - q.x); }
-    beam() { return (this.clock % D.PULSE) / D.PULSE; }
-    pull() {
-      const q = this.cross;
-      if (!q) return 0;
-      if (q.kind === 'hole') {
-        const dx = q.x - this.x, dy = q.cy - this.y, d = Math.sqrt(dx * dx + dy * dy) || 1, near = Math.min(1, (D.PULL_AT * D.PULL_AT) / (d * d));
-        return (D.PULL * near * dy) / d;
+    beam() { const u = (this.x - this.space.x0 - D.LINE_FROM) / D.BEAT; return u - Math.floor(u); }
+    pull() { return this.cross ? this.pullAt(this.cross, this.x, this.y) : 0; }
+    pullAt(q, at, y) {
+      const x = at - q.x0;
+      if (q.kind === 'hole' || q.kind === 'sling') {
+        const dx = q.x - at, dy = (q.kind === 'hole' ? q.cy : this.planetY(q, at)) - y, d = Math.sqrt(dx * dx + dy * dy) || 1, rim = q.r + 34 - d;
+        return rim > 0 ? (dy > 0 ? -1 : 1) * Math.min(D.GAP_PUSH, 200 + rim * 12) : this.ease(q, x, y, q.sort.push * Math.min(1, D.PULL_AT / d) * clamp(dy / 140, -1, 1));
       }
       if (q.kind === 'rings') {
-        const off = this.y - this.gapAt(q, this.x), over = Math.abs(off) - this.gapWide(q, this.x) + 30;
-        return over > 0 ? (off > 0 ? -1 : 1) * Math.min(D.GAP_PUSH, over * 9) : 0;
+        const off = y - this.gapAt(q, at), over = Math.abs(off) - this.gapWide(q, at) + 30;
+        return over > 0 ? (off > 0 ? -1 : 1) * Math.min(D.GAP_PUSH, over * 9) : this.push(q, x, y);
       }
       if (q.kind === 'worm') {
-        const near = smooth((this.x - q.x + 900) / 620) * (this.x < q.x + 40 ? 1 : 0), off = q.cy - this.y;
-        return near * clamp(off * 4, -D.WORM_PULL, D.WORM_PULL);
+        const near = smooth((at - q.x + 330) / 240) * (at < q.x + 40 ? 1 : 0);
+        return near * clamp((q.cy - y) * 4, -D.WORM_PULL, D.WORM_PULL) + (x < D.WORM_AT ? (1 - near) * this.push(q, x, y) : 0);
       }
-      if (q.kind === 'sling') {
-        const dx = q.x - this.x, dy = this.planetY(q, this.x) - this.y, d = Math.sqrt(dx * dx + dy * dy) || 1, rim = q.r + 34 - d;
-        if (rim > 0) return (dy > 0 ? -1 : 1) * Math.min(D.GAP_PUSH, 200 + rim * 12);
-        return d < 420 ? (90 * dy) / d : 0;
-      }
-      return 0;
+      return this.push(q, x, y);
     }
     swing(px) {
       const q = this.cross;
@@ -682,12 +713,18 @@
       return false;
     }
 
+    sway(s) {
+      const f = s.slide ? smooth((D.SLIDE_FROM - (s.x - this.x)) / D.SLIDE_LEN) : 0, off = this.y - s.y, near = s.of.sort.tug;
+      if (f > s.slid) { s.y += s.slide * (f - s.slid); s.slid = f; }
+      if (Math.abs(s.x - this.x) < near && Math.abs(off) < near) s.y += off * D.TUG_RATE;
+    }
     pickups() {
       const mag = (this.has('magnet') ? D.MAGNET : 0) + (this.leaping ? 60 : 0);
       for (const g of this.gems) if (!g.taken && Math.abs(g.x - this.x) < 130 && this.reach(g, D.GEM_R + mag)) this.take(g);
       for (const s of this.shards) {
+        if (s.of && !s.taken) this.sway(s);
         if (!s.taken && !s.lost && s.x < this.x - 60) { s.lost = true; this.stats.ride = 0; if (s.of) s.of.lost++; }
-        if (s.taken || Math.abs(s.x - this.x) >= 130 || !this.reach(s, D.SHARD_R + mag + (s.of ? D.EASY : 0))) continue;
+        if (s.taken || Math.abs(s.x - this.x) >= 130 || !this.reach(s, D.SHARD_R + mag + (s.of ? s.of.sort.easy : 0))) continue;
         s.taken = true; this.stats.shards++; this.stats.ride++;
         if (this.stats.ride > this.stats.bestRide) this.stats.bestRide = this.stats.ride;
         if (this.stats.shards % 3 === 0) this.purse++;
@@ -771,8 +808,6 @@
         if (d < touch) { if (this.hunting) { m.gone = true; this.stats.caught++; this.emit('caught', { x: m.x, y: m.y, n: this.stats.caught }); } else if (this.hit('mirror', true, m)) return; }
         else if (d < near) m.near = true; else if (m.near && !m.grazed && !this.phasing && this.step > this.safeUntil) this.graze(m);
       }
-      const q = this.cross;
-      if (q && q.kind === 'hole') { const dx = q.x - x, dy = q.cy - y, r = q.r + D.PR - 3; if (dx * dx + dy * dy < r * r && this.hit('hole', false, { x: q.x, y: q.cy, r: q.r })) return; }
       if (this.shadow && this.shadow.gap < D.PR + D.GR && this.hit('shadow', true, this.shadow)) return;
       const hand = (D.PR + D.HAND_R) * (D.PR + D.HAND_R);
       for (const c of this.clocks) {
@@ -794,7 +829,7 @@
     }
   }
 
-  const api = { Drift, D, CROSSINGS, DRIFT_NEW: NEW, DRIFT_POWERS: POWERS, handAt, lineY, segD2 };
+  const api = { Drift, D, CROSSINGS, SORT, DRIFT_NEW: NEW, DRIFT_POWERS: POWERS, handAt, lineY, segD2 };
   if (node) module.exports = api;
   else root.PS = Object.assign(root.PS || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

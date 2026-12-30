@@ -295,7 +295,7 @@ test('drift: the packaged game opens it, keeps its logic light on a slow phone a
 test('privacy notice is visible to new players', async () => {
   const p = await open({ save: base, q: '' });
   await vis(p, '#menu');
-  await p.click('#btn-privacy');
+  await p.click('#btn-settings');
   await vis(p, '#settings');
   const txt = await p.locator('#set-privacy').innerText();
   check(/score and replay are public/.test(txt) && /no ads, analytics or tracking/.test(txt), 'settings explain what is public: ' + txt);

@@ -234,6 +234,7 @@
     const mark = (m) => { g.save(); g.setTransform(k, 0, 0, k, w * (m.under || 0.5 + (m.at || 0)), h - m.up * k); m.draw(new Pen(g, land.c, m.w + m.h)); g.restore(); };
     layer(LAYERS[0]); for (const m of land.marks || []) if (m.behind) mark(m); layer(LAYERS[1]); for (const m of land.marks || []) if (!m.behind) mark(m); layer(LAYERS[2]);
   };
+  World.round = `<svg viewBox="0 0 24 24" aria-hidden="true">${TINTS.map(([c], i) => `<circle cx="${(12 + 8.7 * Math.sin((i * Math.PI) / 4)).toFixed(2)}" cy="${(12 - 8.7 * Math.cos((i * Math.PI) / 4)).toFixed(2)}" r="2.6" fill="${c}"/>`).join('')}</svg>`;
   World.moon = moon; World.comet = comet;
   window.PS.DriftWorld = World;
 })();

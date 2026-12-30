@@ -32,7 +32,7 @@
     g.lineJoin = 'round'; g.lineWidth = Math.max(3, size * 0.14); g.strokeStyle = 'rgba(5,4,11,0.55)'; g.fillStyle = color;
     let x = 6; [...text].forEach((ch, i) => { g.strokeText(ch, x, h / 2); x += adv[i]; });
     x = 6; [...text].forEach((ch, i) => { g.fillText(ch, x, h / 2); x += adv[i]; });
-    if (labels.size > 60) labels.delete(labels.keys().next().value);
+    if (labels.size > 110) labels.delete(labels.keys().next().value);
     const out = { c, w, h }; labels.set(key, out);
     return out;
   }
@@ -78,11 +78,13 @@
     float(x, y, text, color, size) { this.floats.push({ x, y, l: label(text, color, 800, size || 19, 0.6), life: 1, max: 1 }); if (this.floats.length > 8) this.floats.shift(); },
     kick(n) { if (!this.calm) this.shake = Math.max(this.shake, n); },
     pop(col, a) { if (!this.calm) { this.flashCol = col; this.flash = Math.max(this.flash, a); } },
+    paintAhead(floats, tags) { this.cold = floats.map(([text, color, size]) => [text, color, 800, size, 0.6]).concat(tags.map(([text, color, size]) => [text, color, 800, size, 1.4])); },
     title(name, sub, color) { this.card = { name: this.big(name, color), sub: label(sub, INK, 600, 17, 3), life: 4.6, max: 4.6 }; },
     prime(soon) {
       if (this.next) return true;
       const part = soon.part = (soon.part || 0) + 1;
       if (part > 2) return false;
+      this.made = false;
       this.next = part === 1 ? this.big(soon[0], soon[2]) : label(soon[1], INK, 600, 17, 3);
       return true;
     },
@@ -123,7 +125,9 @@
       World.draw(g, w, h, tilt, this.view(sim, x));
       if (this.door) this.wormhole(g, w, h);
       if (this.card && !this.door) this.drawCard(g, w, h);
-      if (this.next) { g.globalAlpha = 0.01; g.drawImage(this.next.c, 0, 0, 2, 2); g.globalAlpha = 1; this.next = null; }
+      if (!this.next && this.cold && this.cold.length && (this.coldAt = (this.coldAt | 0) + 1) % 6 === 0) { this.next = label(...this.cold.shift()); this.made = false; }
+      else if (this.next && !this.made) this.made = true;
+      else if (this.next) { g.globalAlpha = 0.01; g.drawImage(this.next.c, 0, 0, 2, 2); g.globalAlpha = 1; this.next = null; }
       const k = this.s * dpr, sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
       this.x0 = this.camX; this.y0 = this.camY - this.vh / 2;
       g.setTransform(k, 0, 0, k, (sx - this.x0 * this.s) * dpr, (sy - this.y0 * this.s) * dpr);
@@ -155,7 +159,7 @@
     },
     wormhole(g, w, h) {
       const u = clamp(this.door / 2.7, 0, 1), far = Math.sqrt(w * w + h * h) * 0.62, q = this.mouth, r = (q ? q.r : Math.min(w, h) * 0.1) + far * Math.pow(u, 3.2), x = q ? q.x + (w / 2 - q.x) * u : w * (0.62 - 0.12 * u), y = q ? q.y + (h / 2 - q.y) * u : h * (0.44 + 0.06 * u), a = 1 - Math.pow(u, 9);
-      const small = Math.min(1, Math.max((r * 2.75) / h, 0.2)), dw = w * small, dh = h * small;
+      const small = Math.min(1, Math.max((r * 2.75) / h, (r * 2.1) / w, 0.2)), dw = w * small, dh = h * small;
       if (small < 1) { g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip(); g.drawImage(this.cv, x - dw * 0.5, y - dh * 0.62, dw, dh); g.restore(); }
       g.save(); g.beginPath(); g.rect(0, 0, w, h); g.arc(x, y, r, 0, TAU, true); g.clip(); g.globalAlpha = a; g.fillStyle = '#04040d'; g.fillRect(0, 0, w, h);
       Space.arcs(g, x, y, r, far, 150, a);
@@ -497,7 +501,7 @@
     },
     chartSpace(g, sim, X, Y, k, inside) {
       const q = sim.space; if (!q) return;
-      if (q.kind === 'hole' && inside(q.x)) { g.fillStyle = '#000000'; g.strokeStyle = DANGER; g.lineWidth = 1.4; g.beginPath(); g.arc(X(q.x), Y(q.cy), q.r * k + 1, 0, TAU); g.fill(); g.stroke(); }
+      if (q.kind === 'hole' && inside(q.x)) { g.fillStyle = '#000000'; g.strokeStyle = '#cfe0ff'; g.lineWidth = 1.4; g.beginPath(); g.arc(X(q.x), Y(q.cy), q.r * k + 1, 0, TAU); g.fill(); g.stroke(); }
       if (q.kind === 'sling' && inside(q.x)) { g.fillStyle = '#c9a883'; g.beginPath(); g.arc(X(q.x), Y(sim.planetY(q, this.x)), q.r * k, 0, TAU); g.fill(); }
       if (q.kind === 'pulsar' && inside(q.x)) { g.fillStyle = '#bfe1ff'; g.beginPath(); g.arc(X(q.x), Y(q.cy), 2.4, 0, TAU); g.fill(); }
       if (q.kind === 'worm' && inside(q.x) && !q.done) { g.fillStyle = '#22325e'; g.strokeStyle = '#d8ccff'; g.lineWidth = 1.4; g.beginPath(); g.arc(X(q.x), Y(q.cy), q.r * k, 0, TAU); g.fill(); g.stroke(); }

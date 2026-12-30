@@ -10,7 +10,6 @@
     clock: ['OUT OF TIME', 'A clock hand hit you, with no lights left'],
     mirror: ['YOU MET HALFWAY', 'You hit your mirror, with no lights left'],
     shadow: ['YOUR PAST CAUGHT UP', 'The shadow caught you, with no lights left'],
-    hole: ['TOO CLOSE', 'You touched the edge of a black hole, with no lights left'],
   };
   const MARK = {
     steer: '<svg viewBox="0 0 16 16"><path d="M8 1 12.4 6H3.6zM8 15l4.4-5H3.6z" fill="#5cf2ff"/></svg>',
@@ -29,6 +28,7 @@
   MARK.sling = '<svg viewBox="0 0 16 16"><circle cx="6.6" cy="8.4" r="3.6" fill="#d9a878"/><path d="M1.4 13.6C3 1.6 12 1 14 6.4" fill="none" stroke="#5cffb0" stroke-width="1.6" stroke-linecap="round"/><path d="m11.4 6 2.8 1.4 1-3" fill="none" stroke="#5cffb0" stroke-width="1.4" stroke-linecap="round"/></svg>';
   MARK.dark = '<svg viewBox="0 0 16 16"><circle cx="4" cy="4.6" r="1.7" fill="#ffd9a8"/><circle cx="11.6" cy="5" r="1.7" fill="none" stroke="#9a92c8" stroke-width="1.1"/><circle cx="7" cy="11.4" r="1.7" fill="none" stroke="#9a92c8" stroke-width="1.1"/></svg>';
   MARK.worm = '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.4" fill="#22325e" stroke="#c9b8ff" stroke-width="1.5"/><path d="M4 10.4 7 6.6l2 2.2 1.4-1.4 2 3z" fill="#ffcf86"/></svg>';
+  MARK.round = World.round;
   MARK.undo = icon('rewind');
   const past = () => `<span style="color:var(--ghost)">${icon('ghost')}</span>`;
   const PERK_TEXT = Object.assign(Object.fromEntries(PERK_INFO.map((p) => [p.id, p.text])), { net: 'One slow gem per stretch keeps your speed', dare: 'Close calls count triple', short: 'Past yous have shorter tails' });
@@ -47,17 +47,18 @@
   ];
   const LESSON = {
     steer: ['steer', 'STEER UP AND DOWN', () => (!COARSE.matches ? 'Arrow keys, or W and S. The ship flies on by itself' : Save.data.driftHold ? 'Hold the top or bottom half of the screen' : 'Drag your finger up and down, anywhere')],
-    back: ['past', '1 PAST YOU WILL COME BACK', () => 'Every gem sends one at you next stretch. Count: top left'],
-    lights: ['light', 'YOU HAVE 3 LIGHTS', () => 'The dots around your ship. Each one survives a hit'],
+    back: ['past', '1 PAST YOU WILL COME BACK', () => 'Every gem sends one at you in the next stretch'],
     radar: ['radar', 'RADAR, BOTTOM RIGHT', () => 'Everything ahead of you, in the same colours'],
-    record: ['path', 'YOU WILL MEET THIS PATH AGAIN', () => 'After the gate, the path you are flying now lies ahead of you'],
+    record: ['gate', 'GATE', () => 'Pick a ring for help. Behind it you meet the path you just flew'],
     line: ['path', 'THIS IS THE PATH YOU JUST FLEW', () => 'Past yous fly back along it. Do not touch them'],
-    hit: ['undo', 'HIT: 1 LIGHT LOST', () => 'Time rewinds and you fly that part again'],
+    hit: ['undo', 'HIT: 1 LIGHT LOST', () => 'The dots around you are lights. Time rewinds and you try again'],
     frame: ['frame', 'FLY THROUGH THE FRAME', () => 'It takes a picture of it for your museum'],
     guest: ['past', 'A PAST YOU IS COMING TOO', () => 'Fly through when it is close, and it stays in the picture'],
     close: ['light', 'CLOSE CALL', () => 'Near misses and shards fill the bar for a new light'],
   };
+  const ROUND = Eras.ERA.length;
   const SILENT = new Proxy({}, { get: () => () => {} });
+  const STALE = 6, BREATH = 1.4, SAID = { gem: 'back' };
   const DYING = 1.5, LOG_MAX = 2400, LAPS = 4;
 
   const metres = (x) => Math.floor(x / 10), say = (n) => n.toLocaleString();
@@ -77,10 +78,10 @@
     if (spot && !S.plan[base].places.includes(spot)) aim(S.plan[base], spot);
     const s = S.sim = new Drift(seed, { from: opts.from || 1, free: !!opts.free, brisk: dr.flights >= 3 && dr.open >= 2, era: base, known: Object.keys(dr.seen).filter((id) => dr.seen[id] >= 2), quests: S.plan.map((q) => q.quest) });
     s.px = s.x; s.py = s.y; s.drain();
-    Object.assign(S, { phase: 'fly', pilot: opts.pilot || null, acc: 0, hold: 0, heat: 0.1, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', draw: 0, leg: '', been: [], got: [], facts: [], quest: null, year: '', base });
+    Object.assign(S, { phase: 'fly', pilot: opts.pilot || null, acc: 0, hold: 0, heat: 0.1, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', draw: 0, leg: '', been: [], got: [], facts: [], quest: null, year: '', base, round: false });
     S.met.clear(); S.over.clear(); S.legs.clear(); Sound.begin();
     World.begin(S.plan.map((q) => q.places), base); settle(); song();
-    V.look(s, s.x, s.y, 0, true); V.best = base ? 0 : dr.best * 10;
+    V.look(s, s.x, s.y, 0, true); V.paintAhead(FLOATS(), DRIFT_ITEMS.map((i) => [i.name, i.kind === 'avoid' ? V.DANGER : i.color, 20]).concat([['FASTER', '#5cffb0', 17], ['SLOWER', '#c9c2ea', 17]])); V.best = base ? 0 : dr.best * 10;
     $('d-perks').innerHTML = $('d-powers').innerHTML = ''; $('d-dist').textContent = '0';
     $('d-best').textContent = base ? `FROM ${Eras.ERA[base].from.toUpperCase()}` : dr.best ? `BEST ${say(dr.best)}` : '';
     S.panel = {}; TALK.list.length = 0; TALK.left = TALK.gap = 0; hush(); status(s); arrive(s); look(s);
@@ -154,21 +155,31 @@
 
   const known = (id) => Save.data.drift.seen[id] || 0;
   function learn(id) { if (!S.pilot) { Save.data.drift.seen[id] = Math.min(2, known(id) + 1); Save.save(); } }
-  function tell(mark, name, text, color, urgent, wide) {
-    const m = { wide, mark: MARK[mark] || (mark === 'past' ? past() : ITEM[mark] ? S.host.itemIcon(ITEM[mark], true) : icon(mark)), name, text, color: color || '#ffffff' };
-    if (urgent) { TALK.list.unshift(m); TALK.left = TALK.gap = 0; } else if (TALK.list.length < 4) TALK.list.push(m);
+  function tell(mark, name, text, color, urgent, wide, more) {
+    const m = Object.assign({ wide, mark: MARK[mark] || (mark === 'past' ? past() : ITEM[mark] ? S.host.itemIcon(ITEM[mark], true) : icon(mark)), name, text, color: color || '#ffffff', wait: 0 }, more);
+    if (urgent) { hush(); TALK.list.unshift(m); TALK.left = TALK.gap = 0; } else if (TALK.list.length < 4) TALK.list.push(m);
   }
-  function teach(id, urgent) {
+  function teach(id, urgent, quiet) {
     if (S.met.has(id) || known(id) >= 2) return;
-    S.met.add(id); learn(id);
+    S.met.add(id);
     const [mark, name, text] = LESSON[id];
-    tell(mark, name, text(), '', urgent);
+    tell(mark, name, text(), '', urgent, false, { id, quiet });
+  }
+  const clear = () => { TALK.list = TALK.list.filter((m) => m.keep); };
+  const calm = (s) => !s.shadow && ![s.ghosts, s.clocks, s.walls, s.traps, s.mirrors].some((list) => list.some((q) => !q.gone && !q.hit && q.x > s.x - 40 && q.x - s.x < 760 && Math.abs(q.y - s.y) < 260));
+  function stale(dt) {
+    for (const m of TALK.list) m.wait += dt;
+    TALK.list = TALK.list.filter((m) => { if (m.wait < (m.life || STALE)) return true; if (m.id) S.met.delete(m.id); return false; });
   }
   function hush() { TALK.now = ''; $('coach').classList.remove('on'); $('radar').classList.remove('point'); }
   function talk(dt) {
-    if (TALK.left > 0) { if ((TALK.left -= dt) <= 0) { hush(); TALK.gap = 0.35; } return; }
+    stale(dt);
+    if (TALK.left > 0) { if ((TALK.left -= dt) <= 0) { hush(); TALK.gap = BREATH; } return; }
     if ((TALK.gap -= dt) > 0 || !TALK.list.length) return;
-    const m = TALK.list.shift();
+    const easy = calm(S.sim), at = TALK.list.findIndex((q) => !q.quiet || easy);
+    if (at < 0) return;
+    const m = TALK.list.splice(at, 1)[0];
+    if (m.id) learn(m.id);
     TALK.now = m.name; TALK.left = 2.4 + (m.name.length + m.text.length) * 0.042;
     $('coach-ic').innerHTML = m.mark; $('coach-name').textContent = m.name; $('coach-name').style.color = m.color; $('coach-text').textContent = m.text;
     $('coach').classList.toggle('wide', !!m.wide); $('coach').classList.add('on'); $('radar').classList.toggle('point', /^RADAR/.test(m.name));
@@ -179,8 +190,8 @@
     const it = ITEM[id], bad = it.kind === 'avoid', name = bad ? `AVOID: ${it.name}` : it.name, old = known(id) >= 2;
     if (at && (!old || S.sim.leadOf(S.sim.n) === id)) V.say(at, it.name, bad ? V.DANGER : it.color);
     if (old) return;
-    learn(id);
-    tell(id, name, it.text, bad ? '#ff8a80' : it.color);
+    if (SAID[id] && known(SAID[id]) < 2) { learn(id); return; }
+    tell(id, name, it.text, bad ? '#ff8a80' : it.color, false, false, { id, quiet: id === 'shard' });
   }
   function spot(s) {
     const edge = V.camX + V.vw * 0.84;
@@ -192,22 +203,31 @@
     const line = s.n > 1 && !s.cross && s.lineOf(s.n - 1);
     for (const q of s.frames) if (!q.waiting && !q.taken && q.x < V.camX + V.vw * 1.3 && q.x > s.x + 200) { teach('frame'); if (q.close) teach('guest'); }
     if (s.cross) return;
-    if (line && s.x > s.line.x0 + 420) teach('line');
-    if (line) see('shard', s.shards, (q) => !q.taken);
-    if (s.n === 1) { if (s.progress > 0.3) teach('lights'); if (s.progress > 0.48 && Save.data.radar) teach('radar'); if (s.progress > 0.66) teach('record'); }
+    if (line) { teach('line', true); if (s.n > 2 || s.progress > 0.3) see('shard', s.shards, (q) => !q.taken); if (s.n > 2 && Save.data.radar) teach('radar', false, true); }
     see('clock', s.clocks); see('amber', s.ambers); see('wall', s.walls); see('mirror', s.mirrors, (q) => q.axis > 0);
     for (const q of s.traps) if (!q.hit) see(q.type, [q]);
     for (const q of s.gems) if (!q.taken && !S.met.has(q.twin ? 'fork' : q.type)) see(q.twin ? 'fork' : q.type, [q]);
-    for (const q of s.gates) if (q.x < edge && q.x > s.x + 60) meet('gate', { x: q.x, y: q.y1, r: 44 });
+    const first = s.n === 1 && known('line') < 2;
+    for (const q of s.gates) if (q.x < (first ? s.x + 1300 : edge) && q.x > s.x + 60) { if (first && !S.met.has('record')) { teach('record'); S.met.add('gate'); } else meet('gate', { x: q.x, y: q.y1, r: 44 }); }
   }
 
+  function around(s, fx) {
+    const first = !Save.data.drift.round;
+    tell('round', 'ONCE AROUND TIME', first ? 'All eight eras in one flight. The mark is in your museum' : 'All eight eras in one flight, again', '#ffe07a', true, true);
+    Eras.ERA.forEach((e, i) => V.ring(s.x, s.y, World.TINTS[(S.base + i) % ROUND][0], 14 + i * 16, 110 + i * 46, 1.1 + i * 0.12, 4));
+    V.pop('#ffe07a', 0.2); fx.best(); Music.lift(); S.host.vibrate([30, 40, 30]); light();
+    if (S.pilot && !S.keep) return;
+    if (first) { S.round = true; Object.assign(Save.data.drift, { round: true, open: ROUND - 1, tries: Math.max(1, Save.data.drift.tries) }); Save.save(); }
+  }
+  const FLOATS = () => [['CLOSE CALL', '#ffffff', 17], ['A LIGHT BACK', '#ffffff', 18], ['ALL OF THEM: A LIGHT BACK', V.COL.shard, 20], ['ALL OF THEM: +3 COINS', V.COL.shard, 20], ['SHAKEN OFF', '#ffffff', 18], ['1 PAST YOU GONE', V.COL.rewind, 16], ['CAUGHT', V.COL.hunt, 18], ['PAST YOU GOT IN THE PICTURE', S.look.ghost, 17], ['JUPITER FLINGS YOU ON', '#5cffb0', 19], ['JUPITER HOLDS YOU BACK', '#c9c2ea', 19]]
+    .concat(PERK_INFO.map((p) => [p.name, '#ffffff', 22]), DRIFT_ITEMS.map((i) => [i.name, V.COL[i.id] || i.color, 20]));
   const light = () => { S.lit = 2.2; $('dhud').classList.add('lit'); };
   const LABEL = { FACT: '#8dffc8', THEORY: '#c9b8ff', FORECAST: '#a9d4ff' };
   const HEARD = {
     gem(e, s, fx) { V.burst(e.x, e.y, V.COL.gem, 14, 230, 0.6, 5, 160); V.ring(e.x, e.y, V.COL.gem, 12, 62, 0.45, 3); fx.gem(e.flow); S.gems.push(S.log.length); S.host.vibrate(12); teach('back'); light(); },
     shard(e, s, fx) { V.burst(e.x, e.y, V.COL.shard, 5, 130, 0.4, 3.4, 160); fx.shard(); },
     light(e, s, fx) { V.ring(s.x, s.y, '#ffffff', 60, 24, 0.6, 3); V.float(s.x, s.y - 52, 'A LIGHT BACK', '#ffffff', 18); fx.pass(); },
-    graze(e, s, fx) { V.float(e.x + 20, e.y - 34, 'CLOSE CALL', '#ffffff', 17); V.burst(e.x, e.y, '#ffffff', 7, 200, 0.35, 3); fx.graze(); teach('close'); },
+    graze(e, s, fx) { V.float(e.x + 20, e.y - 34, 'CLOSE CALL', '#ffffff', 17); V.burst(e.x, e.y, '#ffffff', 7, 200, 0.35, 3); fx.graze(); teach('close', false, true); },
     power(e, s, fx) {
       const c = V.COL[e.power];
       V.burst(e.x, e.y, c, 26, 320, 0.8, 5, 160); V.ring(e.x, e.y, c, 16, 210, 0.7, 5); V.pop(c, 0.14); V.float(s.x + 60, s.y - 56, ITEM[e.power].name, c, 20);
@@ -231,32 +251,34 @@
     gate(e, s, fx) {
       V.ring(e.x, e.y, '#ffffff', 40, 620, 1.1, 5); V.pop('#ffffff', 0.16); Music.lift();
       if (!e.perk) { fx.pass(); return; }
-      const p = V.PERK[e.perk] || ITEM[e.perk], gift = !V.PERK[e.perk];
+      const p = V.PERK[e.perk] || ITEM[e.perk], gift = !V.PERK[e.perk], now = s.n > 1 || known('line') >= 2;
       V.burst(e.x, e.y, V.tint(s), 34, 380, 0.9, 5, 120); V.float(s.x + 40, s.y - 64, p.name, gift ? p.color : '#ffffff', 22);
       fx.gate(); if (gift && !e.later) fx[{ truce: 'revive', leap: 'warp' }[e.perk] || e.perk](); else fx.perk(); S.host.vibrate(20);
-      if (gift) { tell(e.perk, `${p.name}, TWICE AS LONG`, e.later ? 'It starts when you are back from space' : p.text.replace(/, \ds$/, ''), p.color, true); light(); return; }
-      tell(p.icon, e.perk === 'light' ? 'HALF A LIGHT' : `${p.name}: YOURS FOR THIS FLIGHT`, e.perk === 'light' ? 'The bar for a new light fills up by half' : PERK_TEXT[e.perk], '', true);
+      if (gift) { tell(e.perk, `${p.name}, TWICE AS LONG`, e.later ? 'It starts when you are back from space' : p.text.replace(/, \ds$/, ''), p.color, true, false, { keep: true, life: 25 }); light(); return; }
+      tell(p.icon, e.perk === 'light' ? 'HALF A LIGHT' : `${p.name}: YOURS FOR THIS FLIGHT`, e.perk === 'light' ? 'The bar for a new light fills up by half' : PERK_TEXT[e.perk], '', now, false, { quiet: !now, keep: true, life: 25 });
       $('d-perks').innerHTML = s.perks.map((id) => `<i role="img" aria-label="${V.PERK[id].name}: ${PERK_TEXT[id]}">${icon(V.PERK[id].icon)}<small>${V.PERK[id].name}</small></i>`).join('');
       light();
     },
     stretch(e, s, fx) {
       if (e.fresh && e.n > 1) fx.era();
+      if (S.base && e.fresh && e.age === S.base + ROUND) around(s, fx);
       if (e.n % 4 === 3) World.shower(4);
     },
     cross(e, s, fx) {
       const c = Eras.CROSS[e.era], id = 'x' + c.id, fact = S.facts.shift();
       S.been.push(id); fx.pass();
-      TALK.list.length = 0;
+      clear();
       if (known(id) < 2 && !S.met.has(id)) { S.met.add(id); learn(id); tell(c.icon, c.name.toUpperCase(), c.tell, '#ffe3b8', true, true); if (fact) S.facts.unshift(fact); }
       else if (fact) { const f = Eras.FIND[fact]; tell('frame', `${f.name.toUpperCase()} · ${f.label}`, f.fact, LABEL[f.label], true, true); }
       else V.title(c.name, 'BETWEEN THE ERAS', '#d9d3f5');
       light();
     },
     worm(e, s, fx) {
-      const q = s.cross;
+      const q = s.cross, home = s.age + 1 === S.base + ROUND;
       V.mouth = { x: V.X(q.x), y: V.Y(q.cy), r: q.r * V.s }; V.door = 0.001; V.pop('#d8ccff', 0.3); Music.lift(); S.host.vibrate(30);
       if (fx !== SILENT) Sound.door();
-      TALK.list.length = 0; tell('worm', `LAP ${s.lap + 2}: TIME STARTS OVER`, 'Your old paths came with you', '#c9b8ff', true);
+      clear();
+      if (home) around(s, fx); else tell('worm', `LAP ${s.lap + 2}: TIME STARTS OVER`, 'Your old paths came with you', '#c9b8ff', true);
     },
     sweep(e, s, fx) { V.float(s.x + 60, s.y - 60, e.light ? 'ALL OF THEM: A LIGHT BACK' : 'ALL OF THEM: +3 COINS', V.COL.shard, 20); V.ring(s.x, s.y, V.COL.shard, 20, 220, 0.8, 4); V.pop(V.COL.shard, 0.14); fx.gate(); S.host.vibrate(20); light(); },
     sling(e, s, fx) { V.float(s.x + 60, s.y - 60, e.fast ? 'JUPITER FLINGS YOU ON' : 'JUPITER HOLDS YOU BACK', e.fast ? '#5cffb0' : '#c9c2ea', 19); if (e.fast) { fx.warp(); V.pop('#5cffb0', 0.12); } else fx.pass(); },
@@ -318,7 +340,7 @@
 
   function flight() {
     const s = S.sim, t = s.stats;
-    return { held: S.held, from: S.base, been: S.been.slice(), finds: S.got.slice(), bombs: t.bombs, far: metres(s.x), era: s.reached, sec: s.liveSec, coins: s.coins, ride: t.bestRide, rings: t.rings, allies: t.allies, steady: t.steady };
+    return { round: S.round, held: S.held, from: S.base, been: S.been.slice(), finds: S.got.slice(), bombs: t.bombs, far: metres(s.x), era: s.reached, sec: s.liveSec, coins: s.coins, ride: t.bestRide, rings: t.rings, allies: t.allies, steady: t.steady };
   }
   function finish() {
     if (S.phase === 'end' || !S.sim) return;

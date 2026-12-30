@@ -181,16 +181,32 @@
     front(g, V, sim, set) {
       const q = sim.space;
       if (!q || q.x0 > V.r || q.x0 + q.len < V.l) return;
+      this.flow(g, V, q, sim);
       if (q.kind === 'hole') this.hole(g, V, q, set);
       else if (q.kind === 'pulsar') this.pulsar(g, V, q, sim);
       else if (q.kind === 'rings') this.rings(g, V, q, sim);
       else if (q.kind === 'sling') this.jupiter(g, V, q, sim, set);
       else if (q.kind === 'worm') this.mouth(g, V, q, sim);
     },
+    flow(g, V, q, sim) {
+      const step = 160;
+      g.strokeStyle = '#cfe0ff'; g.lineWidth = 2.2; g.lineCap = 'round';
+      for (let i = Math.ceil((Math.max(V.l, q.x0) - q.x0) / step), x = q.x0 + i * step; x < Math.min(V.r, q.x0 + q.len - 20); i++, x += step) {
+        const mid = sim.lane(q, x - q.x0);
+        for (const side of [-1, 1]) {
+          const at = x + side * 24, base = mid + side * (62 + 50 * Sky.hash(i, 7 + side)), force = sim.pullAt(q, at, base);
+          if (Math.abs(force) < 18) continue;
+          const run = (V.t * 0.8 + Sky.hash(i, 11 + side)) % 1, way = Math.sign(force), y = base + way * (run - 0.5) * 84, long = way * (12 + Math.min(140, Math.abs(force)) * 0.16);
+          g.globalAlpha = 0.42 * Math.sin(run * Math.PI);
+          g.beginPath(); g.moveTo(at, y - long); g.lineTo(at, y + long); g.moveTo(at - 5.5, y + long - way * 6.5); g.lineTo(at, y + long); g.lineTo(at + 5.5, y + long - way * 6.5); g.stroke();
+        }
+      }
+      g.globalAlpha = 1;
+    },
     hole(g, V, q, set) {
       if (!V.on(q.x, HOLE_SPAN + 20)) return;
       if (set && set.art) g.drawImage(set.art, q.x - HOLE_SPAN, q.cy - HOLE_SPAN * 0.62, HOLE_SPAN * 2, HOLE_SPAN * 1.24);
-      g.strokeStyle = 'rgba(255,59,48,0.9)'; g.lineWidth = 2.4; g.setLineDash([9, 7]); g.lineDashOffset = V.t * 12; g.beginPath(); g.arc(q.x, q.cy, q.r, 0, TAU); g.stroke(); g.setLineDash([]); g.lineDashOffset = 0;
+      g.strokeStyle = 'rgba(207,224,255,0.6)'; g.lineWidth = 2; g.setLineDash([9, 7]); g.lineDashOffset = V.t * 12; g.beginPath(); g.arc(q.x, q.cy, q.r, 0, TAU); g.stroke(); g.setLineDash([]); g.lineDashOffset = 0;
     },
     pulsar(g, V, q, sim) {
       const long = 2100, a = sim.beam() * TAU - Math.PI / 2, x = q.x, y = q.cy;

@@ -187,7 +187,7 @@
   ].map((it) => Object.assign({}, ITEMS.find((x) => x.id === it.id), { fresh: !!it.stretch, from: `in stretch ${it.stretch}` }, it));
 
   const DRIFT_CROSSINGS = ['dust', 'hole', 'pulsar', 'rings', 'eclipse', 'sling', 'dark', 'worm'];
-  const DRIFT_LESSONS = ['steer', 'back', 'lights', 'radar', 'record', 'line', 'hit', 'close', 'frame', 'guest'].concat(DRIFT_CROSSINGS.map((k) => 'x' + k));
+  const DRIFT_LESSONS = ['steer', 'back', 'radar', 'record', 'line', 'hit', 'close', 'frame', 'guest'].concat(DRIFT_CROSSINGS.map((k) => 'x' + k));
   const DRIFT_FINDS = ['trex titanoboa penguin basilosaurus teleoceras camel', 'diprotodon flute sloth pillar hippo roofdoor', 'beads boat mammoth drain ball bone', 'giraffe screw chinampa bridge tulip telescope', 'railway quagga iguanodon jonathan ferris flyer', 'coelacanth sputnik mirror tubeworm kakapo record', 'falls footprint lageos gliese sliding lasteclipse', 'swelling wanderer proxima crystal second evaporate'].map((s) => s.split(' '));
   const DRIFT_PLACES = ['hell cerrejon whales nebraska ellesmere', 'australia jura sands gobekli sahara', 'uruk giza mohenjo knossos anyang', 'ming florence tenochtitlan istanbul padua', 'manchester london ginza chicago kitty', 'calder baikonur florida tokyo atacama', 'niagara island california oneland coast', 'giantsun frozen laststars dark nothing'].map((s) => s.split(' '));
   const PERK_INFO = [
@@ -253,7 +253,7 @@
       hall: [], log: {},
       muted: false, tutorialDone: false,
       stick: false, raceFx: true, haptics: true, shake: true, radar: true, driftHold: false,
-      drift: { best: 0, flights: 0, era: 0, open: 0, tries: 0, seen: {}, found: {}, been: [] },
+      drift: { best: 0, flights: 0, era: 0, open: 0, tries: 0, seen: {}, found: {}, been: [], round: false },
       missions: [], missionLevel: {}, recent: [],
       daily: { day: '', best: 0, tries: 0, replay: '', sent: '', medal: 0, par: [] },
       dailyMedals: [0, 0, 0],
@@ -309,9 +309,10 @@
   const earned = (d, s) => (s.finds ? finds(d) >= s.finds : s.era ? d.era >= s.era : s.log ? d.log[s.log] === true : !!s.won && won(d, s));
   const grant = (d) => { for (const [list, own] of [[SKINS, d.skins], [GHOSTS, d.ghostSkins]]) for (const s of list) if (earned(d, s) && !own.includes(s.id)) own.push(s.id); };
   function cleanDrift(raw) {
-    const out = { best: int(raw.best, 1e8), flights: int(raw.flights, 1e6), era: int(raw.era, ERAS.length - 1), open: 0, tries: 0, seen: {}, found: {}, been: [] };
+    const out = { best: int(raw.best, 1e8), flights: int(raw.flights, 1e6), era: int(raw.era, ERAS.length - 1), open: 0, tries: 0, seen: {}, found: {}, been: [], round: false };
     out.tries = Math.max(out.flights, int(raw.tries, 1e6));
     out.open = Math.max(out.era, int(raw.open, ERAS.length - 1));
+    out.round = raw.round === true && out.open === ERAS.length - 1 && out.tries > 0;
     if (isObj(raw.seen)) for (const k of DRIFT_ITEMS.map((x) => x.id).concat(DRIFT_LESSONS)) { const n = int(raw.seen[k], 2); if (n) out.seen[k] = n; }
     if (isObj(raw.found)) DRIFT_FINDS.slice(0, out.open + 1).forEach((list) => { let left = out.tries; for (const id of list) if (Object.keys(raw.found).includes(id) && (raw.found[id] === 1 || raw.found[id] === 3) && left-- > 0) out.found[id] = raw.found[id]; });
     if (Array.isArray(raw.been)) for (const id of DRIFT_PLACES.slice(0, out.open + 1).flat().concat(DRIFT_CROSSINGS.slice(0, out.open + 1).map((k) => 'x' + k))) if (raw.been.includes(id)) out.been.push(id);
@@ -345,7 +346,7 @@
     if (isObj(raw.streak)) d.streak = { last: text(raw.streak.last, 10), count: int(raw.streak.count, 1e5) };
     d.deaths = cleanDeaths(raw.deaths);
     if (isObj(raw.form)) d.form = { normal: cleanForm(raw.form.normal), daily: cleanForm(raw.form.daily) };
-    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis', 'lb', 'stasis', 'haste', 'echo', 'shard', 'fork', 'gate', 'killcam', 'warp', 'spare', 'volt', 'hunt', 'blackout', 'perks', 'journey']) if (raw.seen[k] === true) d.seen[k] = true;
+    if (isObj(raw.seen)) for (const k of ['race', 'haunt', 'nemesis', 'lb', 'stasis', 'haste', 'echo', 'shard', 'fork', 'gate', 'killcam', 'warp', 'spare', 'volt', 'hunt', 'blackout', 'perks', 'journey', 'guide']) if (raw.seen[k] === true) d.seen[k] = true;
     if (raw.v === 2) {
       d.lifeSec = int(raw.lifeSec, 1e9);
       d.era = Math.min(int(raw.era), ERAS.length - 1);
@@ -628,6 +629,7 @@
     if (toEra && toEra.far > dr.best) add(dr.best / toEra.far, `Reach ${toEra.name}, ${(toEra.far - dr.best).toLocaleString()} past your best`);
     DRIFT_FINDS.slice(0, dr.open + 1).forEach((ids, e) => { const left = ids.filter((id) => !dr.found[id]).length; if (left && left < ids.length) add(0.9 * (1 - left / ids.length), `${left} ${left === 1 ? 'find' : 'finds'} left in ${toEra.names[e]}`); });
     for (const m of d.missions) if (MISSIONS[m.t].stat.startsWith('fly')) add(Math.min(0.99, (m.progress || 0) / m.target + 0.05), `${this.missionText(m)}: +${m.reward} coins`);
+    if (dr.era >= ERAS.length - 1 && !dr.round) add(0.7, 'Go once around time: all eight eras');
     if (held >= 10 && bombs < held) add(0.3 + (0.6 * bombs) / held, `Past you is in ${bombs} of ${held} pictures`);
     return list.length ? list.sort((a, b) => b[0] - a[0])[0][1] : 'You have it all. Beat your best';
   };

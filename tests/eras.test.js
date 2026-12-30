@@ -116,12 +116,12 @@ const words = (s) => s.trim().split(/\s+/).length;
   const mem = new Map(); globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
   const { Save, sanitize, SKINS, SHIPS, SHAPES } = require('../src/storage.js');
   const drift = (o) => sanitize({ v: 2, drift: o }).drift;
-  assert.deepStrictEqual(drift({ best: 900, flights: 4, era: 2, seen: {} }), { best: 900, flights: 4, era: 2, open: 2, tries: 4, seen: {}, found: {}, been: [] }, 'a save from before the museum opens the eras it had reached');
+  assert.deepStrictEqual(drift({ best: 900, flights: 4, era: 2, seen: {} }), { best: 900, flights: 4, era: 2, open: 2, tries: 4, seen: {}, found: {}, been: [], round: false }, 'a save from before the museum opens the eras it had reached');
   for (const junk of [5, 'x', null, [1], { mammoth: 'yes', evil: 1, __proto__: { hippo: 1 }, bone: 2, drain: -1, ball: 7, boat: true, beads: 1 }]) { const d = drift({ flights: 9, era: 7, found: junk, been: junk }); assert(Object.keys(d.found).every((k) => k === 'beads'), JSON.stringify(d.found)); assert(Array.isArray(d.been) && d.been.length === 0); }
   const everything = Object.fromEntries(Eras.ALL.map((f) => [f.id, 3]));
   assert.strictEqual(Object.keys(drift({ flights: 0, era: 7, found: everything }).found).length, 0, 'finds without a flight are dropped');
   assert.strictEqual(Object.keys(drift({ flights: 2, era: 7, found: everything }).found).length, 16, 'and so are more finds than flights allow');
-  assert.deepStrictEqual(drift({ flights: 0, tries: 3, era: 0, found: { trex: 1, camel: 3, penguin: 1 }, been: ['hell', 'xdust'] }), { best: 0, flights: 0, era: 0, open: 0, tries: 3, seen: {}, found: { trex: 1, penguin: 1, camel: 3 }, been: ['hell', 'xdust'] }, 'closing the game mid flight loses no picture');
+  assert.deepStrictEqual(drift({ flights: 0, tries: 3, era: 0, found: { trex: 1, camel: 3, penguin: 1 }, been: ['hell', 'xdust'] }), { best: 0, flights: 0, era: 0, open: 0, tries: 3, seen: {}, found: { trex: 1, penguin: 1, camel: 3 }, been: ['hell', 'xdust'], round: false }, 'closing the game mid flight loses no picture');
   assert.strictEqual(Object.keys(drift({ flights: 40, era: 1, open: 'x', found: everything }).found).length, 12, 'and so are finds from eras you never reached');
   const cheat = sanitize({ v: 2, skins: ['starlight'], skin: 'starlight', ship: 'voyager', riftShape: 'lens', drift: { flights: 0, era: 7, found: everything } });
   assert(cheat.skin === 'comet' && !cheat.skins.includes('starlight') && cheat.ship === 'orb' && cheat.riftShape === 'ring', 'a tampered museum gives nothing');

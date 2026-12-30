@@ -77,25 +77,24 @@
     force: flag('force'),
   };
 
+  const NEW_RUNS = 3, GUIDE_RUNS = 10, LATE_MINS = 180;
   const DYING = 1.4, CLEAR = 1.1, SKIP_AFTER = 0.35;
-  const attractState = () => ['menu', 'shop', 'board', 'settings', 'records', 'journey', 'museum'].includes(G.state);
-  const SCREENS = ['menu', 'over', 'shop', 'pause', 'continue', 'board', 'watchend', 'settings', 'records', 'journey', 'flight', 'museum'];
+  const attractState = () => ['menu', 'goals', 'fieldguide', 'shop', 'board', 'settings', 'records', 'journey', 'museum'].includes(G.state);
+  const SCREENS = ['menu', 'goals', 'fieldguide', 'over', 'shop', 'pause', 'continue', 'board', 'watchend', 'settings', 'records', 'journey', 'flight', 'museum'];
   const FIT = ['fit1', 'fit2', 'fit3', 'fit4', 'fit5'];
+  const tight = (box) => box.scrollHeight > box.clientHeight + 1;
   function fit(reset) {
     const el = SCREENS.map($).find((s) => !s.classList.contains('hidden'));
     if (!el) return;
     if (reset) el.classList.remove(...FIT);
+    if (el.id === 'records' || el.id === 'museum') return;
     for (const c of FIT) {
-      if (el.scrollHeight <= el.clientHeight) break;
+      if (el.scrollHeight <= el.clientHeight && (el.id !== 'journey' || !tight(el.querySelector('.j-body')))) break;
       el.classList.add(c);
     }
-    if (el.id === 'menu') {
-      const m = el.firstElementChild.getBoundingClientRect(), x = Render.ox, y = Render.oy, w = C.W * Render.scale, h = C.H * Render.scale;
-      G.bare = m.top < y - 1 || m.bottom > y + h + 1 || m.left < x - 1 || m.right > x + w + 1;
-      bareArena();
-    }
   }
-  function bareArena() { document.body.classList.toggle('bare', !!G.bare && attractState()); }
+  const showsDemo = () => Side.wide;
+  function bareArena() { document.body.classList.toggle('bare', attractState() && !showsDemo()); }
   function show(id) {
     Tip.hide();
     if (id) $('hint').classList.add('hidden');
@@ -113,6 +112,7 @@
     Side.sync();
     fit(true);
     bareArena();
+    Scroll.sync();
   }
   function toast(html, ms) {
     const el = document.createElement('div');
@@ -164,6 +164,50 @@
       for (const type of ['scroll', 'resize']) window.addEventListener(type, gone, { capture: true, passive: true });
     },
   };
+  const Scroll = {
+    ends: new Map(), at: 0, drag: null,
+    make(box) {
+      const panel = box.closest('.panel'), bar = document.createElement('span'), more = document.createElement('button');
+      bar.className = 'sbar'; bar.setAttribute('aria-hidden', 'true'); bar.innerHTML = '<i></i>';
+      more.className = 'smore'; more.tabIndex = -1; more.dataset.tip = 'More below'; more.setAttribute('aria-label', 'More below');
+      more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5 6.5 5 12 10.5 17.5 5 21 8.5 12 17.500z"/><path d="M12 19.200l1.8 1.900L12 23l-1.8-1.900z"/></svg>';
+      panel.append(bar, more);
+      more.addEventListener('click', (e) => { e.stopPropagation(); Sfx.init(); Sfx.click(); box.scrollBy({ top: Math.max(60, box.clientHeight * 0.75), behavior: 'smooth' }); });
+      more.addEventListener('pointerdown', (e) => e.stopPropagation());
+      bar.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); bar.setPointerCapture(e.pointerId); this.drag = { box, y: e.clientY, top: box.scrollTop }; });
+      bar.addEventListener('pointermove', (e) => { const d = this.drag; if (d && d.box === box) box.scrollTop = d.top + ((e.clientY - d.y) * box.scrollHeight) / box.clientHeight; });
+      for (const type of ['pointerup', 'pointercancel']) bar.addEventListener(type, () => { this.drag = null; });
+      const end = { panel, bar, more, key: '' };
+      this.ends.set(box, end);
+      return end;
+    },
+    draw(box) {
+      const shown = box.getClientRects().length > 0 && !box.querySelector('.mu-big.up') && getComputedStyle(box).visibility !== 'hidden' && box.clientHeight > 0, room = shown ? box.scrollHeight - box.clientHeight : 0, long = room > 3 && getComputedStyle(box).overflowY !== 'visible' && getComputedStyle(box).overflowY !== 'hidden';
+      const end = this.ends.get(box) || (long && this.make(box));
+      if (!end) return;
+      const below = long && box.scrollTop < room - 6;
+      end.bar.classList.toggle('on', long); end.more.classList.toggle('on', below); box.classList.toggle('fades', below);
+      if (!long) return;
+      const a = box.getBoundingClientRect(), b = end.panel.getBoundingClientRect(), k = b.width / end.panel.offsetWidth || 1, x = (a.right - b.left) / k, y = (a.top - b.top) / k, h = a.height / k, size = Math.max(26, (h * box.clientHeight) / box.scrollHeight);
+      const key = [x, y, h, size, box.scrollTop, a.width].map(Math.round).join();
+      if (key === end.key) return;
+      end.key = key;
+      const over = getComputedStyle(box).position === 'fixed' ? 5 : 3;
+      end.bar.style.cssText = `z-index:${over};left:${Math.min(x + 1, end.panel.offsetWidth - 13)}px;top:${y}px;height:${h}px`;
+      end.bar.firstChild.style.cssText = `height:${size}px;transform:translateY(${((h - size) * box.scrollTop) / room}px)`;
+      end.more.style.cssText = `z-index:${over};left:${x - a.width / k / 2}px;top:${y + h - 31}px`;
+    },
+    key(e) {
+      const step = { ArrowDown: 60, ArrowUp: -60, PageDown: 0.85, PageUp: -0.85, Home: -1e6, End: 1e6 }[e.code], box = step && [...document.querySelectorAll('.screen:not(.hidden) [data-scroll]')].find((b) => { const q = this.ends.get(b); return q && q.bar.classList.contains('on'); });
+      if (!box) return false;
+      e.preventDefault();
+      box.scrollBy({ top: Math.abs(step) < 1 ? step * box.clientHeight : step, behavior: Math.abs(step) < 1 ? 'smooth' : 'auto' });
+      return true;
+    },
+    sync() { document.querySelectorAll('.screen:not(.hidden) [data-scroll]').forEach((box) => this.draw(box)); },
+    bind() { document.addEventListener('scroll', (e) => { if (e.target.dataset && 'scroll' in e.target.dataset) this.draw(e.target); }, { capture: true, passive: true }); },
+    tick(now) { if (now - this.at < 90) return; this.at = now; this.sync(); },
+  };
   const BUMP = [{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], BUMP_T = { duration: 220, easing: 'ease-out' };
   function bump(el) { if (el.animate) el.animate(BUMP, BUMP_T); }
   function setLook(skin, ghostColor) {
@@ -172,52 +216,70 @@
   }
   function resetFx() { Render.particles = []; Render.floaters = []; Render.rings = []; Render.shake = 0; Render.flash = 0; Render.callout = null; }
 
+  const missionFrac = (m) => Math.min(1, m.progress / m.target);
   function renderMenu() {
-    const d = Save.data;
+    const d = Save.data, fresh = d.games < NEW_RUNS, medals = Save.stageCount(), found = Save.findCount(), all = STAGES.length * 3;
     $('coins').textContent = d.coins.toLocaleString();
-    $('menu-best').textContent = d.best.toLocaleString();
-    $('daily-num').textContent = `#${dailyNumber()}`;
+    $('menu-tag').classList.toggle('hidden', !fresh);
+    $('play-sub').textContent = fresh || !d.best ? 'New level every run' : `Best ${d.best.toLocaleString()}`;
     updateDailyMeta();
+    $('drift-sub').textContent = found && found < 48 ? `${found} of 48 found` : d.drift.best ? `Best ${d.drift.best.toLocaleString()}` : 'Endless';
+    $('journey-sub').innerHTML = medals === all ? 'All gold' : medals ? `${icon('medal')}${medals} of ${all}` : `${STAGES.length} stages`;
     $('btn-mute').classList.toggle('muted', d.muted);
     $('btn-mute').dataset.tip = d.muted ? 'Bring the noise back' : 'Shh. Sound off.';
     $('btn-tip').classList.toggle('hidden', !cfg.tipUrl);
     $('btn-board').classList.toggle('hidden', !LB.enabled);
-    $('btn-privacy').classList.toggle('hidden', !LB.enabled);
-    const ul = $('missions-list'); ul.innerHTML = '';
-    for (const m of d.missions) {
-      const li = document.createElement('li');
-      const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
-      li.innerHTML = `<span class="m-text">${Save.missionText(m)}</span><span class="m-reward">+${m.reward}${COIN}</span><div class="bar-p"><i style="width:${pct}%"></i></div>`;
-      ul.appendChild(li);
-    }
-    const nem = Save.nemesis();
-    if (nem) {
-      const li = document.createElement('li');
-      li.className = 'm-nem';
-      li.innerHTML = `<span class="m-text">Survive ${NEMESIS_SEC}s after Past You #${nem.n} appears, without it catching you</span><span class="m-reward">+${NEMESIS_BONUS}${COIN}</span>` +
-        `<small class="m-sub"><b>NEMESIS</b> It got you ${nem.kills} times · bonus every run</small>`;
-      ul.appendChild(li);
-    }
-    $('drift-sub').textContent = Save.findCount() ? `${Save.findCount()} of 48 found` : 'Endless and calm';
-    $('drift-best').textContent = d.drift.best ? `Best ${d.drift.best.toLocaleString()}` : 'New';
-    renderEra();
+    $('btn-guide').classList.toggle('fresh', !d.seen.guide && d.games < GUIDE_RUNS);
+    renderAim();
   }
-  const goalLine = (goal, n) => { const t = goal.text(n); return t[0].toLowerCase() + t.slice(1); };
-  function renderEra() {
-    const p = Save.eraProgress(), life = Save.data.lifeSec;
-    $('era-name').textContent = p.era.name;
-    $('era-count').textContent = `${Save.stageCount()}/${STAGES.length * 3}`;
-    $('era-bar').style.width = Math.round(p.frac * 100) + '%';
-    $('era-sub').textContent = p.next ? `${fmtDur(p.left)} to ${p.next.name} and ${ERA_GIFT[Save.data.era + 1]}` : `${fmtDur(life)} survived in all runs. You've seen it all.`;
-    const next = Save.nextStage();
-    $('era-next').innerHTML = next ? `<b>NEXT</b> ${next.name} · ${goalLine(GOALS[next.goal], next.at[Math.min(2, Save.stageMedal(next.id))])}` : '<b>DONE</b> Gold on every stage. Now beat your best.';
-    const card = $('era');
-    card.classList.toggle('up', G.eraFlash);
+  function renderAim() {
+    const next = Save.data.missions.reduce((a, m) => (missionFrac(m) > missionFrac(a) ? m : a)), frac = missionFrac(next), news = G.eraFlash;
+    $('btn-goals').classList.toggle('up', news);
+    $('aim-text').textContent = news ? `New era: ${Save.era().name}` : Save.missionText(next);
+    $('aim-pay').innerHTML = news ? '' : `+${next.reward.toLocaleString()}${COIN}`;
+    $('aim-bar').classList.toggle('hidden', news || !frac);
+    $('aim-bar').firstElementChild.style.width = Math.round(frac * 100) + '%';
     G.eraFlash = false;
   }
+  function renderGoals() {
+    $('missions-list').innerHTML = Save.data.missions.map((m) => `<li><span class="m-text">${Save.missionText(m)}</span><span class="m-reward">+${m.reward.toLocaleString()}${COIN}</span>` +
+      `${m.progress ? `<span class="bar-p"><i style="width:${Math.round(missionFrac(m) * 100)}%"></i></span>` : ''}</li>`).join('');
+    const nem = Save.nemesis();
+    $('nemesis').classList.toggle('hidden', !nem);
+    if (nem) {
+      $('nem-text').textContent = `Survive ${NEMESIS_SEC}s after Past You #${nem.n} appears. It got you ${nem.kills} times.`;
+      $('nem-pay').innerHTML = `+${NEMESIS_BONUS}${COIN}`;
+    }
+    const p = Save.eraProgress();
+    $('era-name').textContent = p.era.name;
+    $('era-bar').parentNode.classList.toggle('hidden', !p.next);
+    $('era-bar').style.width = Math.round(p.frac * 100) + '%';
+    $('era-sub').textContent = p.next ? `${fmtDur(p.left)} to ${p.next.name} and ${ERA_GIFT[Save.data.era + 1]}` : `${fmtDur(Save.data.lifeSec)} survived in all runs. You've seen it all.`;
+  }
+  const ABOUT = { run: 'Every gem sends a past you along the path you flew. Grab gems, dodge yourself.', drift: 'The path you flew comes back, with past yous on it. Fly up and down and keep clear.' };
+  function openGuide(tab) {
+    const drift = tab === 'drift';
+    G.state = 'fieldguide';
+    if (!Save.data.seen.guide) { Save.data.seen.guide = true; Save.save(); }
+    document.querySelectorAll('#fg-tabs button').forEach((b) => b.classList.toggle('on', (b.dataset.tab === 'drift') === drift));
+    $('fg-say').textContent = ABOUT[drift ? 'drift' : 'run'];
+    $('fg-run').innerHTML = Guide.html(false);
+    $('fg-drift').innerHTML = Guide.html(true);
+    $('fg-drift').hidden = !drift;
+    $('fg-run').classList.toggle('away', drift);
+    $('fg-run').scrollTop = $('fg-drift').scrollTop = 0;
+    if ($('fieldguide').classList.contains('hidden')) show('fieldguide'); else fit(true);
+  }
+  function openGoals() {
+    G.state = 'goals';
+    renderGoals();
+    show('goals');
+  }
+  const goalLine = (goal, n) => { const t = goal.text(n); return t[0].toLowerCase() + t.slice(1); };
   function applyLook() {
     const era = G.stage ? ERAS[G.stage.def.era] : Save.era();
     Render.setEra(era);
+    document.documentElement.style.setProperty('--era-sky', era.bg[0]);
     Sfx.setKey(era.key);
     syncMusic();
   }
@@ -228,23 +290,17 @@
     if (preview) Music.arm(true);
   }
   function updateDailyMeta() {
-    const now = new Date();
-    const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
-    const mins = Math.max(1, Math.ceil((next - now) / 60000));
-    const left = mins >= 60 ? `${Math.floor(mins / 60)}h left` : `${mins}m left`;
-    const tw = TWISTS[twistFor(dayKey())];
-    $('daily-sub').textContent = tw ? `${tw.name} · ${left}` : `Same for all · ${left}`;
-    renderDailyMedal();
+    const now = new Date(), next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+    const mins = Math.max(1, Math.ceil((next - now) / 60000)), left = mins >= 60 ? `${Math.floor(mins / 60)}h left` : `${mins}m left`;
+    const tw = TWISTS[twistFor(dayKey())], par = medalPar(), { medal, best } = Save.data.daily, today = Save.data.daily.day === dayKey();
+    const known = best || Save.data.games >= NEW_RUNS, won = today ? medal : 0;
+    $('daily-day').textContent = now.getUTCDate();
+    $('daily-sub').textContent = won === 3 ? 'Gold won' : !best && mins < LATE_MINS ? left : par && known ? `${par[won].toLocaleString()} for ${MEDALS[won + 1].toLowerCase()}` : tw && known ? tw.name : 'Same for all';
+    $('btn-daily').setAttribute('aria-label', `Daily ${dailyNumber()}, ${$('daily-sub').textContent}, ${left}`);
+    $('daily-medal').setAttribute('class', won ? `m${won}` : 'hidden');
   }
   function medalPar() { const d = Save.data.daily; return d.day === dayKey() && d.par.length === 3 ? d.par : null; }
   const medalTip = (i, v, got) => `${MEDALS[i + 1]}: ${got > i ? 'yours' : `reach ${v.toLocaleString()}`}`;
-  function renderDailyMedal() {
-    const par = medalPar(), got = Save.data.daily.medal, el = $('daily-medal');
-    el.classList.toggle('hidden', !par);
-    if (!par) return;
-    const have = got ? `<span class="md got m${got}" role="img" aria-label="${MEDALS[got]} won.">${icon('medal')}</span>` : '';
-    el.innerHTML = `${have}<span>${got === 3 ? 'Gold won' : `${par[got].toLocaleString()} for ${MEDALS[got + 1].toLowerCase()}`}</span>`;
-  }
   let parBusy = false;
   let parSlice = 0;
   const busy = () => G.state === 'play' || G.state === 'clear' || G.state === 'dying' || G.state === 'watch';
@@ -463,11 +519,13 @@
   }
 
   const fmtDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  function openRecords(tab) {
+  function openRecords(tab, still) {
     G.recTab = tab || G.recTab || 'runs';
     G.state = 'records';
     renderRecords();
+    $('records').classList.toggle('still', !!still);
     show('records');
+    loadDrift().catch(() => {});
   }
   function renderRecords() {
     const d = Save.data, runs = G.recTab === 'runs';
@@ -479,6 +537,7 @@
     $('records-empty').classList.toggle('hidden', !runs || d.hall.length > 0);
     renderForm(runs);
     $('rec-top').classList.toggle('hidden', !runs);
+    $('rec-body').classList.toggle('log-body', !runs);
     $('rec-medals-list').innerHTML = d.dailyMedals.map((n, i) => `<span class="md m${i + 1}${n ? ' got' : ''}" role="img" aria-label="${n} ${MEDALS[i + 1].toLowerCase()}">${icon('medal')}${n.toLocaleString()}</span>`).join('');
     if (runs) {
       d.hall.forEach((r, i) => {
@@ -826,16 +885,19 @@
   }
   const Guide = {
     key: '', lists: [], rows: [], bars: {},
-    known(it) { return !it.fresh || !!(G.drift ? Save.data.drift.seen : Save.data.seen)[it.id]; },
-    render() {
-      const items = G.drift ? DRIFT_ITEMS : ITEMS;
+    known(it, drift) { return !it.fresh || !!(drift ? Save.data.drift.seen : Save.data.seen)[it.id]; },
+    html(drift) {
+      const items = drift ? DRIFT_ITEMS : ITEMS;
       const row = (it) => {
-        const known = this.known(it);
+        const known = this.known(it, drift);
         return `<li class="gi ${it.kind}${known ? '' : ' unknown'}" data-id="${it.id}" style="--c:${it.color}">${itemIcon(it, known)}` +
           `<span class="gi-t"><b>${known ? it.name : '???'}</b><small>${known ? it.text : `Can appear ${it.from}`}</small></span><i class="gi-bar"><i></i></i></li>`;
       };
       const pick = (avoid) => items.filter((it) => (it.kind === 'avoid') === avoid).map(row).join('');
-      const html = `${pick(false)}<li class="gi-avoid"><div class="gi-head"><b>AVOID</b><small>${G.drift ? 'Keep clear of these' : 'Skim past for points'}</small></div><ul>${pick(true)}</ul></li>`;
+      return `${pick(false)}<li class="gi-avoid"><div class="gi-head"><b>AVOID</b><small>${drift ? 'Keep clear of these' : 'Skim past for points'}</small></div><ul>${pick(true)}</ul></li>`;
+    },
+    render() {
+      const html = this.html(!!G.drift);
       this.lists = [$('guide-list'), $('pause-guide-list')];
       this.lists.forEach((ul) => { ul.innerHTML = html; });
       this.rows = this.lists.flatMap((ul) => [...ul.querySelectorAll('.gi')]);
@@ -875,8 +937,9 @@
   const Side = {
     rows: null, mine: null, err: false, busy: false, timer: 0, key: '', liveRank: 0, flashUntil: 0, lastDraw: 0,
     get wide() { return window.innerWidth >= 980 && window.innerHeight >= 560; },
-    get railed() { return this.wide && !G.drift && !['shop', 'board', 'settings', 'records', 'journey', 'museum', 'boot'].includes(G.state); },
+    get railed() { return this.wide && !G.drift && !['menu', 'goals', 'fieldguide', 'shop', 'board', 'settings', 'records', 'journey', 'museum', 'boot'].includes(G.state); },
     get visible() { return LB.enabled && this.railed; },
+    get warm() { return this.visible || (LB.enabled && this.wide && !G.drift && G.state === 'menu'); },
     get live() { return G.daily && G.sim && ['ready', 'play', 'dying', 'continue', 'pause'].includes(G.state); },
     layout() {
       const wide = this.wide;
@@ -886,6 +949,7 @@
       if (DriftPlay) DriftPlay.resize();
       if (G.state === 'museum') PS.DriftMuseum.resize();
       this.sync();
+      bareArena();
       fit(true);
     },
     sync() {
@@ -902,7 +966,7 @@
     },
     get idle() { return !!(G.sim && !G.daily && !G.watch && ['ready', 'play', 'dying', 'continue', 'pause'].includes(G.state)); },
     async refresh() {
-      if (!this.visible || document.hidden || this.idle) return;
+      if (!this.warm || document.hidden || this.idle) return;
       if (this.busy) { this.again = true; return; }
       this.busy = true;
       const day = dayKey();
@@ -1114,7 +1178,12 @@
   }
   function openMuseum(from, era) {
     withDrift(() => {
+      const tabbed = from === 'records';
       G.museumFrom = from; G.state = 'museum';
+      $('mu-tabs').classList.toggle('hidden', !tabbed);
+      $('museum').classList.toggle('still', tabbed);
+      $('museum').classList.toggle('tabbed', tabbed);
+      $('mu-head').textContent = tabbed ? 'RECORDS' : 'MUSEUM';
       show('museum');
       PS.DriftMuseum.open(era === undefined ? DriftPlay.eraNow() : era);
     });
@@ -1129,13 +1198,13 @@
     PS.DriftMuseum.close();
     if (from === 'pause' && G.drift) { G.state = 'pause'; show('pause'); }
     else if (from === 'flight' && G.drift) { G.state = 'flight'; show('flight'); }
-    else if (from === 'records') openRecords();
     else goMenu();
   }
   function settleDrift(flight) {
     const res = Save.applyDrift(flight), news = newsOf(res), list = $('fl-news');
     G.state = 'flight'; G.overAt = performance.now();
     if (res.eraUp) { news.unshift(`New era: <b>${res.eraUp.name}</b>`); G.eraFlash = true; setTimeout(() => Sfx.era(), 450); }
+    if (flight.round) news.unshift('Once around time: <b>a mark in your museum</b>');
     list.classList.toggle('hidden', !news.length);
     list.innerHTML = newsList(news);
     return { best: res.best, was: res.was, news: news.length, earned: res.coins + res.completed.reduce((a, m) => a + m.reward, 0) + res.logged.reduce((a, e) => a + e.reward, 0) };
@@ -1499,7 +1568,7 @@
   function pauseTab(tab) {
     document.querySelectorAll('#pause-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     $('pause').classList.toggle('how', tab === 'how');
-    fit(true);
+    $('pause-guide-list').scrollTop = 0;
   }
   function resume() {
     if (G.state !== 'pause') return;
@@ -2007,11 +2076,13 @@
 
   function bindInput() {
     Tip.bind();
+    Scroll.bind();
     const KEYL = ['ArrowLeft', 'KeyA'], KEYR = ['ArrowRight', 'KeyD'];
     window.addEventListener('keydown', (e) => {
       if (e.target && e.target.tagName === 'INPUT') return;
       if ((e.code === 'Enter' || e.code === 'Space') && e.target && e.target.tagName === 'BUTTON' && e.target.matches(':focus-visible') && e.target.getClientRects().length) return;
       if (e.code === 'Escape' && G.drift && DriftPlay.escaping()) return;
+      if (G.state !== 'journey' && G.state !== 'play' && G.state !== 'drift' && Scroll.key(e)) return;
       if (G.state === 'museum') { PS.DriftMuseum.key(e); return; }
       if (settingsOpen()) { if (e.code === 'Escape') { e.preventDefault(); Sfx.click(); closeSettings(); } return; }
       if (G.state === 'drift' && e.code !== 'Escape' && e.code !== 'KeyP') { DriftPlay.key(e, true); return; }
@@ -2037,7 +2108,7 @@
       } else if (e.code === 'Escape' || e.code === 'KeyP') {
         if (G.state === 'pause') resume();
         else if (G.state === 'watch' || G.state === 'watchend') exitWatch();
-        else if (G.state === 'journey') goMenu();
+        else if (G.state === 'journey' || G.state === 'goals' || G.state === 'fieldguide') goMenu();
         else if (e.code === 'KeyP' && e.repeat) return;
         else pause();
       } else if (e.code === 'ArrowDown' || e.code === 'PageDown' || e.code === 'PageUp') e.preventDefault();
@@ -2088,7 +2159,13 @@
     on('btn-shop', () => openShop());
     on('btn-records', () => openRecords('runs'));
     on('btn-records-back', goMenu);
-    on('era', () => openJourney());
+    on('btn-journey', () => openJourney());
+    on('btn-goals', openGoals);
+    on('btn-goals-back', goMenu);
+    on('btn-guide', () => openGuide('run'));
+    on('btn-guide-back', goMenu);
+    document.querySelectorAll('#fg-tabs button').forEach((b) => b.addEventListener('click', () => { Sfx.click(); openGuide(b.dataset.tab); }));
+    document.querySelectorAll('#mu-tabs button').forEach((b) => b.addEventListener('click', () => { if (b.dataset.tab === 'museum') return; Sfx.click(); PS.DriftMuseum.close(); openRecords(b.dataset.tab, true); }));
     on('btn-journey-back', goMenu);
     on('btn-stage-play', () => startStage(byId(STAGES, G.pick)));
     let swipe = null;
@@ -2128,7 +2205,6 @@
     on('btn-mute', () => { Save.data.muted = !Save.data.muted; Sfx.setMuted(Save.data.muted); Save.save(); syncMusic(); renderMenu(); });
     on('btn-tip', () => { if (cfg.tipUrl) window.open(cfg.tipUrl, '_blank', 'noopener'); });
     on('btn-settings', openSettings);
-    on('btn-privacy', () => { openSettings(); $('set-privacy').scrollIntoView({ block: 'nearest' }); });
     on('btn-pause-settings', openSettings);
     on('btn-settings-back', closeSettings);
     on('btn-again', goAgain);
@@ -2235,6 +2311,7 @@
     const dt = Math.min(0.1, (now - (G.last || now)) / 1000);
     G.last = now;
     const st = G.state;
+    if (st !== 'play' && st !== 'drift') Scroll.tick(now);
     if (G.drift) { DriftPlay.frame(dt, st === 'pause' || (st === 'museum' && G.museumFrom === 'pause')); requestAnimationFrame(frame); return; }
     if (st === 'play') {
       G.acc += dt;
@@ -2258,12 +2335,13 @@
       if (G.contTimer <= 0) finishRun();
     } else if (st === 'watch') {
       watchTick(dt);
-    } else if (attractState()) {
+    } else if (attractState() && showsDemo()) {
       demoTick(dt);
     }
     Render.tick(dt);
     if (G.kill) G.kill.age += dt;
     const attract = attractState();
+    if (attract && !showsDemo()) { Music.mood('menu', 1, false, false, false, false); requestAnimationFrame(frame); return; }
     const o = G.drawOpts;
     o.ghost = attract ? GHOST : G.ghostCol;
     o.best = !attract && G.race && !G.watch ? G.race : null;

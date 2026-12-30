@@ -6,7 +6,7 @@ const { Drift, D, DRIFT_NEW, CROSSINGS, lineY } = require('../src/drift.js');
 const { Pilot } = require('../tools/drift-pilot.js');
 const { fly, passable, fingerprint, QUESTS } = require('../tools/drift.js');
 const { Save, sanitize, MISSIONS, LOG, SKINS, DRIFT_ITEMS, DRIFT_SONG, ERAS } = require('../src/storage.js');
-const KEY = 'pastself.v1', EXPECTED = 'f611463-ce74763e-1dd64811-d42e403b';
+const KEY = 'pastself.v1', EXPECTED = '95a5b7fc-bb8ec30f-1a6287a8-d6fbba64';
 const fresh = (raw) => { mem.clear(); if (raw !== undefined) mem.set(KEY, typeof raw === 'string' ? raw : JSON.stringify(raw)); return Save.load(); };
 const flight = (o) => Object.assign({ far: 1200, era: 1, sec: 60, coins: 40, ride: 3, rings: 1, allies: 0, steady: 0 }, o);
 const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; i++) s.update(typeof u === 'function' ? u(s) : u || 0); return s; };
@@ -186,14 +186,14 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
 
 {
   const old = fresh({ v: 2, best: 500, coins: 100, games: 9, lifeSec: 200 });
-  assert.deepStrictEqual(old.drift, { best: 0, flights: 0, era: 0, open: 0, tries: 0, seen: {}, found: {}, been: [] }, 'old saves load');
+  assert.deepStrictEqual(old.drift, { best: 0, flights: 0, era: 0, open: 0, tries: 0, seen: {}, found: {}, been: [], round: false }, 'old saves load');
   assert(old.radar === true && old.driftHold === false && old.best === 500);
   assert(old.missions.every((m) => !MISSIONS[m.t].stat.startsWith('fly')), 'no drift missions before the first flight');
   const bad = sanitize({ v: 2, drift: { best: 'x', flights: -4, era: 99, seen: { clock: 1, wall: true, evil: true } }, radar: 'no', skins: ['after'], skin: 'after' });
-  assert.deepStrictEqual(bad.drift, { best: 0, flights: 0, era: 7, open: 7, tries: 0, seen: { clock: 1 }, found: {}, been: [] });
+  assert.deepStrictEqual(bad.drift, { best: 0, flights: 0, era: 7, open: 7, tries: 0, seen: { clock: 1 }, found: {}, been: [], round: false });
   assert.deepStrictEqual(sanitize({ v: 2, drift: { seen: { line: 9, gem: 2, steer: -1, nope: 2 } } }).drift.seen, { line: 2, gem: 2 }, 'lessons learnt are counted to two');
   assert(bad.radar === true && !bad.skins.includes('after') && bad.skin === 'comet', 'a trail cannot be claimed');
-  for (const junk of [null, 5, 'x', [], [1]]) assert.deepStrictEqual(sanitize({ drift: junk }).drift, { best: 0, flights: 0, era: 0, open: 0, tries: 0, seen: {}, found: {}, been: [] });
+  for (const junk of [null, 5, 'x', [], [1]]) assert.deepStrictEqual(sanitize({ drift: junk }).drift, { best: 0, flights: 0, era: 0, open: 0, tries: 0, seen: {}, found: {}, been: [], round: false });
 
   const before = JSON.parse(JSON.stringify(Save.data));
   let r = Save.applyDrift(flight());
@@ -212,6 +212,10 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
   assert(sanitize(JSON.parse(mem.get(KEY))).skins.includes('after'), 'and it stays');
   assert.strictEqual(Save.applyDrift(flight({ allies: 6, steady: 3, era: 7 })).logged.length, 0, 'once');
   assert.deepStrictEqual(LOG.length, 18); assert.strictEqual(SKINS.find((s) => s.id === 'after').price, undefined);
+  assert(sanitize({ v: 2, drift: { flights: 3, era: 7, round: true } }).drift.round === true, 'the mark is kept');
+  for (const round of ['yes', 1, {}]) assert(sanitize({ v: 2, drift: { flights: 3, era: 7, round } }).drift.round === false, 'and cannot be faked by a broken save');
+  assert(sanitize({ v: 2, drift: { flights: 0, open: 7, round: true } }).drift.round === false, 'nor without ever flying');
+  assert(sanitize({ v: 2, drift: { flights: 3, era: 2, round: true } }).drift.round === false && sanitize({ v: 2 }).drift.round === false, 'nor without the last era');
   console.log('drift save and rewards ok');
 }
 
@@ -255,12 +259,15 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
     while (s.cross && s.x < q.x + 200) s.update(u === 1 ? away : s.x < q.x - 250 ? 0 : away);
     assert.strictEqual(s.stats.hits, hits, `steering away always beats the pull (seed ${seed})`);
   }
-  for (let y = D.EDGE; y < D.H - D.EDGE; y += 10) for (let dx = -700; dx < 400; dx += 25) {
-    const s = new Drift(9, { era: 1 }); s.cross = { kind: 'hole', x: 5000, cy: 750, r: D.HOLE_R }; s.x = 5000 + dx; s.y = y;
-    assert(Math.abs(s.pull()) <= D.PULL && D.PULL < D.VY * 0.45, 'the pull is always weaker than the ship');
+  for (let era = 0; era < 8; era++) for (let seed = 1; seed <= 12; seed++) {
+    const s = new Drift(seed * 131, { from: 2 * era + 2, free: true }), hand = new Pilot('good', seed); while (!s.cross) s.update(hand.turn(s));
+    const q = s.cross, solid = (at, y) => (q.kind === 'hole' && Math.hypot(at - q.x, y - q.cy) < q.r + 34) || (q.kind === 'sling' && Math.hypot(at - q.x, y - s.planetY(q, at)) < q.r + 34) || (q.kind === 'worm' && at > q.x - 280) || (q.kind === 'rings' && Math.abs(y - s.gapAt(q, at)) > s.gapWide(q, at) - 30);
+    for (let x = 0; x < q.len; x += 40) for (let y = D.EDGE; y < D.H - D.EDGE; y += 45) if (!solid(q.x0 + x, y)) assert(Math.abs(s.pullAt(q, q.x0 + x, y)) < D.VY * 0.4, `steering always wins in ${q.kind}`);
+    for (let x = D.LINE_FROM; x < q.end; x += 20) assert(!(q.kind === 'hole' && Math.hypot(q.x0 + x - q.x, s.lane(q, x) - q.cy) < q.r), 'the line of shards goes around the hole');
+    const line = s.shards.filter((h) => h.of === q); assert(line.length === q.all && line.every((h) => h.y >= 70 && h.y <= D.H - 70 && h.x < q.x0 + q.len), 'every shard hangs inside the crossing');
   }
   const near = reach(1, () => 0, (s) => s.x > x(s).x - 150), far = new Drift(77, { era: 1, free: true });
-  assert(Math.abs(near.pull()) > 0 && far.pull() === 0, 'the hole pulls only near it');
+  assert(Math.abs(near.pull()) > 0 && far.pull() === 0, 'only space pushes');
   assert.strictEqual(near.pastSpeed(), (D.PAST + D.PAST_UP * Math.min(near.n, D.SPEED_STEPS)), 'and never speeds up your past');
   for (const side of [1, -1]) {
     const s = reach(5, (q) => { const p = q.planetY(x(q), x(q).x) - side * x(q).dir * 260; return Math.max(-1, Math.min(1, (p - q.y) / 40)); }, (q) => q.flung);
@@ -270,8 +277,14 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
   for (const u of [-1, 0, 1]) { const s = reach(3, () => u, (q) => q.x > x(q).x0 + D.CROSS - 300); assert(Math.abs(s.y - s.gapAt(x(s), s.x)) < s.gapWide(x(s), s.x) + 40 && s.stats.hits === 0, 'the rings carry you and never hurt'); }
   for (let era = 0; era < 7; era++) { const s = reach(era, () => 0, (q) => q.x > q.space.x0 + 200); assert(!s.gems.some((g) => g.x > s.space.x0 && g.x < s.space.x0 + D.CROSS) && !s.clocks.some((c) => c.x + c.r > s.space.x0 && c.x < s.space.x0 + D.CROSS), 'no gems or clocks in space'); assert(s.shards.some((q) => q.x > s.space.x0), 'only shards'); }
   const s = new Drift(5, { era: 1 }), hand = new Pilot('good', 5); while (!s.cross) s.update(hand.turn(s));
-  s.y = x(s).cy; s.x = x(s).x - D.HOLE_R + 5; s.lights = 3; s.safeUntil = 0; s.histN = 0; s.update(0);
-  assert(s.stats.hits > 0, 'touching the edge is a hit');
+  s.y = x(s).cy; s.x = x(s).x - 320; s.lights = 0; s.safeUntil = 0; s.histN = 0; const hurt = s.stats.hits; while (s.cross) s.update(0);
+  assert(s.alive && s.stats.hits === hurt, 'flying straight at the hole takes you around it, unhurt');
+  for (let era = 0; era < 8; era++) for (const u of [-1, 0, 1]) { const f = new Drift(era * 97 + u + 5, { from: 2 * era + 2 }), pilot = new Pilot('ace', 3); f.free = true; while (!f.cross) f.update(pilot.turn(f)); f.free = false; f.ghosts.length = 0; f.shadow = null; const had = f.stats.hits, q = f.cross; while (f.cross && f.x < q.x0 + q.len - 60) f.update(u); assert.strictEqual(f.stats.hits, had, `nothing hurts in ${q.kind}, whatever you do`); }
+  {
+    const { table } = require('../tools/drift-cross.js');
+    for (const [who, low, high] of [['casual', 0.25, 0.6], ['good', 0.55, 0.88]]) for (const r of table(40, who)) assert(r.still < 0.4 && r.swept > low && r.swept < high, `${r.kind} keeps ${who} hands busy and can be swept: still ${r.still.toFixed(2)}, swept ${r.swept.toFixed(2)}`);
+    console.log('every crossing asks for steering ok');
+  }
   console.log('crossings ok (the hole can always be escaped, the rings never hurt, the planet flings)');
 }
 
@@ -362,6 +375,7 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
   const f = new Drift(9, { era: 7, free: true, quests: Array.from({ length: 32 }, (_, i) => ({ slot: 1, id: 'q' + i, fresh: true })) }), pilot = new Pilot('good', 1), ids = [];
   while (f.age < 10) { f.update(pilot.turn(f)); for (const e of f.events) if (e.type === 'shot') ids.push(e.id); f.events.length = 0; }
   assert.deepStrictEqual(ids, ['q7', 'q8', 'q9'], 'the second lap has its own pictures');
+  for (let era = 0; era < 8; era += 3) { const t = new Drift(3, { era, free: true }), hand2 = new Pilot('ace', 1), seen = new Set(); while (t.age < era + 8) { t.update(hand2.turn(t)); seen.add(t.era); } assert(seen.size === 8 && t.era === era, 'eight eras on, you are back where you started'); }
   console.log('the wormhole and the second lap ok');
 }
 
@@ -419,6 +433,7 @@ const run = (s, seconds, u) => { for (let i = 0; i < seconds * D.HZ && s.alive; 
   const full = Object.fromEntries(require('../src/storage.js').DRIFT_FINDS.flat().map((k) => [k, 3]));
   fresh({ v: 2, log: { bomb: true }, drift: { best: 900, flights: 60, tries: 60, era: 7, found: full }, missions: [{ t: 0, target: 8, progress: 0, reward: 40, age: 0 }, { t: 1, target: 8, progress: 0, reward: 40, age: 0 }, { t: 2, target: 80, progress: 0, reward: 40, age: 0 }] });
   const goal = () => Save.nextFlight(Object.assign({}, eras, { far: 0 }));
+  assert.strictEqual(goal(), 'Go once around time: all eight eras', 'a full museum still has one trip to offer'); Save.data.drift.round = true;
   assert(Save.bombCount() === 48); assert.strictEqual(goal(), 'You have it all. Beat your best', 'even a full museum has an honest answer');
   for (let n = 1; n <= 48; n++) { fresh({ v: 2, drift: { best: 900, flights: 60, tries: 60, era: 7, found: Object.fromEntries(Object.keys(full).slice(0, n).map((k) => [k, n % 2 ? 1 : 3])) } }); assert(!/^0 |undefined|NaN/.test(goal()) && goal().length < 52, `${n} finds: ${goal()}`); }
   fresh({ v: 2, drift: { best: 900, flights: 60, tries: 60, era: 0, found: {} }, missions: [{ t: MISSIONS.findIndex((m) => m.stat === 'flyFar'), target: 20000, progress: 19900, reward: 40, age: 0 }] });

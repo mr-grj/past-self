@@ -83,7 +83,7 @@ function apart(a, b) {
 const ORDER = ['clock', 'amber', 'wall', 'mirror', 'shadow', 'haste', 'echo', 'blackout'];
 function sameOrder(a, b) { const f = (r) => r.order.filter((k) => ORDER.includes(k)), x = f(a), y = f(b), n = Math.min(x.length, y.length); if (!n) return 1; let same = 0; for (let i = 0; i < n; i++) if (x[i] === y[i]) same++; return same / n; }
 
-module.exports = { fly, apart, sameOrder, threat, choice, seedOf };
+module.exports = { fly, apart, sameOrder, threat, choice, seedOf, PLAYERS, KNOWN };
 
 if (require.main === module) {
   const runs = +process.argv[2] || 60, era = +process.argv[4] || 0;

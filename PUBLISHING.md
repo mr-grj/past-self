@@ -150,7 +150,7 @@ Prices from supabase.com/pricing on 12 Dec 2026. Free plan projects pause after 
   - a salted IP hash for rate limiting: up to 2 days, enforced by the hourly prune
   - Supabase's own short-lived request logs
 - No ads, no analytics, no tracking.
-- Where players see the notice: the menu's "Privacy" link (only where the leaderboard runs), the settings screen, a one-line notice on the game over screen until the first leaderboard submission, and `privacy.html`.
+- Where players see the notice: the settings screen (one tap from the menu), a one-line notice on the game over screen until the first leaderboard submission, and `privacy.html`.
 - Content is PEGI 12 safe. Leaderboard names are filtered server-side.
 - No third-party code ships in the game. Third-party assets are eight songs, two sound layers, five rift sprites and eight ships (all CC0), 45 icons from game-icons.net (CC BY 3.0, so their authors must stay credited) and the Oxanium font (OFL 1.1), listed with sources and hashes in `CREDITS.txt`. The repo is public, so only add assets whose licence allows redistributing the raw file. Playwright (Apache-2.0) is a development tool only.
 - The repository has no LICENSE file, which means all rights reserved by default. The source is public, so consider adding an explicit "All rights reserved" notice to make ownership clear if a clone appears.

@@ -91,7 +91,7 @@ async function tapTarget(page, sel) {
 async function rowFits(page, primary, row) {
   const r = await page.evaluate(([a, b]) => {
     const p = document.querySelector(a).getBoundingClientRect(), q = document.querySelector(b).getBoundingClientRect();
-    const cut = [...document.querySelectorAll(b + ' .btn span')].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+    const cut = [...document.querySelectorAll(b + ' button span')].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
     return { dl: Math.round(Math.abs(p.left - q.left)), dr: Math.round(Math.abs(p.right - q.right)), cut };
   }, [primary, row]);
   check(r.dl <= 1 && r.dr <= 1, `${row} lines up with ${primary} (off by ${r.dl}, ${r.dr})`);
@@ -104,20 +104,98 @@ function test(name, fn, opts) { T.push({ name, fn, opts: opts || {} }); }
 const base = { tutorialDone: true, coins: 500, best: 300, games: 4, totalGems: 20, name: '' };
 const today = FX.day;
 
-test('menu renders with era card, missions and no nemesis yet', async (cfg) => {
+async function goalsOf(p) {
+  await p.click('#btn-goals');
+  await vis(p, '#goals');
+  const out = await p.evaluate(() => { const t = (id) => document.getElementById(id).innerText.trim(), nem = document.getElementById('nemesis'); return { era: t('era-name'), sub: t('era-sub'), missions: [...document.querySelectorAll('#missions-list .m-text')].map((e) => e.textContent), nem: nem.classList.contains('hidden') ? '' : t('nem-text') }; });
+  await p.click('#btn-goals-back');
+  await vis(p, '#menu');
+  return out;
+}
+
+test('menu for a new player: what the game is, where to tap, one goal and nothing empty', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { games: 1, v: 2, lifeSec: 22, missions: [{ t: 0, target: 8, progress: 0, reward: 40 }, { t: 7, target: 5, progress: 0, reward: 40 }, { t: 2, target: 30, progress: 0, reward: 40 }] }), '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  check(/Don't touch it/.test(await txt(p, '#menu-tag')), 'the rule is said once');
+  check((await txt(p, '#play-sub')) === 'New level every run' && (await txt(p, '#drift-sub')) === 'Endless' && (await txt(p, '#journey-sub')) === '36 stages', 'each mode says what it is');
+  check(/^(Same for all|\d+[hm] left)$/.test(await txt(p, '#daily-sub')), 'daily: ' + (await txt(p, '#daily-sub')));
+  check((await txt(p, '#aim-text')) === 'Grab 8 gems in one run' && !(await p.locator('#aim-bar').isVisible()), 'one goal, and no empty bar');
+  for (const id of ['#rail', '#side', '#guide']) check(!(await p.locator(id).isVisible()), id + ' stays out of the menu');
+  await noOverflow(p);
+  await rowFits(p, '#btn-play', '#menu .dock');
+  for (const id of ['#btn-shop', '#btn-records', '#btn-board', '#btn-goals', '#btn-daily', '#btn-drift', '#btn-journey']) await tapTarget(p, id);
+  await shot(p, 'menu-new');
+  const g = await goalsOf(p);
+  check(g.missions.length === 3 && !g.nem && g.era === 'Fossil', 'goals: ' + JSON.stringify(g));
+  check(/^\d+m( \d+s)? to Stone Age and the Flint ship$/.test(g.sub), 'the era says what comes next: ' + g.sub);
+  check((await p.locator('#missions-list .bar-p').count()) === 0, 'no empty bars there either');
+  return p;
+});
+
+test('menu for a returning player: best, targets and the closest goal, each said once', async (cfg) => {
+  const stages = { fossil1: 3, fossil2: 2 };
+  const p = await open(cfg, Object.assign({}, base, { v: 2, games: 40, best: 1061, lifeSec: 400, era: 1, stages, name: 'Me', daily: { day: today, best: 700, medal: 1, par: [600, 1250, 2500] }, missions: [{ t: 7, target: 10, progress: 2, reward: 60 }, { t: 0, target: 20, progress: 17, reward: 90 }, { t: 2, target: 90, progress: 30, reward: 70 }], drift: { best: 5200, flights: 4, era: 1, open: 1, found: { trex: 1, flute: 1 } } }), '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  check(!(await p.locator('#menu-tag').isVisible()) && (await txt(p, '#play-sub')) === 'Best 1,061', 'no rule for those who know it, their best instead');
+  check((await txt(p, '#daily-sub')) === '1,250 for silver' && (await p.getAttribute('#daily-medal', 'class')) === 'm1', 'daily shows the medal won and the next one');
+  check((await txt(p, '#drift-sub')) === '2 of 48 found' && (await txt(p, '#journey-sub')) === '5 of 108', 'drift and journey show how far');
+  check((await p.textContent('#daily-day')) === String(new Date().getUTCDate()), 'the calendar shows today');
+  check((await txt(p, '#aim-text')) === 'Grab 20 gems in one run' && /^\+90$/.test((await txt(p, '#aim-pay')).trim()), 'the closest goal wins: ' + (await txt(p, '#aim-text')));
+  const bar = await p.evaluate(() => { const b = document.getElementById('aim-bar'); return b.firstElementChild.getBoundingClientRect().width / b.getBoundingClientRect().width; });
+  check(Math.abs(bar - 0.85) < 0.02, 'with its progress: ' + bar);
+  const words = await p.evaluate(() => { const out = {}; for (const e of document.querySelectorAll('#menu button')) { const t = e.innerText.toUpperCase(); for (const w of ['LEADERBOARD', 'JOURNEY', 'DAILY', 'DRIFT', 'RECORDS']) if (t.includes(w)) out[w] = (out[w] || 0) + 1; } return out; });
+  check(Object.values(words).every((n) => n === 1) && Object.keys(words).length === 5, 'everything is there once: ' + JSON.stringify(words));
+  await shot(p, 'menu-returning');
+  await p.click('#btn-goals'); await vis(p, '#goals');
+  check((await p.locator('#missions-list .bar-p').count()) === 3, 'bars where there is progress');
+  await noOverflow(p); await shot(p, 'goals');
+  await p.keyboard.press('Escape'); await vis(p, '#menu');
+  return p;
+});
+
+test('menu: every door opens, by touch, mouse and keyboard, and comes back', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, games: 40 }), '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  const doors = [['btn-goals', '#goals', '#btn-goals-back'], ['btn-journey', '#journey', '#btn-journey-back'], ['btn-shop', '#shop', '#btn-shop-back'], ['btn-records', '#records', '#btn-records-back'], ['btn-board', '#board', '#btn-board-back'], ['btn-guide', '#fieldguide', '#btn-guide-back'], ['btn-settings', '#settings', '#btn-settings-back']];
+  for (const [id, scr, back] of doors) {
+    if (cfg === 'phone') await p.locator('#' + id).tap(); else await p.click('#' + id);
+    await vis(p, scr); await p.click(back); await vis(p, '#menu');
+    if (cfg === 'desktop' && BROWSER !== 'webkit') { await p.focus('#' + id); await p.keyboard.press('Enter'); await vis(p, scr); await p.click(back); await vis(p, '#menu'); }
+  }
+  await p.click('#btn-settings');
+  check(/public/.test(await txt(p, '#set-privacy')), 'privacy is one tap away, in the settings');
+  await p.click('#btn-settings-back');
+  if (cfg === 'desktop' && BROWSER !== 'webkit') {
+    await p.evaluate(() => document.activeElement.blur());
+    const seen = []; for (let i = 0; i < 14; i++) { await p.keyboard.press('Tab'); seen.push(await p.evaluate(() => document.activeElement.id)); }
+    const order = ['btn-play', 'btn-daily', 'btn-drift', 'btn-journey', 'btn-goals', 'btn-shop', 'btn-records', 'btn-board'], at = seen.indexOf('btn-play');
+    check(at >= 0 && order.every((id, i) => seen[at + i] === id), 'tab goes play, modes, goal, the rest: ' + seen);
+  }
+  for (const [id, scr] of [['btn-play', '#hint'], ['btn-daily', '#hint'], ['btn-drift', '#dhud']]) { await p.goto(BASE + '?mocklb=12&lat=20'); await vis(p, '#menu'); await p.click('#' + id); await vis(p, scr); }
+  return p;
+}, { timeout: 60000 });
+
+test('nothing moves behind the menu: the demo plays beside it or not at all', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await vis(p, '#menu');
-  check((await txt(p, '#era-name')) === 'Fossil', 'fresh player starts at Fossil');
-  check(/^JOURNEY 0\/108/.test(await txt(p, '.era-go')), 'the era card leads to the Journey');
-  check((await txt(p, '#era-next')) === 'NEXT First steps · grab 5 gems', 'and names the next stage: ' + (await txt(p, '#era-next')));
-  check(/^\d+m( \d+s)? to Stone Age and the Flint ship$/.test(await txt(p, '#era-sub')), 'era says what comes next: ' + (await txt(p, '#era-sub')));
-  check((await p.locator('#missions-list li').count()) === 3, 'three missions, no nemesis line');
-  check((await p.locator('.m-nem').count()) === 0, 'no nemesis line before any deaths');
-  if (cfg === 'desktop') await vis(p, '#side'); else check(!(await p.locator('#side').isVisible()), 'no side board on phone');
-  await noOverflow(p);
-  await rowFits(p, '#btn-play', '#menu .acts');
-  for (const id of ['#btn-shop', '#btn-records']) await tapTarget(p, id);
-  await shot(p, 'menu-fossil');
+  const look = () => p.evaluate(() => {
+    const n = (k) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(k)), g = getComputedStyle(document.getElementById('game')).opacity;
+    const inArena = [...document.querySelectorAll('#menu .menu-body, #topbar')].some((e) => { const r = e.getBoundingClientRect(); return r.left < n('--ax') + n('--aw') && r.right > n('--ax') && r.top < n('--ay') + n('--ah') && r.bottom > n('--ay'); });
+    return { shown: g === '1', inArena };
+  });
+  for (const [w, h] of cfg === 'phone' ? [[390, 844], [844, 390], [768, 1024]] : [[1440, 900], [980, 560], [900, 700], [3440, 1440]]) {
+    await p.setViewportSize({ width: w, height: h }); await sleep(250);
+    const r = await look(), wide = w >= 980;
+    check(r.shown === wide && !(r.shown && r.inArena), `at ${w}x${h}: ${JSON.stringify(r)}`);
+  }
+  await p.evaluate(() => { const R = PS.Render, d = R.draw; window.__draws = 0; R.draw = function (...a) { window.__draws++; return d.apply(this, a); }; });
+  await p.setViewportSize({ width: 390, height: 844 }); await sleep(200);
+  await p.evaluate(() => { window.__draws = 0; }); await sleep(300);
+  check((await p.evaluate(() => window.__draws)) === 0, 'and a phone does not draw what nobody sees');
+  await p.click('#btn-play'); await vis(p, '#hint');
+  await until(p, () => window.__draws > 0, null, 3000);
+  const run = await p.evaluate(() => [getComputedStyle(document.getElementById('game')).opacity, window.__draws, document.body.className]);
+  check(run[0] === '1' && run[1] > 0, 'the arena is there for a run: ' + run);
   return p;
 });
 
@@ -167,7 +245,7 @@ test('every secondary action is a full-width button row under its primary', asyn
   await vis(p, '#menu');
   await p.evaluate(() => document.getElementById('btn-tip').classList.remove('hidden'));
   await sleep(100);
-  await rowFits(p, '#btn-play', '#menu .acts');
+  await rowFits(p, '#btn-play', '#menu .dock');
   await tapTarget(p, '#btn-tip');
   return p;
 });
@@ -176,9 +254,9 @@ test('veteran save migrates into a later era and keeps everything', async (cfg) 
   const old = { tutorialDone: true, coins: 2300, best: 812, games: 140, totalGems: 1100, skins: ['comet', 'lime'], skin: 'lime', name: 'Alex', player: '6f1c2a9e-1b2c-4d3e-8f00-112233445566' };
   const p = await open(cfg, old, '?mocklb=12&lat=20');
   await vis(p, '#menu');
-  check((await txt(p, '#era-name')) === 'Renaissance', 'seeded era from old stats');
+  check((await goalsOf(p)).era === 'Renaissance', 'seeded era from old stats');
   check((await txt(p, '#coins')).replace(/\D/g, '') === '2325', 'coins kept, plus the daily bonus');
-  check((await txt(p, '#menu-best')).replace(/\D/g, '') === '812', 'best kept');
+  check((await txt(p, '#play-sub')) === 'Best 812', 'best kept');
   const s = await save(p);
   check(s.v === 2 && s.lifeSec === 1100 * 3 + 140 * 2 && s.skin === 'lime' && s.name === 'Alex', 'save upgraded in place');
   await noOverflow(p);
@@ -204,8 +282,9 @@ test('tampered save does not crash or grant anything odd', async (cfg) => {
   await p.goto(BASE + '?mocklb=12&lat=20');
   await vis(p, '#menu');
   check((await txt(p, '#coins')) === '25', 'string coins ignored, only the daily bonus is there');
-  check((await txt(p, '#era-name')) === 'End of Time', 'clamped era is valid');
-  check(/Past You #3/.test(await txt(p, '.m-nem')), 'kills clamped, still a sane nemesis line');
+  const goals = await goalsOf(p);
+  check(goals.era === 'End of Time', 'clamped era is valid');
+  check(/Past You #3/.test(goals.nem), 'kills clamped, still a sane nemesis line');
   await p.click('#btn-daily');
   await vis(p, '#hint');
   check(!(await p.locator('#pace').isVisible()), 'broken best replay just disables the race');
@@ -291,9 +370,9 @@ test('form needs enough data before making claims', async (cfg) => {
 test('nemesis strikes again', async (cfg) => {
   const k = FX.seed197.killer;
   const p = await open(cfg, Object.assign({}, base, { deaths: { [k]: [13, 3] } }), '?mocklb=12&lat=20');
-  await vis(p, '.m-nem');
-  check(new RegExp(`Past You #${k} appears`).test(await txt(p, '.m-nem')), 'menu explains the nemesis rule');
-  check(/It got you 13 times/.test(await txt(p, '.m-nem')), 'menu shows kill count');
+  const { nem } = await goalsOf(p);
+  check(new RegExp(`Past You #${k} appears`).test(nem), 'goals explain the nemesis rule: ' + nem);
+  check(/It got you 13 times/.test(nem), 'and show the kill count');
   await shot(p, 'menu-nemesis');
   await p.goto(BASE + '?bot=1&ff=300&go=over&seed=197&mocklb=12&lat=20');
   await vis(p, '#over');
@@ -324,9 +403,10 @@ test('era up is celebrated and reskins', async (cfg) => {
   await shot(p, 'over-era-up');
   await p.click('#btn-over-menu');
   await vis(p, '#menu');
-  check((await txt(p, '#era-name')) === 'Stone Age', 'menu shows the new era');
-  check(await p.locator('#era.up').count() === 1, 'menu card glows once');
+  check((await txt(p, '#aim-text')) === 'New era: Stone Age' && await p.locator('#btn-goals.up').count() === 1, 'the menu has news: ' + (await txt(p, '#aim-text')));
   await shot(p, 'menu-era-up');
+  check((await goalsOf(p)).era === 'Stone Age', 'goals show the new era');
+  check(!/New era/.test(await txt(p, '#aim-text')) && await p.locator('#btn-goals.up').count() === 0, 'news is said once, then the goal is back');
   return p;
 });
 
@@ -366,7 +446,7 @@ test('a best the server missed is sent again on the next visit', async (cfg) => 
   const p = await open(cfg, sv, '?mocklb=12&lat=20');
   await vis(p, '#menu');
   await until(p, (sig) => JSON.parse(localStorage.getItem('pastself.v1')).daily.sent === sig, `${FX.todayBest.score}|Me`, 8000);
-  if (cfg === 'desktop') await p.locator('#side-body .sr.me .nm', { hasText: /^Me$/ }).waitFor({ timeout: 8000 });
+  if (cfg === 'desktop') { await p.click('#btn-play'); await p.locator('#side-body .sr.me .nm', { hasText: /^Me$/ }).waitFor({ timeout: 8000 }); }
   return p;
 });
 
@@ -375,6 +455,7 @@ test('a player who skipped the name field joins from the board', async (cfg) => 
   const p = await open(cfg, sv, '?mocklb=12&lat=20');
   await vis(p, '#menu');
   if (cfg === 'desktop') {
+    await p.click('#btn-play');
     await p.locator('#side-more', { hasText: 'Add your name to join' }).waitFor({ timeout: 10000 });
     await p.click('#side-more');
   } else {
@@ -964,9 +1045,115 @@ test('changing the link while on the menu opens the replay', async (cfg) => {
   return p;
 });
 
+const panelBox = (p) => p.evaluate(() => { const e = [...document.querySelectorAll('.screen')].find((x) => !x.classList.contains('hidden')), r = e.querySelector('.panel').getBoundingClientRect(); return { box: [r.left, r.top, r.width, r.height].map(Math.round).join(), page: e.scrollHeight - e.clientHeight }; });
+
+test('no modal changes size when you switch tabs, and only its content scrolls', async (cfg) => {
+  const seen = Object.fromEntries(require('../../src/storage.js').DRIFT_ITEMS.map((i) => [i.id, 2]));
+  const full = Object.assign({}, base, { v: 2, games: 60, best: 1061, lifeSec: 40000, era: 7, name: 'Me', seen: ALL_SEEN, stages: Object.fromEntries(ALL_STAGES.map((id, i) => [id, 1 + (i % 3)])), hall: [5, 4, 3, 2, 1].map((n) => ({ score: n * 1000, gems: 20, time: 60, at: 1, daily: 0, chapter: 3, code: 'AAAA' })), form: { normal: [[100, 1], [200, 1], [300, 1], [250, 1], [400, 1]], daily: [] }, dailyMedals: [36, 24, 18], drift: { best: 900, flights: 60, tries: 60, era: 7, open: 7, seen, found: { trex: 3, flute: 1 }, been: ['hell'] } });
+  const p = await open(cfg, full, '?mocklb=12&lat=20'), bad = [];
+  const walk = async (at, name, tabs) => {
+    const got = [await panelBox(p)], n = await p.locator(tabs).count();
+    for (let i = 0; i < n; i++) { await p.locator(tabs).nth(i).click(); await sleep(i ? 60 : 380); got.push(await panelBox(p)); }
+    if (n < 2 || new Set(got.map((g) => g.box)).size > 1) bad.push(`${at} ${name} changes: ${[...new Set(got.map((g) => g.box))].join(' | ')}`);
+    if (got.some((g) => g.page > 1)) bad.push(`${at} ${name} scrolls the page`);
+    return got[0].box;
+  };
+  for (const [w, h] of cfg === 'phone' ? [[320, 568], [360, 640], [390, 844], [568, 320], [667, 375], [844, 390], [768, 1024]] : [[980, 560], [1024, 600], [1440, 900], [3440, 1440]]) {
+    const at = `${w}x${h}`;
+    await p.setViewportSize({ width: w, height: h });
+    await p.goto(BASE + '?mocklb=12&lat=20'); await vis(p, '#menu');
+    for (const [btn, back, tabs] of [['#btn-shop', '#btn-shop-back', '#shop-tabs button'], ['#btn-board', '#btn-board-back', '#board-tabs button'], ['#btn-guide', '#btn-guide-back', '#fg-tabs button'], ['#btn-journey', '#btn-journey-back', '#j-eras .j-tab']]) { await p.click(btn); await sleep(380); await walk(at, btn, tabs); await p.click(back); await vis(p, '#menu'); }
+    await p.click('#btn-records'); await sleep(380);
+    const a = await walk(at, 'records', '#records-tabs button[data-tab]'), tabsAt = (q) => p.evaluate((x) => { const r = document.querySelector(x).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(); }, q), ta = await tabsAt('#records-tabs');
+    await p.click('#btn-museum'); await vis(p, '#museum'); await sleep(200);
+    const m = await walk(at, 'museum', '#mu-eras .j-tab');
+    if (a !== m || ta !== (await tabsAt('#mu-tabs'))) bad.push(`${at} museum is not the same box as records: ${a} | ${m}`);
+    const still = await p.evaluate(() => { const y = () => ['mu-eras', 'mu-tabs'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().top)).join(), was = y(), body = document.getElementById('mu-body'), hall = document.getElementById('mu-hall'); body.scrollTop = hall.scrollTop = 9999; const f = document.getElementById('mu-key').getBoundingClientRect(), pn = document.querySelector('#museum .panel').getBoundingClientRect(); return { same: was === y(), moved: body.scrollTop + hall.scrollTop, end: f.bottom <= pn.bottom + 1 }; });
+    if (!still.same || !still.end || (h < 700 && !still.moved)) bad.push(`${at} museum scroll: ${JSON.stringify(still)}`);
+    await p.click('#mu-tabs [data-tab=log]'); await vis(p, '#records'); if (!(await p.locator('#records-tabs [data-tab=log].on').count())) bad.push(at + ' the logbook opens from the museum');
+    await p.goto(BASE + '?drift=1&quick=1&seed=5&free=1'); await flying(p); await sleep(200);
+    await p.evaluate(() => window.PS.DriftPlay.sim().perks.push('magnet', 'net', 'short', 'dare', 'long')); await p.click('#btn-d-pause'); await vis(p, '#pause'); await sleep(380); await walk(at, 'pause', '#pause-tabs button');
+    const last = await p.evaluate(() => { const l = document.getElementById('pause-guide-list'), end = [...l.querySelectorAll('.gi')].pop(); end.scrollIntoView({ block: 'end' }); const r = end.getBoundingClientRect(), b = l.getBoundingClientRect(); return r.bottom <= b.bottom + 2 && r.top >= b.top - 2; });
+    if (!last) bad.push(at + ' the last row of the pause guide cannot be reached');
+  }
+  check(!bad.length, bad.join('\n'));
+  return p;
+}, { timeout: 180000 });
+
+test('whatever scrolls shows its bar and an arrow, until you reach the end', async (cfg) => {
+  const p = await open(cfg, museumSave({ trex: 1 }, []), '?mocklb=12&lat=20');
+  await p.setViewportSize(cfg === 'phone' ? { width: 390, height: 700 } : { width: 1280, height: 620 });
+  const look = (id) => p.evaluate((q) => {
+    const box = document.getElementById(q), panel = box.closest('.panel'), on = (s) => [...panel.querySelectorAll(s)].filter((e) => e.getClientRects().length), b = box.getBoundingClientRect(), mid = (e) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; }, bars = on('.sbar.on').filter((e) => Math.abs(mid(e) - b.right) < 14), more = on('.smore.on').filter((e) => Math.abs(mid(e) - b.left - b.width / 2) < 4), i = bars[0] && bars[0].firstChild.getBoundingClientRect();
+    return { room: box.scrollHeight - box.clientHeight, top: box.scrollTop, bars: bars.length, more: more.length, fades: box.classList.contains('fades'), size: i ? i.height / b.height : 0, at: i ? (i.top - b.top) / (b.height - i.height) : 0, clear: i ? i.left >= b.right - 1 && i.right <= panel.getBoundingClientRect().right : true };
+  }, id);
+  const walk = async (id) => {
+    await sleep(420);
+    const a = await look(id);
+    check(a.room > 20 && a.bars === 1 && a.more === 1 && a.fades && a.size > 0.05 && a.size < 1 && a.at < 0.02 && a.clear, `${id} says there is more: ${JSON.stringify(a)}`);
+    await p.locator('.screen:not(.hidden) .smore.on').first().click(); await sleep(900);
+    const b = await look(id);
+    check(b.top > a.top + 15 && b.at > a.at, `${id}: the arrow scrolls on: ${JSON.stringify(b)}`);
+    await p.evaluate((q) => { const e = document.getElementById(q); e.scrollTop = e.scrollHeight; }, id); await sleep(200);
+    const c = await look(id);
+    check(c.bars === 1 && !c.more && !c.fades && c.at > 0.98, `${id}: at the end the arrow goes, the bar stays: ${JSON.stringify(c)}`);
+  };
+  await p.click('#btn-shop'); await walk('shop-grid'); await shot(p, 'scroll-shop'); await p.click('#btn-shop-back');
+  await p.click('#btn-guide'); await p.click('#fg-tabs [data-tab=drift]'); await walk('fg-drift'); await p.click('#btn-guide-back');
+  await p.click('#btn-records'); await p.click('#records-tabs [data-tab=log]'); if (cfg === 'phone') await walk('records-list');
+  await p.click('#btn-museum'); await vis(p, '#museum'); await walk(cfg === 'phone' ? 'mu-body' : 'mu-hall'); await shot(p, 'scroll-museum');
+  await p.evaluate(() => { document.getElementById('mu-body').scrollTop = document.getElementById('mu-hall').scrollTop = 0; }); await sleep(150);
+  await p.keyboard.press('PageDown'); await sleep(700);
+  const paged = await look(cfg === 'phone' ? 'mu-body' : 'mu-hall'); check(paged.top > 60, 'the keyboard scrolls too: ' + paged.top);
+  await p.keyboard.press('Home'); await sleep(200); check((await look(cfg === 'phone' ? 'mu-body' : 'mu-hall')).top === 0, 'and goes back up');
+  if (cfg === 'phone') {
+    await p.setViewportSize({ width: 320, height: 430 }); await p.click('[data-id=trex]'); await sleep(350);
+    if (await p.locator('.smore.on').count()) { await p.locator('.smore.on').tap(); await sleep(700); }
+    const card = await p.evaluate(() => { const c = document.getElementById('mu-big'); return [c.classList.contains('up'), c.scrollHeight - c.clientHeight, c.scrollTop]; });
+    check(card[0] && (card[1] < 7 || card[2] > 0), 'the arrow on an open card scrolls it and does not close it: ' + card);
+    await p.click('#btn-mu-close');
+  }
+  if (cfg === 'desktop') {
+    await p.evaluate(() => { document.getElementById('mu-hall').scrollTop = 0; }); await sleep(200);
+    const g = await p.locator('#museum .sbar.on i').first().boundingBox();
+    await p.mouse.move(g.x + 2, g.y + 10); await p.mouse.down(); await p.mouse.move(g.x + 2, g.y + 70, { steps: 4 }); await p.mouse.up(); await sleep(150);
+    check((await look('mu-hall')).top > 30, 'the bar can be dragged');
+  }
+  await noOverflow(p);
+  await p.setViewportSize({ width: 1440, height: 900 }); await p.goto(BASE + '?mocklb=12&lat=20'); await p.click('#btn-guide'); await sleep(420);
+  check(!(await p.locator('.sbar.on, .smore.on').count()), 'and nothing is drawn when everything fits');
+  return p;
+}, { timeout: 60000 });
+
+test('field guide: one tap from the menu, for runs and for drift, with a dot until you have looked', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { games: 1, v: 2, seen: { stasis: true }, drift: { best: 100, flights: 1, seen: { clock: 1 } } }), '?mocklb=12&lat=20');
+  await vis(p, '#menu');
+  const order = await p.evaluate(() => ['btn-mute', 'btn-guide', 'btn-settings'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.height)]; }));
+  check(order[0][0] < order[1][0] && order[1][0] < order[2][0] && order.every((o) => o[1] === order[0][1] && o[2] === order[0][2]), 'between sound and settings: ' + JSON.stringify(order));
+  check(await p.locator('#btn-guide.fresh').count() === 1, 'a dot points new players to it');
+  await shot(p, 'menu-guide-dot');
+  await p.click('#btn-guide'); await vis(p, '#fieldguide');
+  const rows = (id) => p.evaluate((q) => [...document.querySelectorAll(q + ' .gi')].map((e) => [e.dataset.id, e.querySelector('b').textContent]), id);
+  const run = await rows('#fg-run');
+  check(run.length === 14 && run.find((r) => r[0] === 'stasis')[1] === 'STASIS' && run.find((r) => r[0] === 'hunt')[1] === '???', 'what you met is named, the rest is a hint');
+  check(/Grab gems, dodge yourself/.test(await txt(p, '#fg-say')), 'and it says how the game works');
+  await noOverflow(p); await shot(p, 'guide-runs');
+  await p.click('#fg-tabs [data-tab=drift]');
+  const drift = await rows('#fg-drift');
+  check(drift.length === 20 && drift.find((r) => r[0] === 'clock')[1] === 'CLOCK' && await p.locator('#fg-drift').isVisible(), 'drift has its own list');
+  await noOverflow(p); await shot(p, 'guide-drift');
+  await p.keyboard.press('Escape'); await vis(p, '#menu');
+  check(await p.locator('#btn-guide.fresh').count() === 0 && (await save(p)).seen.guide === true, 'the dot goes once you looked');
+  await p.reload(); await vis(p, '#menu'); check(await p.locator('#btn-guide.fresh').count() === 0, 'and stays away');
+  return p;
+});
+
 test('field guide: beside the board on wide screens, in pause on phones', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await vis(p, '#menu');
+  check(!(await p.locator('#rail').isVisible()), 'the menu stays free of it');
+  await p.click('#btn-play');
+  await vis(p, '#hint');
   const rows = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi')].map((li) => [li.dataset.id, li.querySelector('b').textContent, li.classList.contains('unknown')]));
   check(rows.length === 14, 'fourteen items');
   const avoid = await p.evaluate(() => [...document.querySelectorAll('#guide-list .gi-avoid .gi')].map((li) => li.dataset.id).join());
@@ -995,8 +1182,6 @@ test('field guide: beside the board on wide screens, in pause on phones', async 
     }
     await p.setViewportSize(CONFIGS.desktop.viewport);
   } else check(!(await p.locator('#rail').isVisible()), 'no rail on phones');
-  await p.click('#btn-play');
-  await vis(p, '#hint');
   await startInput(p);
   await p.click('#btn-pause');
   await vis(p, '#pause');
@@ -1247,12 +1432,12 @@ test('kill-cam shows the move that got you, and a tap skips it', async (cfg) => 
 
 test('daily medals: the next target on the button, a medal on the over screen', async (cfg) => {
   const p = await open(cfg, Object.assign({}, base, { name: 'Me' }), '?mocklb=12&lat=20');
-  await vis(p, '#daily-medal', 10000);
+  await until(p, () => / for bronze$/.test(document.getElementById('daily-sub').textContent), null, 10000);
   const par = (await save(p)).daily.par;
   check(par.length === 3 && par[0] < par[1] && par[1] < par[2], 'targets computed and saved: ' + par);
-  check((await txt(p, '#daily-medal')) === `${par[0].toLocaleString('en-US')} for bronze`, 'button shows the first target: ' + (await txt(p, '#daily-medal')));
-  check((await p.locator('#daily-medal .md').count()) === 0, 'no medal icon before one is won');
-  if (TODAY_TWIST) check((await txt(p, '#daily-sub')).startsWith(require('../../src/storage.js').TWISTS[TODAY_TWIST].name), 'button names the twist');
+  check((await txt(p, '#daily-sub')) === `${par[0].toLocaleString('en-US')} for bronze`, 'button shows the first target: ' + (await txt(p, '#daily-sub')));
+  check(!(await p.locator('#daily-medal').isVisible()), 'no medal before one is won');
+  check(/^Daily \d+, .+, \d+[hm] left$/.test(await p.getAttribute('#btn-daily', 'aria-label')), 'the number and the time left are there for screen readers');
   await noOverflow(p);
   await shot(p, 'menu-medals');
   await p.goto(BASE + '?bot=1&daily=1&ff=300&go=over&mocklb=12&lat=20');
@@ -1265,10 +1450,10 @@ test('daily medals: the next target on the button, a medal on the over screen', 
   await noOverflow(p);
   await shot(p, 'over-medal');
   await p.click('#btn-over-menu');
-  await vis(p, '#daily-medal');
+  await vis(p, '#menu');
   const want = m === 3 ? 'Gold won' : `${par[m].toLocaleString('en-US')} for ${['bronze', 'silver', 'gold'][m]}`;
-  check((await txt(p, '#daily-medal')).trim() === want, 'button moves on to the next target: ' + (await txt(p, '#daily-medal')));
-  check((await p.locator('#daily-medal .md').count()) === (m ? 1 : 0), 'the medal shows once won');
+  check((await txt(p, '#daily-sub')).trim() === want, 'button moves on to the next target: ' + (await txt(p, '#daily-sub')));
+  check((await p.locator('#daily-medal').isVisible()) === m > 0, 'the medal shows once won');
   return p;
 }, { timeout: 60000 });
 
@@ -1278,10 +1463,9 @@ test('daily medals: every state of the button, and the count in records', async 
   for (let m = 0; m < 4; m++) {
     if (p) { check(!p.errors.length, p.errors.join()); await close(p); }
     p = await open(cfg, Object.assign({}, base, { name: 'Me', daily: { day: FX.day, best: [0, 500, 1043, 2000][m], medal: m, par }, dailyMedals: [12, 5, 1] }), '?mocklb=12&lat=20');
-    await vis(p, '#daily-medal');
-    check((await txt(p, '#daily-medal')).trim() === lines[m], `medal ${m}: ` + (await txt(p, '#daily-medal')));
-    const has = await p.evaluate(() => [...document.querySelectorAll('#daily-medal .md')].map((e) => e.className + '|' + e.getAttribute('aria-label')));
-    check(has.join() === (m ? `md got m${m}|${['', 'Bronze', 'Silver', 'Gold'][m]} won.` : ''), 'medal icon: ' + has);
+    await vis(p, '#menu');
+    check((await txt(p, '#daily-sub')).trim() === lines[m], `medal ${m}: ` + (await txt(p, '#daily-sub')));
+    check((await p.getAttribute('#daily-medal', 'class')) === (m ? `m${m}` : 'hidden') && (await p.locator('#daily-medal').isVisible()) === m > 0, 'medal on the calendar: ' + (await p.getAttribute('#daily-medal', 'class')));
     await noOverflow(p);
     await shot(p, `menu-medal-${m}`);
   }
@@ -1334,7 +1518,7 @@ test('daily medals: a gold run finished before the targets still pays', async (c
       await vis(p, '#toasts .toast');
       check(/Gold standard\s*\+200/.test(await txt(p, '#toasts')), 'menu says so: ' + (await txt(p, '#toasts')));
       check((await txt(p, '#coins')).replace(/\D/g, '') === String(now.coins), 'menu coins are fresh');
-      check((await txt(p, '#daily-medal')).trim() === 'Gold won', 'button shows gold');
+      check((await txt(p, '#daily-sub')).trim() === 'Gold won' && await p.locator('#daily-medal').isVisible(), 'button shows gold');
     } else {
       check(/Gold standard\s*\+200/.test(await txt(p, '#over-news')), 'end screen says so: ' + (await txt(p, '#over-news')));
       check(/GOLD/.test(await txt(p, '#over-medal')), 'gold on the end screen');
@@ -1474,7 +1658,7 @@ test('songs: listen before you buy, buy, use, and match my era', async (cfg) => 
   check(/Unlocks in the Industrial era/.test(await txt(p, row('portal'))), 'says when a song unlocks');
   check(/Unlocks with your first boss/.test(await txt(p, row('boss'))), 'the boss song says how to get it');
   await sleep(400);
-  for (const id of ['auto', 'portal', 'spacelife', 'boss']) { await p.locator(row(id)).scrollIntoViewIfNeeded(); await tapTarget(p, row(id) + ' .track-main'); }
+  for (const id of ['auto', 'portal', 'spacelife', 'boss']) { await p.evaluate((q) => document.querySelector(q).scrollIntoView({ block: 'center' }), row(id)); await sleep(160); await tapTarget(p, row(id) + ' .track-main'); }
   await p.locator(row('spacelife')).scrollIntoViewIfNeeded();
   await tapTarget(p, row('spacelife') + ' .track-buy');
   await noOverflow(p);
@@ -1637,47 +1821,56 @@ test('lights out twist darkens the field but keeps ghosts and gems visible', asy
   return p;
 });
 
+const ALL_STAGES = require('../../src/stages.js').STAGES.map((s) => s.id);
 const FIT_SIZES = {
-  desktop: [[1440, 900, 1], [1366, 768, 1], [1280, 800, 1], [1280, 720, 1], [1180, 820, 1], [1024, 600, 1], [980, 560, 1], [800, 450, 1]],
-  phone: [[390, 844, 1], [375, 667, 1], [360, 640, 1], [320, 568, 1], [844, 390, 1], [667, 375, 1]],
+  desktop: [[1440, 900], [1366, 768], [1280, 800], [1280, 720], [1180, 820], [1024, 600], [980, 560], [800, 450], [900, 700], [1920, 1080], [2560, 1440], [3440, 1440]],
+  phone: [[390, 844], [430, 932], [375, 667], [360, 640], [320, 568], [844, 390], [667, 375], [568, 320], [768, 1024]],
 };
 async function fitsWindow(p, label) {
   const r = await p.evaluate(() => {
     const sc = document.querySelector('.screen:not(.hidden)');
     const out = { id: sc.id, over: sc.scrollHeight - sc.clientHeight, cut: [] };
-    for (const el of sc.querySelectorAll('button, h1, h2, .missions, .era, .stats, .set-note')) {
+    for (const el of sc.querySelectorAll('button, h1, h2, .goals-list, .era, .stats, .set-note')) {
       const b = el.getBoundingClientRect();
       if (b.width && b.height && (b.top < -1 || b.bottom > innerHeight + 1)) out.cut.push(el.id || el.className);
     }
     const tb = document.getElementById('topbar');
-    if (sc.id === 'menu' && !tb.classList.contains('hidden')) out.underBar = document.querySelector('.menu-body').getBoundingClientRect().top < tb.getBoundingClientRect().bottom - 1;
+    if (sc.id === 'menu' && !tb.classList.contains('hidden')) out.underBar = document.querySelector('#menu .logo').getBoundingClientRect().top < tb.getBoundingClientRect().bottom - 8;
     return out;
   });
   check(r.over <= 0 && !r.cut.length && !r.underBar, `${r.id} fits ${label} without scrolling: ` + JSON.stringify(r));
 }
 test('menu, settings and game over fit the window at every size without scrolling', async (cfg) => {
-  const heavy = Object.assign({}, base, { name: 'Me', coins: 1939, best: 1061, games: 220, lifeSec: 3900, era: 3, deaths: { 1: [37, 100] } });
-  const p = await open(cfg, heavy, '?mocklb=12&me=2&lat=20');
-  await vis(p, '#menu');
-  await vis(p, '.m-nem');
-  for (const [w, h, missions] of FIT_SIZES[cfg]) {
-    await p.setViewportSize({ width: w, height: h });
-    await sleep(150);
-    await fitsWindow(p, `${w}x${h}`);
-    const seen = await p.evaluate(() => ['#btn-play', '#btn-daily', '#btn-shop', '#btn-records', '.missions', '#era'].map((s) => { const e = document.querySelector(s); return !!e.offsetParent; }));
-    check(seen.slice(0, 4).every(Boolean), `play, daily, skins and records always show at ${w}x${h}`);
-    check(seen[5], `the way into the Journey always shows at ${w}x${h}`);
-    if (missions) check(seen[4], `missions stay visible at ${w}x${h}`);
-    const arena = await p.evaluate(() => {
-      const m = document.querySelector('.menu-body').getBoundingClientRect(), cs = getComputedStyle(document.documentElement), n = (k) => parseFloat(cs.getPropertyValue(k));
-      const inside = m.top >= n('--ay') - 1 && m.bottom <= n('--ay') + n('--ah') + 1 && m.left >= n('--ax') - 1 && m.right <= n('--ax') + n('--aw') + 1;
-      return { inside, shown: !document.body.classList.contains('bare') };
-    });
-    check(arena.inside === arena.shown, `the arena frame shows only when the menu sits inside it at ${w}x${h}: ` + JSON.stringify(arena));
-    await sleep(300);
-    check((await p.evaluate(() => getComputedStyle(document.getElementById('bg')).opacity)) === (arena.shown ? '1' : '0'), `the frame has faded to match at ${w}x${h}`);
-    await noOverflow(p);
-    await shot(p, `fit-menu-${w}x${h}`);
+  const long = [{ t: 19, target: 105, progress: 80, reward: 1240 }, { t: 9, target: 14, progress: 9, reward: 1240 }, { t: 24, target: 6, progress: 3, reward: 1240 }];
+  const heavy = Object.assign({}, base, { v: 2, name: 'Me', coins: 12849500, best: 1284500, games: 4200, lifeSec: 35000, era: 6, deaths: { 138: [2140, 100] }, missions: long, stages: Object.fromEntries(ALL_STAGES.slice(1).map((id) => [id, 3])), drift: { best: 1284500, flights: 90, era: 7, open: 7, found: {} }, daily: { day: today, best: 100, medal: 0, par: [2450, 12500, 25000] } });
+  const fresh = Object.assign({}, base, { v: 2, games: 1, lifeSec: 5, missions: long });
+  const p = await open(cfg, fresh, '?mocklb=12&me=2&lat=20');
+  for (const [who, sv] of [['new', fresh], ['veteran', heavy]]) {
+    await p.goto(BASE + 'privacy.html'); await p.evaluate((x) => localStorage.setItem('pastself.v1', JSON.stringify(x)), sv);
+    await p.goto(BASE + '?mocklb=12&me=2&lat=20');
+    await vis(p, '#menu');
+    for (const [w, h] of FIT_SIZES[cfg]) {
+      await p.evaluate(() => document.getElementById('btn-tip').classList.remove('hidden'));
+      const at = `${who} ${w}x${h}`;
+      await p.setViewportSize({ width: w, height: h });
+      await sleep(150);
+      await fitsWindow(p, at);
+      const r = await p.evaluate(() => {
+        const box = (q) => { const e = document.querySelector(q), b = e.getBoundingClientRect(); return { shown: !!e.offsetParent || getComputedStyle(e).position === 'fixed', l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+        const cut = [...document.querySelectorAll('#menu button span, #menu button small, #menu button b, #topbar b')].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.id || e.textContent);
+        const spill = [...document.querySelectorAll('.modes small')].filter((e) => { const a = e.getBoundingClientRect(), b = e.closest('button').getBoundingClientRect(); return a.left < b.left + 2 || a.right > b.right - 2; }).map((e) => e.textContent);
+        return { cut, spill, coins: box('#topbar .coins'), mute: box('#btn-mute'), all: ['#btn-play', '#btn-daily', '#btn-drift', '#btn-journey', '#btn-goals', '#btn-shop', '#btn-records', '#btn-board', '#btn-tip'].filter((q) => !box(q).shown) };
+      });
+      check(!r.all.length, `every door shows at ${at}: ` + r.all);
+      check(!r.cut.length && !r.spill.length, `no text cut at ${at}: ` + r.cut.concat(r.spill));
+      check(r.coins.r <= r.mute.l - 4, `the coins keep their distance at ${at}`);
+      await noOverflow(p);
+      await shot(p, `fit-menu-${who}-${w}x${h}`);
+      await p.click('#btn-goals'); await vis(p, '#goals'); await sleep(350);
+      await fitsWindow(p, at); await noOverflow(p);
+      await shot(p, `fit-goals-${who}-${w}x${h}`);
+      await p.click('#btn-goals-back'); await vis(p, '#menu');
+    }
   }
   await p.setViewportSize(CONFIGS[cfg].viewport);
   await p.click('#btn-settings');
@@ -1743,7 +1936,7 @@ test('icons: one set everywhere, all of them drawn, no font symbols left', async
   };
   await audit('menu');
   check(await p.evaluate(() => Object.keys(PS.ICONS).every((k) => { const b = document.querySelector('#i-' + k + ' path'); return b && b.getAttribute('d').length > 20; })), 'every icon has a shape');
-  for (const [open, back] of [['#btn-shop', '#btn-shop-back'], ['#btn-records', '#btn-records-back'], ['#era', '#btn-journey-back'], ['#btn-board', '#btn-board-back'], ['#btn-settings', '#btn-settings-back']]) {
+  for (const [open, back] of [['#btn-shop', '#btn-shop-back'], ['#btn-records', '#btn-records-back'], ['#btn-journey', '#btn-journey-back'], ['#btn-goals', '#btn-goals-back'], ['#btn-guide', '#btn-guide-back'], ['#btn-board', '#btn-board-back'], ['#btn-settings', '#btn-settings-back']]) {
     await p.click(open);
     await sleep(350);
     if (open === '#btn-shop') { for (const t of ['trail', 'ghost', 'rift', 'sound']) { await p.click(`#shop-tabs [data-tab=${t}]`); await audit('shop ' + t); } }
@@ -1798,7 +1991,7 @@ test('tooltips: every button has a short one, on every screen', async (cfg) => {
   await vis(p, '#menu');
   await sleep(400);
   await all('menu');
-  for (const [to, back, tabs] of [['#btn-shop', '#btn-shop-back', '#shop-tabs button'], ['#btn-records', '#btn-records-back', '#records-tabs button[data-tab]'], ['#era', '#btn-journey-back', '#j-eras .j-tab'], ['#btn-board', '#btn-board-back', '#board-tabs button'], ['#btn-settings', '#btn-settings-back', '']]) {
+  for (const [to, back, tabs] of [['#btn-shop', '#btn-shop-back', '#shop-tabs button'], ['#btn-records', '#btn-records-back', '#records-tabs button[data-tab]'], ['#btn-journey', '#btn-journey-back', '#j-eras .j-tab'], ['#btn-goals', '#btn-goals-back', ''], ['#btn-guide', '#btn-guide-back', '#fg-tabs button'], ['#btn-board', '#btn-board-back', '#board-tabs button'], ['#btn-settings', '#btn-settings-back', '']]) {
     await p.click(to);
     await sleep(300);
     await all(to);
@@ -1814,7 +2007,7 @@ test('tooltips: every button has a short one, on every screen', async (cfg) => {
   await p.evaluate(() => window.PS.DriftPlay.pretend(['trex', 'hippo'])); await p.click('#btn-pause-menu'); await vis(p, '#flight'); await all('flight end');
   await p.goto(BASE + '?mocklb=12&lat=20');
   await vis(p, '#menu');
-  await p.click('#era');
+  await p.click('#btn-journey');
   await p.click('#btn-stage-play');
   await vis(p, '#hint');
   await startInput(p);
@@ -1865,8 +2058,8 @@ test('tooltips: mouse and keyboard get them, touch never does, and they stay out
   if (BROWSER !== 'webkit') {
     await p.keyboard.press('Tab');
     await sleep(600);
-    check((await tipOn(p)) === 'Tweak how it feels', 'tabbing shows it: ' + (await tipOn(p)));
-    check((await p.getAttribute('#btn-settings', 'aria-describedby')) === 'tip', 'and screen readers can find it');
+    check((await tipOn(p)) === 'What everything does', 'tabbing shows it: ' + (await tipOn(p)));
+    check((await p.getAttribute('#btn-guide', 'aria-describedby')) === 'tip', 'and screen readers can find it');
   }
   await p.click('#btn-shop');
   await p.locator('#shop-grid .skin.poor').first().scrollIntoViewIfNeeded();
@@ -1886,10 +2079,10 @@ test('tooltips: mouse and keyboard get them, touch never does, and they stay out
   return p;
 });
 
-test('journey: opens from the era card, explains locks, starts a stage', async (cfg) => {
+test('journey: opens from its own button, explains locks, starts a stage', async (cfg) => {
   const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 120, seen: ALL_SEEN }), '?mocklb=12&lat=20');
   await vis(p, '#menu');
-  await p.click('#era');
+  await p.click('#btn-journey');
   await vis(p, '#journey');
   check((await p.locator('.j-tab').count()) === 8 && (await p.locator('.j-tab.shut').count()) === 7, 'eight eras, one open');
   check(await p.evaluate(() => { const l = [...document.querySelectorAll('.j-tab .ic')].map((i) => i.querySelector('use').getAttribute('href')); return new Set(l).size === 8 && [...document.querySelectorAll('.j-tab .ic')].every((i) => { const a = i.getBoundingClientRect(), b = i.parentNode.getBoundingClientRect(); return a.width > 20 && a.left > b.left && a.right < b.right; }); }), 'every era has its own icon, inside its tab');
@@ -1933,7 +2126,7 @@ test('journey: a stage flown with real key presses ends in a win screen', async 
   const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 0, seen: ALL_SEEN }), '?mocklb=12&lat=20');
   await vis(p, '#menu');
   await tapDraw(p);
-  await p.click('#era');
+  await p.click('#btn-journey');
   await p.click('.node[data-id=fossil2]');
   const sound = await p.evaluate(() => { window.__won = 0; const w = PS.Sfx.win; PS.Sfx.win = function () { window.__won++; return w.apply(this, arguments); }; return !!w; });
   check(sound, 'win sound exists');
@@ -2142,7 +2335,7 @@ test('the Time Lord trail cannot be bought, only reached', async (cfg) => {
 
 test('journey fits every window size, with touchable stages', async (cfg) => {
   const p = await open(cfg, Object.assign({}, base, { v: 2, lifeSec: 1000, era: 2, stages: Object.assign({ stone1: 3, stone2: 2 }, BRONZES) }), '?mocklb=12&lat=20');
-  await p.click('#era');
+  await p.click('#btn-journey');
   await vis(p, '#journey');
   for (const [w, h] of FIT_SIZES[cfg]) {
     await p.setViewportSize({ width: w, height: h });
@@ -2182,7 +2375,7 @@ async function onStart(p) {
 
 test('journey map: keys and swipes move through eras and stages', async (cfg) => {
   const p = await open(cfg, veteran(), '?mocklb=12&lat=20');
-  await p.click('#era');
+  await p.click('#btn-journey');
   await vis(p, '#journey');
   check((await txt(p, '#stage-name')) === 'Time Loop', 'what is left is picked: ' + (await txt(p, '#stage-name')));
   await p.keyboard.press('ArrowLeft');
@@ -2212,7 +2405,7 @@ test('journey: every stage starts with its own twists, look and copy', async (cf
   const p = await open(cfg, veteran(), '?mocklb=12&lat=20');
   await tapDraw(p);
   const list = await p.evaluate(() => PS.STAGES.map((s) => ({ id: s.id, era: PS.ERAS[s.era].id, mods: s.mods || [], perks: (s.perks || []).length, limit: s.limit || 0, boss: !!s.boss })));
-  await p.click('#era');
+  await p.click('#btn-journey');
   for (const st of list) {
     await flyStage(p, st.id);
     await startInput(p);
@@ -2245,7 +2438,7 @@ test('journey: beating a boss opens the next era and hands over a ship', async (
   await p.click('.shape[data-id=lancer]');
   await p.locator('.toast', { hasText: 'Beat Old bones, the Fossil boss' }).waitFor();
   await p.click('#btn-shop-back');
-  await p.click('#era');
+  await p.click('#btn-journey');
   check((await txt(p, '#stage-name')) === 'Old bones', 'the boss is next');
   await p.click('#btn-stage-play');
   await onStart(p);
@@ -2274,7 +2467,7 @@ test('journey: beating a boss opens the next era and hands over a ship', async (
   check(await p.evaluate(() => PS.Render.eraId === 'stone'), 'with the look of its era');
   await p.click('#btn-pause').catch(() => {});
   await p.goto(BASE + '?mocklb=12&lat=20');
-  check((await txt(p, '#era-name')) === 'Fossil', 'your own era still follows your survival time');
+  check((await goalsOf(p)).era === 'Fossil', 'your own era still follows your survival time');
   await p.click('#btn-shop');
   await p.click('#shop-tabs [data-tab=trail]');
   await p.click('.shape[data-id=lancer]');
@@ -2286,7 +2479,7 @@ test('journey: the clock and the one miss rule end a stage and say why', async (
   const p = await open(cfg, veteran(), '?mocklb=12&lat=20');
   await tapDraw(p);
   await p.evaluate(() => { PS.STAGES.find((s) => s.id === 'industrial4').limit = 4; window.__cue = []; for (const k of ['tick', 'timeUp']) { const f = PS.Sfx[k]; PS.Sfx[k] = function (n) { window.__cue.push(k + (n || '')); return f.apply(this, arguments); }; } });
-  await p.click('#era');
+  await p.click('#btn-journey');
   await flyStage(p, 'industrial4');
   await startInput(p);
   await until(p, () => window.__sim.step > 20);
@@ -2313,7 +2506,7 @@ test('journey: the clock and the one miss rule end a stage and say why', async (
 test('journey: restart from the pause screen, only in stages', async (cfg) => {
   const p = await open(cfg, veteran(), '?mocklb=12&lat=20');
   await tapDraw(p);
-  await p.click('#era');
+  await p.click('#btn-journey');
   await flyStage(p, 'atomic3');
   await startInput(p);
   await until(p, () => window.__sim.step > 60);
@@ -2343,8 +2536,9 @@ test('time loop: rounds stack up to three hunters, and it never ends by itself',
   const p = await open(cfg, veteran({ lifeSec: 0, era: 0 }), '?mocklb=12&lat=20');
   await tapDraw(p);
   await p.evaluate(() => { PS.STAGES.find((s) => s.loop).boss = 50; });
-  await p.click('#era');
+  await p.click('#btn-journey');
   await flyStage(p, 'loop');
+  await until(p, () => !!(window.__sim && window.__sim.gem));
   check(/to close the loop/.test(await txt(p, '#hint-extra')), 'round 1 explains itself');
   const seeds = [await p.evaluate(() => [window.__sim.gem.x, window.__sim.gem.y].join())];
   for (let round = 1; round <= 8; round++) {
@@ -2405,7 +2599,7 @@ test('journey: an old save gets the prizes it already earned', async (cfg) => {
   await noOverflow(p);
   await shot(p, 'shop-prizes');
   await p.click('#btn-shop-back');
-  await p.click('#era');
+  await p.click('#btn-journey');
   check(await p.locator('.j-tab[data-era="3"]:not(.shut)').count() === 1, 'and the era behind the last boss is open');
   return p;
 });
@@ -2429,7 +2623,7 @@ test('journey: a stage you nearly passed is one tap away after a run', async (cf
 
 test('journey: stages play their own song, bosses another, your choice wins', async (cfg) => {
   const p = await open(cfg, veteran({ era: 2, lifeSec: 1000 }), '?mocklb=12&lat=20');
-  await p.click('#era');
+  await p.click('#btn-journey');
   await flyStage(p, 'timelord1');
   await startInput(p);
   await playing(p, 'midnight');
@@ -2442,7 +2636,7 @@ test('journey: stages play their own song, bosses another, your choice wins', as
   await p.keyboard.press('Escape');
   await playing(p, 'synthwave');
   const q = await open(cfg, veteran({ tracks: ['prowler'], track: 'prowler' }), '?mocklb=12&lat=20');
-  await q.click('#era');
+  await q.click('#btn-journey');
   await flyStage(q, 'stone5');
   await startInput(q);
   await playing(q, 'prowler');
@@ -2464,7 +2658,7 @@ test('missions: the new kinds count in real runs, and stages give nothing away',
   }
   const p = await open(cfg, veteran({ stages: Object.assign({}, ALL_BRONZE, { renaissance3: 0 }), missions: set(['wraps', 'medals', 'gems']) }), '?mocklb=12&lat=20');
   await tapDraw(p);
-  await p.click('#era');
+  await p.click('#btn-journey');
   await flyStage(p, 'renaissance3');
   await startInput(p);
   await until(p, () => window.__sim.step > 20);
@@ -2497,8 +2691,8 @@ const flownSave = Object.assign({}, base, { v: 2, lifeSec: 100, drift: { best: 9
 test('drift opens from the menu, fills the screen and steers up and down', async (cfg) => {
   const p = await open(cfg, base, '?mocklb=12&lat=20');
   await vis(p, '#menu');
-  check((await txt(p, '#drift-best')) === 'New', 'a new player sees that it is new');
-  await rowFits(p, '#btn-play', '#menu .acts');
+  check((await txt(p, '#drift-sub')) === 'Endless', 'a new player sees what it is');
+  await rowFits(p, '#btn-play', '#menu .dock');
   await tapTarget(p, '#btn-drift');
   await noOverflow(p);
   await p.click('#btn-drift');
@@ -2564,17 +2758,22 @@ test('drift pauses, shows its own field guide and resumes', async (cfg) => {
   return p;
 });
 
-test('menu buttons: play leads, daily and drift are an even pair, nothing touches', async (cfg) => {
+test('menu groups: play leads, three even modes, clear space before the rest', async (cfg) => {
   const p = await open(cfg, flownSave, '?mocklb=12&lat=20');
-  for (const [w, h] of cfg === 'phone' ? [[390, 844], [320, 568], [360, 640], [430, 932]] : [[1440, 900], [1280, 720], [1920, 1080]]) {
+  for (const [w, h] of cfg === 'phone' ? [[390, 844], [320, 568], [360, 640], [430, 932], [844, 390]] : [[1440, 900], [1280, 720], [1920, 1080], [3440, 1440]]) {
     await p.setViewportSize({ width: w, height: h });
-    await vis(p, '#daily-medal', 10000); await sleep(250);
-    const b = await p.evaluate(() => ['btn-play', 'btn-daily', 'btn-drift', 'btn-shop', 'era'].map((id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(), cut = [...e.querySelectorAll('span, small')].some((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== 'inline'); return { l: r.left, r: r.right, t: r.top, b: r.bottom, h: r.height, w: r.width, cut }; }));
-    const [play, daily, drift, shop, era] = b, at = ` at ${w}x${h}: ` + JSON.stringify(b.map((x) => [Math.round(x.t), Math.round(x.b), Math.round(x.w)]));
-    check(Math.abs(daily.h - drift.h) < 1 && Math.abs(daily.w - drift.w) < 1 && Math.abs(daily.t - drift.t) < 1, 'the pair matches' + at);
-    check(Math.abs(daily.l - play.l) < 1 && Math.abs(drift.r - play.r) < 1, 'and lines up with play' + at);
-    check(daily.t - play.b > 6.5 && shop.t - daily.b > 6.5 && era.t - shop.b > 5.5, 'room between the rows' + at);
-    check(!b.some((x) => x.cut), 'no text cut off' + at);
+    await vis(p, '#menu'); await sleep(250);
+    const b = await p.evaluate(() => ['btn-play', 'btn-daily', 'btn-drift', 'btn-journey', 'btn-goals', 'btn-shop'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, h: r.height, w: r.width }; }));
+    const [play, daily, drift, journey, goals, shop] = b, at = ` at ${w}x${h}: ` + JSON.stringify(b.map((x) => [Math.round(x.t), Math.round(x.b), Math.round(x.w)]));
+    check([drift, journey].every((x) => Math.abs(x.h - daily.h) < 1 && Math.abs(x.w - daily.w) < 1 && Math.abs(x.t - daily.t) < 1), 'the three modes match' + at);
+    check(Math.abs(daily.l - play.l) < 1 && Math.abs(journey.r - play.r) < 1, 'and line up with play' + at);
+    check(play.w > daily.w * 2.5 && play.w * play.h > daily.w * daily.h * 1.9, 'play is clearly the first' + at);
+    const inner = daily.t - play.b, outer = (h < w && h < 600 ? shop.t : goals.t) - daily.b;
+    check(inner > 11 && outer > inner + 3, `small gaps inside, bigger ones between (${Math.round(inner)}, ${Math.round(outer)})` + at);
+    const art = await p.evaluate(() => [...document.querySelectorAll('.menu-go .art')].map((e) => { const a = e.getBoundingClientRect(), q = e.parentNode.getBoundingClientRect(); return a.width > 40 && a.height > 25 && a.left >= q.left - 1 && a.right <= q.right + 1 && a.top >= q.top - 1 && a.bottom <= q.bottom + 1; }));
+    check(art.length === 4 && art.every(Boolean), 'each button carries its picture, inside the button' + at + art);
+    const clear = await p.evaluate(() => { const s = document.getElementById('play-sub').getBoundingClientRect(), b = document.getElementById('btn-play').getBoundingClientRect(); return (s.left - b.left) / b.width > 0.27 && (b.right - s.right) / b.width > 0.24; });
+    check(clear, 'and play keeps its words clear of it' + at);
   }
   await p.setViewportSize(CONFIGS[cfg].viewport); await sleep(200);
   await shot(p, 'menu-modes');
@@ -2598,11 +2797,17 @@ test('a first flight explains everything, in order, in plain words', async (cfg)
     const c = await box('#coach'), m = await box('#radar'), v = p.viewportSize();
     check(c.x >= 8 && c.x + c.width <= v.width - 8 && (c.x + c.width < m.x || c.y + c.height < m.y), `${want} is on screen and off the radar`);
   };
-  for (const say of ['STEER UP AND DOWN', 'GEM', 'FLY THROUGH THE FRAME', 'YOU HAVE 3 LIGHTS', '1 PAST YOU WILL COME BACK']) await next(say);
+  for (const say of ['STEER UP AND DOWN', 'FLY THROUGH THE FRAME', '1 PAST YOU WILL COME BACK']) await next(say);
   const count = await p.evaluate(() => [document.getElementById('d-back-n').textContent, window.PS.DriftPlay.sim().line.gems.length]);
   check(+count[0] === count[1] && count[1] > 0, 'the counter shows how many will come back: ' + count);
   check(/^FOSSIL · \d+ MILLION YEARS AGO$/.test(await txt(p, '#d-where')) && (await p.locator('#d-pips .on').count()) === 3, 'where you are and your lights are always shown');
-  for (const say of ['RADAR, BOTTOM RIGHT', 'YOU WILL MEET THIS PATH AGAIN', 'GATE', 'THIS IS THE PATH YOU JUST FLEW', 'SHARD']) { await next(say); if (say === 'GATE') await shot(p, 'drift-coach'); }
+  for (const say of ['GATE', 'THIS IS THE PATH YOU JUST FLEW']) { await next(say); if (say === 'GATE') await shot(p, 'drift-coach'); }
+  const told = await p.evaluate(() => { const s = window.PS.DriftPlay.sim(), near = s.ghosts.filter((g) => !g.gone && Math.hypot(g.x - s.x, g.y - s.y) < 60); return { t: s.time, n: s.n, near: near.length }; });
+  check(told.n === 2 && !told.near && told.t < 40, 'the old path is named before a past you is close: ' + JSON.stringify(told));
+  check(heard.filter((x) => x).length <= 6, 'and not more than needed was said so far: ' + heard);
+  const perk = await p.evaluate(() => window.PS.DriftPlay.sim().perks.length);
+  if (perk) { const said = await p.evaluate(() => { const d = window.PS.DriftPlay; for (let i = 0; i < 300; i++) { if (/YOURS FOR THIS FLIGHT$/.test(d.peek().coach)) return true; d.fast(0.1); } return false; }); check(said, 'the first perk is explained once it is quiet'); }
+  await next('SHARD', 40);
   await p.evaluate(() => { const s = window.PS.DriftPlay.sim(); s.truceUntil = s.clock + 600; s.hasteUntil = s.clock + 300; });
   await until(p, () => document.querySelectorAll('.d-power').length === 2);
   check((await txt(p, '#d-powers')).replace(/\s+/g, ' ') === 'TRUCE HASTE', 'active powers are named: ' + (await txt(p, '#d-powers')));
@@ -2614,6 +2819,31 @@ test('a first flight explains everything, in order, in plain words', async (cfg)
   check((await p.locator('.gi-mine .gi').count()) === (await p.evaluate(() => window.PS.DriftPlay.sim().perks.length)), 'your perks are explained on pause');
   return p;
 }, { timeout: 90000 });
+
+test('every perk is explained, also the one picked right before space, and no message overstays', async (cfg) => {
+  let picked = 0;
+  for (const seed of [3, 12, 21, 333, 444]) {
+    const p = await open(cfg, Object.assign({}, base, { v: 2, drift: { best: 100, flights: seed > 300 ? 3 : 0, era: 0, seen: seed > 300 ? { line: 2, steer: 2 } : {} } }), `?drift=1&pilot=casual&free=1&seed=${seed}`);
+    await flying(p);
+    const r = await p.evaluate(() => {
+      const d = window.PS.DriftPlay, s = d.sim(), said = [], NAME = Object.fromEntries(window.PS.PERK_INFO.map((q) => [q.id, q.name])), got = []; let now = '', since = 0, longest = 0, late = '';
+      for (let i = 0; i < 1000 && s.time < 95; i++) {
+        d.fast(0.1);
+        for (const id of s.perks) if (!got.some((g) => g[0] === id)) got.push([id, s.time, !!s.cross]);
+        const c = d.peek().coach;
+        if (c !== now) { if (c) said.push([c, s.time]); now = c; since = s.time; }
+        if (c && s.time - since > longest) { longest = s.time - since; late = c; }
+      }
+      return { longest, late, missing: got.filter((g) => g[1] < 68 && !said.some((q) => q[0].startsWith(NAME[g[0]] + ':') && q[1] >= g[1] - 0.2)), space: got.filter((g) => g[1] < 68 && g[2]).length };
+    });
+    picked += r.space;
+    check(!r.missing.length, `seed ${seed}: never explained: ${JSON.stringify(r.missing)}`);
+    check(r.longest < 7.5, `seed ${seed}: "${r.late}" stayed for ${r.longest.toFixed(1)}s`);
+    check(!p.errors.length, p.errors.join()); await close(p);
+  }
+  check(picked > 0, 'at least one was picked on the way into space');
+  return null;
+}, { timeout: 60000 });
 
 test('ending a flight keeps the rewards and touches nothing else', async (cfg) => {
   const p = await open(cfg, flownSave, '?drift=1&pilot=good&seed=5&ff=75');
@@ -2660,10 +2890,10 @@ test('a hit rewinds, and running out of lights ends the flight', async (cfg) => 
 test('leaving drift puts the normal game back exactly as it was', async (cfg) => {
   const p = await open(cfg, flownSave, '?mocklb=12&lat=20');
   await vis(p, '#menu');
-  const look = () => p.evaluate(() => ['#game', '#bg', '#menu', '#topbar', '#rail', '#btn-play', '#era'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, getComputedStyle(document.querySelector(q)).display, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }));
+  const look = () => p.evaluate(() => ['#game', '#bg', '#menu', '#topbar', '#rail', '#btn-play', '#btn-goals'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, getComputedStyle(document.querySelector(q)).display, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }));
   await sleep(500);
   const a = await look();
-  check((await txt(p, '#drift-best')) === 'Best 900', 'the button shows your best');
+  check((await txt(p, '#drift-sub')) === 'Best 900', 'the button shows your best');
   await p.click('#btn-drift'); await sleep(500);
   await p.click('#btn-d-pause'); await p.click('#btn-pause-menu'); await vis(p, '#flight');
   await p.click('#btn-fl-menu'); await vis(p, '#menu'); await sleep(500);
@@ -2901,6 +3131,31 @@ test('after the end of time the wormhole starts lap two, with other places and i
   return p;
 }, { timeout: 60000 });
 
+test('once around time: one clear moment, one mark in the museum, whichever era you start from', async (cfg) => {
+  for (const [era, base0] of [[0, 'the beginning'], [5, 'a later era']]) {
+    const p = await open(cfg, museumSave({ trex: 1 }, [], { best: 200000 }), `?drift=1&quick=1&seed=5&era=${era}&pilot=ace&free=1`);
+    await flying(p); await p.evaluate(() => window.PS.DriftPlay.keep(true));
+    const before = await save(p);
+    check(before.drift.round === false, 'no mark yet');
+    const turned = await p.evaluate((e) => { const d = window.PS.DriftPlay; for (let i = 0; i < 40 && d.sim().age < e + 7; i++) d.skip(40, (s) => s.age >= e + 7); return [d.sim().age, JSON.parse(localStorage.getItem('pastself.v1')).drift.round]; }, era);
+    check(turned[0] === era + 7 && turned[1] === false, `seven eras are not a full turn, not even through the wormhole: ${turned}`);
+    await p.evaluate((e) => { const d = window.PS.DriftPlay; for (let i = 0; i < 40 && !JSON.parse(localStorage.getItem('pastself.v1')).drift.round; i++) d.skip(5, () => window.PS.Save.data.drift.round); }, era);
+    await until(p, () => document.getElementById('coach-name').textContent === 'ONCE AROUND TIME', null, 6000);
+    check(/All eight eras in one flight\. The mark is in your museum/.test(await txt(p, '#coach-text')), 'and it says why');
+    const now = await peek(p); check(now.sim.era === era || now.sim.era === (era + 7) % 8, `it comes on the way back into ${base0}: ${now.sim.era}`);
+    await shot(p, 'round-' + era);
+    await p.click('#btn-d-pause'); await p.click('#btn-pause-menu'); await vis(p, '#flight');
+    check(/Once around time:\s+a mark in your museum/.test(await txt(p, '#fl-news')), 'the end screen says it too: ' + (await txt(p, '#fl-news')));
+    await p.click('#btn-fl-museum'); await vis(p, '#museum');
+    check(await p.locator('#mu-count .mu-round').isVisible() && (await p.locator('#mu-count circle').count()) === 8 && /^\d+\/48$/.test((await txt(p, '#mu-count')).trim()), 'eight dots beside the count');
+    await p.click('#mu-eras [data-era="7"]'); check((await txt(p, '#mu-cross small')) === 'You flew once around time', 'and the wormhole card remembers');
+    await noOverflow(p); await shot(p, 'round-museum-' + era);
+    const s = await save(p); check(s.drift.round === true && s.drift.best === before.drift.best, 'saved, and no best is touched');
+    check(!p.errors.length, p.errors.join()); await close(p);
+  }
+  return null;
+}, { timeout: 120000 });
+
 test('a gate says what comes next, and every shard of a crossing gives a light back', async (cfg) => {
   const p = await open(cfg, flownSave, '?drift=1&quick=1&seed=5&pilot=ace&free=1');
   await flying(p);
@@ -2963,7 +3218,7 @@ test('the museum empty, half full and complete, down to 320 pixels, by touch and
     const p = await open(cfg, museumSave(found, seen, more), '?mocklb=12&lat=20');
     await vis(p, '#menu'); await p.click('#btn-records'); await vis(p, '#records'); await tapTarget(p, '#btn-museum'); await p.click('#btn-museum'); await vis(p, '#museum');
     check((await txt(p, '#mu-count')) === `${Object.keys(found).length}/48`, name + ' count');
-    await p.click('#btn-museum-back'); await vis(p, '#records'); await p.click('#btn-museum'); await sleep(150); check(await p.locator('#museum').isVisible(), 'and it opens a second time');
+    check((await txt(p, '#mu-head')) === 'RECORDS' && await p.locator('#mu-tabs').isVisible(), 'as one of the record tabs'); await p.click('#mu-tabs [data-tab=runs]'); await vis(p, '#records'); await p.click('#btn-museum'); await sleep(150); check(await p.locator('#museum').isVisible(), 'and it opens a second time');
     for (const [w, h] of sizes) {
       await p.setViewportSize({ width: w, height: h }); await sleep(200);
       for (let era = 0; era < 8; era++) {
@@ -2976,8 +3231,8 @@ test('the museum empty, half full and complete, down to 320 pixels, by touch and
     if (cfg === 'desktop') {
       await p.setViewportSize({ width: 1440, height: 900 }); await p.focus('#mu-eras [data-era="3"]'); await p.keyboard.press('Enter'); await p.keyboard.press('ArrowRight'); check(await p.evaluate(() => window.PS.DriftMuseum.peek().era === 4), 'arrows turn the shelves'); check(await p.evaluate(() => document.activeElement.dataset.era === '4'), 'and the keyboard stays on the open shelf');
       if (BROWSER !== 'webkit') { await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); } check(await p.evaluate(() => !!document.activeElement.closest('#museum')), 'focus stays inside');
-      await p.keyboard.press('Escape'); await vis(p, '#records');
-    } else { await p.setViewportSize({ width: 390, height: 844 }); await p.click('#btn-museum-back'); await vis(p, '#records'); }
+      await p.keyboard.press('Escape'); await vis(p, '#menu');
+    } else { await p.setViewportSize({ width: 390, height: 844 }); await p.click('#btn-museum-back'); await vis(p, '#menu'); }
     if (name === 'full') { const s = await save(p); check(s.skins.includes('starlight'), 'a full museum has given its trail'); }
     check(!p.errors.length, p.errors.join()); await close(p);
   }

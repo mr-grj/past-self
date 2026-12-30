@@ -31,7 +31,7 @@
   function shelf() {
     const era = Eras.ERA[S.era], list = Eras.FINDS[S.era], got = list.filter((f) => found()[f.id]).length, total = Save.findCount(), left = list.length - got, body = $('mu-body');
     body.style.setProperty('--era', World.TINTS[S.era][0]);
-    $('mu-count').textContent = `${total}/${Eras.ALL.length}`;
+    $('mu-count').innerHTML = `${Save.data.drift.round ? `<span class="mu-round" role="img" aria-label="Once around time">${World.round}</span>` : ''}${total}/${Eras.ALL.length}`;
     $('mu-title').innerHTML = `${era.name.toUpperCase()}${UNIT[S.era] ? `<small>${UNIT[S.era]}</small>` : ''}`;
     $('mu-line').innerHTML = '';
     for (const p of Eras.PLACES[S.era]) {
@@ -54,7 +54,7 @@
     card.classList.toggle('hidden', !x);
     if (x) {
       card.className = `mu-card mu-cross${seen ? '' : ' no'}${S.pick === 'x' + x.id ? ' on' : ''}`; card.dataset.id = 'x' + x.id; card.dataset.tip = seen ? 'Read about it' : 'Fly past this era to see it';
-      card.querySelector('b').textContent = seen ? x.name : 'NOT SEEN YET'; card.querySelector('small').textContent = S.era < 7 ? `Space, on the way to ${Eras.ERA[S.era + 1].from}` : 'The way back to the beginning';
+      card.querySelector('b').textContent = seen ? x.name : 'NOT SEEN YET'; card.querySelector('small').textContent = S.era < 7 ? `Space, on the way to ${Eras.ERA[S.era + 1].from}` : Save.data.drift.round ? 'You flew once around time' : 'The way back to the beginning';
       const c = card.querySelector('canvas'); size(c, sharp()); World.postcard(c, 'x' + S.era, seen);
     }
     $('mu-note').textContent = total === Eras.ALL.length ? (Save.bombCount() === total ? 'You found everything, and past you is in every picture.' : `You found everything. Past you is in ${Save.bombCount()} of ${total}. Get past you into them all.`) : !open(S.era) ? 'Fly this far once, and you can start from here.' : left ? `${left} left to find here. Any flight through this era brings one.` : `This shelf is full. Past you is in ${list.filter((f) => found()[f.id] & 2).length} of ${list.length} pictures.`;
@@ -95,7 +95,7 @@
     const list = Eras.FINDS[S.era], first = list.find((f) => found()[f.id]) || list[0];
     S.pick = wide() ? first.id : '';
     const held = $('museum').contains(document.activeElement);
-    $('mu-big').classList.remove('up'); tabs(); shelf();
+    $('mu-big').classList.remove('up'); tabs(); shelf(); $('mu-body').scrollTop = $('mu-hall').scrollTop = 0;
     if (wide()) detail();
     if (held && !$('museum').contains(document.activeElement)) $('mu-eras').children[S.era].focus({ preventScroll: true });
   }
@@ -110,7 +110,7 @@
       $('museum').addEventListener('pointerdown', (e) => { if (e.target.id === 'museum' || !e.target.closest('#mu-big')) { if ($('mu-big').classList.contains('up')) { hide(); e.preventDefault(); return; } } swipe = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY }; });
       $('museum').addEventListener('pointerup', (e) => { if (!swipe) return; const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y; swipe = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.8 && !$('mu-big').classList.contains('up')) go(S.era + (dx < 0 ? 1 : -1)); });
     },
-    open(era) { go(era || 0); $('museum').scrollTop = 0; },
+    open(era) { go(era || 0); },
     close() { $('mu-big').classList.remove('up'); $('mu-grid').innerHTML = ''; },
     resize() { const pick = S.pick; go(S.era); if (wide() && pick) { S.pick = pick; show(pick); } },
     key(e) {
