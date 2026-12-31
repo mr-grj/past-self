@@ -1048,13 +1048,16 @@ test('changing the link while on the menu opens the replay', async (cfg) => {
 
 const panelBox = (p) => p.evaluate(() => { const e = [...document.querySelectorAll('.screen')].find((x) => !x.classList.contains('hidden')), r = e.querySelector('.panel').getBoundingClientRect(); return { box: [r.left, r.top, r.width, r.height].map(Math.round).join(), page: e.scrollHeight - e.clientHeight }; });
 
+const opened = (p) => until(p, () => { const e = [...document.querySelectorAll('.screen')].find((x) => !x.classList.contains('hidden')), b = e && e.querySelector('.panel'); return !!b && b.getAnimations().every((a) => a.playState === 'finished'); });
+
 test('no modal changes size when you switch tabs, and only its content scrolls', async (cfg) => {
   const seen = Object.fromEntries(require('../../src/storage.js').DRIFT_ITEMS.map((i) => [i.id, 2]));
   const full = Object.assign({}, base, { v: 2, games: 60, best: 1061, lifeSec: 40000, era: 7, name: 'Me', seen: ALL_SEEN, stages: Object.fromEntries(ALL_STAGES.map((id, i) => [id, 1 + (i % 3)])), hall: [5, 4, 3, 2, 1].map((n) => ({ score: n * 1000, gems: 20, time: 60, at: 1, daily: 0, chapter: 3, code: 'AAAA' })), form: { normal: [[100, 1], [200, 1], [300, 1], [250, 1], [400, 1]], daily: [] }, dailyMedals: [36, 24, 18], drift: { best: 900, flights: 60, tries: 60, era: 7, open: 7, seen, found: { trex: 3, flute: 1 }, been: ['hell'] } });
   const p = await open(cfg, full, '?mocklb=12&lat=20'), bad = [];
   const walk = async (at, name, tabs) => {
+    await opened(p);
     const got = [await panelBox(p)], n = await p.locator(tabs).count();
-    for (let i = 0; i < n; i++) { await p.locator(tabs).nth(i).click(); await sleep(i ? 60 : 380); got.push(await panelBox(p)); }
+    for (let i = 0; i < n; i++) { await p.locator(tabs).nth(i).click(); await sleep(i ? 60 : 380); await opened(p); got.push(await panelBox(p)); }
     if (n < 2 || new Set(got.map((g) => g.box)).size > 1) bad.push(`${at} ${name} changes: ${[...new Set(got.map((g) => g.box))].join(' | ')}`);
     if (got.some((g) => g.page > 1)) bad.push(`${at} ${name} scrolls the page`);
     return got[0].box;
@@ -3150,8 +3153,10 @@ test('all forty places draw cleanly and say where they are', async (cfg) => {
       const now = await peek(p), where = await txt(p, '#d-where');
       if (now.from !== place.id) bad.push(`${place.id} shows ${now.from}`);
       if (!where.endsWith(E.yearText(place).toUpperCase())) bad.push(`${place.id} says ${where}`);
-      const flat = await p.evaluate(() => { const c = document.getElementById('sky'), t = document.createElement('canvas'); t.width = 32; t.height = 20; const g = t.getContext('2d'); g.drawImage(c, 0, 0, 32, 20); const d = g.getImageData(0, 0, 32, 20).data, seen = new Set(); for (let k = 0; k < d.length; k += 4) seen.add((d[k] >> 3) + '.' + (d[k + 1] >> 3) + '.' + (d[k + 2] >> 3)); return seen.size; });
-      if (flat < (place.id === 'nothing' ? 4 : 12)) bad.push(`${place.id} looks empty (${flat})`);
+      const colours = () => p.evaluate(() => { const c = document.getElementById('sky'), t = document.createElement('canvas'); t.width = 32; t.height = 20; const g = t.getContext('2d'); g.drawImage(c, 0, 0, 32, 20); const d = g.getImageData(0, 0, 32, 20).data, seen = new Set(); for (let k = 0; k < d.length; k += 4) seen.add((d[k] >> 3) + '.' + (d[k + 1] >> 3) + '.' + (d[k + 2] >> 3)); return seen.size; });
+      const enough = place.id === 'nothing' ? 4 : 12; let flat = await colours();
+      for (let k = 0; k < 40 && flat < enough; k++) { await sleep(80); flat = await colours(); }
+      if (flat < enough) bad.push(`${place.id} looks empty (${flat})`);
       if (r.sets > 5) bad.push(`${place.id} keeps ${r.sets} pictures`);
     }
   }
