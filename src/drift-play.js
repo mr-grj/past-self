@@ -58,11 +58,11 @@
   };
   const ROUND = Eras.ERA.length;
   const SILENT = new Proxy({}, { get: () => () => {} });
-  const STALE = 6, BREATH = 1.4, SAID = { gem: 'back' };
+  const STALE = 6, BREATH = 1.4, READ = 1, SAID = { gem: 'back' };
   const DYING = 1.5, LOG_MAX = 2400, LAPS = 4;
 
   const metres = (x) => Math.floor(x / 10), say = (n) => n.toLocaleString();
-  const TALK = { list: [], left: 0, gap: 0, now: '' };
+  const TALK = { list: [], left: 0, gap: 0, now: '', msg: null, read: 0 };
   const S = { on: false, phase: '', sim: null, pilot: null, look: null, acc: 0, hold: 0, slow: 0, lit: 0, heat: 0, keys: {}, touch: null, log: [], logGap: 30, logAt: 0, gems: [], hits: [], beat: false, shown: '', met: new Set(), draw: 0, dist: 0, leftFull: -1e9, times: [], host: null, plan: null, at: {}, leg: '', been: [], got: [], facts: [], over: new Set(), legs: new Set(), quest: null, year: '', tickAt: 0, base: 0 };
 
   function begin(opts) {
@@ -84,7 +84,7 @@
     V.look(s, s.x, s.y, 0, true); V.paintAhead(FLOATS(), DRIFT_ITEMS.map((i) => [i.name, i.kind === 'avoid' ? V.DANGER : i.color, 20]).concat([['FASTER', '#5cffb0', 17], ['SLOWER', '#c9c2ea', 17]])); V.best = base ? 0 : dr.best * 10;
     $('d-perks').innerHTML = $('d-powers').innerHTML = ''; $('d-dist').textContent = '0';
     $('d-best').textContent = base ? `FROM ${Eras.ERA[base].from.toUpperCase()}` : dr.best ? `BEST ${say(dr.best)}` : '';
-    S.panel = {}; TALK.list.length = 0; TALK.left = TALK.gap = 0; hush(); status(s); arrive(s); look(s);
+    S.panel = {}; TALK.list.length = 0; TALK.msg = null; TALK.left = TALK.gap = 0; hush(); status(s); arrive(s); look(s);
     V.door = base && !opts.quick ? 0.001 : 0;
     if (V.door) { Sound.door(); tell('worm', 'WORMHOLE · THEORY', Eras.WORMHOLE.text, '#c9b8ff', true); }
     document.body.classList.toggle('from', !!base);
@@ -157,7 +157,9 @@
   function learn(id) { if (!S.pilot) { Save.data.drift.seen[id] = Math.min(2, known(id) + 1); Save.save(); } }
   function tell(mark, name, text, color, urgent, wide, more) {
     const m = Object.assign({ wide, mark: MARK[mark] || (mark === 'past' ? past() : ITEM[mark] ? S.host.itemIcon(ITEM[mark], true) : icon(mark)), name, text, color: color || '#ffffff', wait: 0 }, more);
-    if (urgent) { hush(); TALK.list.unshift(m); TALK.left = TALK.gap = 0; } else if (TALK.list.length < 4) TALK.list.push(m);
+    if (!urgent) { TALK.list.push(m); return; }
+    const cut = TALK.msg && TALK.msg.keep && TALK.left > 2 ? [TALK.msg] : [];
+    hush(); TALK.list.unshift(m, ...cut); TALK.left = TALK.gap = 0;
   }
   function teach(id, urgent, quiet) {
     if (S.met.has(id) || known(id) >= 2) return;
@@ -165,21 +167,31 @@
     const [mark, name, text] = LESSON[id];
     tell(mark, name, text(), '', urgent, false, { id, quiet });
   }
-  const clear = () => { TALK.list = TALK.list.filter((m) => m.keep); };
+  function sift(ok) { TALK.list = TALK.list.filter((m) => { if (ok(m)) return true; if (m.id) S.met.delete(m.id); return false; }); }
+  const clear = () => sift((m) => m.keep);
   const calm = (s) => !s.shadow && ![s.ghosts, s.clocks, s.walls, s.traps, s.mirrors].some((list) => list.some((q) => !q.gone && !q.hit && q.x > s.x - 40 && q.x - s.x < 760 && Math.abs(q.y - s.y) < 260));
   function stale(dt) {
     for (const m of TALK.list) m.wait += dt;
-    TALK.list = TALK.list.filter((m) => { if (m.wait < (m.life || STALE)) return true; if (m.id) S.met.delete(m.id); return false; });
+    sift((m) => m.wait < (m.life || STALE));
   }
-  function hush() { TALK.now = ''; $('coach').classList.remove('on'); $('radar').classList.remove('point'); }
+  function taught(id) { learn(id); if (id === 'record' && !known('gate')) learn('gate'); }
+  function hush() {
+    if (TALK.msg && TALK.msg.id && TALK.read < READ) S.met.delete(TALK.msg.id);
+    TALK.msg = null; TALK.now = ''; $('coach').classList.remove('on'); $('radar').classList.remove('point');
+  }
   function talk(dt) {
     stale(dt);
-    if (TALK.left > 0) { if ((TALK.left -= dt) <= 0) { hush(); TALK.gap = BREATH; } return; }
+    if (TALK.left > 0) {
+      const had = TALK.read; TALK.read += dt;
+      if (had < READ && TALK.read >= READ && TALK.msg && TALK.msg.id) taught(TALK.msg.id);
+      if ((TALK.left -= dt) <= 0) { hush(); TALK.gap = BREATH; }
+      return;
+    }
     if ((TALK.gap -= dt) > 0 || !TALK.list.length) return;
     const easy = calm(S.sim), at = TALK.list.findIndex((q) => !q.quiet || easy);
     if (at < 0) return;
     const m = TALK.list.splice(at, 1)[0];
-    if (m.id) learn(m.id);
+    TALK.msg = m; TALK.read = 0;
     TALK.now = m.name; TALK.left = 2.4 + (m.name.length + m.text.length) * 0.042;
     $('coach-ic').innerHTML = m.mark; $('coach-name').textContent = m.name; $('coach-name').style.color = m.color; $('coach-text').textContent = m.text;
     $('coach').classList.toggle('wide', !!m.wide); $('coach').classList.add('on'); $('radar').classList.toggle('point', /^RADAR/.test(m.name));
@@ -221,6 +233,7 @@
   }
   const FLOATS = () => [['CLOSE CALL', '#ffffff', 17], ['A LIGHT BACK', '#ffffff', 18], ['ALL OF THEM: A LIGHT BACK', V.COL.shard, 20], ['ALL OF THEM: +3 COINS', V.COL.shard, 20], ['SHAKEN OFF', '#ffffff', 18], ['1 PAST YOU GONE', V.COL.rewind, 16], ['CAUGHT', V.COL.hunt, 18], ['PAST YOU GOT IN THE PICTURE', S.look.ghost, 17], ['JUPITER FLINGS YOU ON', '#5cffb0', 19], ['JUPITER HOLDS YOU BACK', '#c9c2ea', 19]]
     .concat(PERK_INFO.map((p) => [p.name, '#ffffff', 22]), DRIFT_ITEMS.map((i) => [i.name, V.COL[i.id] || i.color, 20]));
+  const twice = (it) => it.text.replace(/, \ds$/, '');
   const light = () => { S.lit = 2.2; $('dhud').classList.add('lit'); };
   const LABEL = { FACT: '#8dffc8', THEORY: '#c9b8ff', FORECAST: '#a9d4ff' };
   const HEARD = {
@@ -233,7 +246,7 @@
       V.burst(e.x, e.y, c, 26, 320, 0.8, 5, 160); V.ring(e.x, e.y, c, 16, 210, 0.7, 5); V.pop(c, 0.14); V.float(s.x + 60, s.y - 56, ITEM[e.power].name, c, 20);
       fx[{ truce: 'revive', leap: 'warp' }[e.power] || e.power]();
     },
-    gift(e, s, fx) { const c = V.COL[e.power]; V.ring(s.x, s.y, c, 16, 210, 0.7, 5); V.pop(c, 0.14); V.float(s.x + 60, s.y - 56, ITEM[e.power].name, c, 20); fx[{ truce: 'revive', leap: 'warp' }[e.power] || e.power](); light(); },
+    gift(e, s, fx) { const c = V.COL[e.power]; for (const m of TALK.list.concat(TALK.msg || [])) if (m.later === e.power) { m.text = twice(ITEM[e.power]); if (m === TALK.msg) $('coach-text').textContent = m.text; } V.ring(s.x, s.y, c, 16, 210, 0.7, 5); V.pop(c, 0.14); V.float(s.x + 60, s.y - 56, ITEM[e.power].name, c, 20); fx[{ truce: 'revive', leap: 'warp' }[e.power] || e.power](); light(); },
     erase(e) { V.float(e.x, e.y - 30, '1 PAST YOU GONE', V.COL.rewind, 16); V.burst(e.x, e.y, S.look.ghost, 16, 190, 0.6, 4); V.ring(e.x, e.y, V.COL.rewind, 8, 70, 0.5, 3); },
     fade(e) { V.burst(e.x, e.y, S.look.ghost, 8, 120, 0.5, 3); },
     ally(e) { V.ring(e.x, e.y, V.COL.truce, 8, 60, 0.5, 3); },
@@ -254,7 +267,7 @@
       const p = V.PERK[e.perk] || ITEM[e.perk], gift = !V.PERK[e.perk], now = s.n > 1 || known('line') >= 2;
       V.burst(e.x, e.y, V.tint(s), 34, 380, 0.9, 5, 120); V.float(s.x + 40, s.y - 64, p.name, gift ? p.color : '#ffffff', 22);
       fx.gate(); if (gift && !e.later) fx[{ truce: 'revive', leap: 'warp' }[e.perk] || e.perk](); else fx.perk(); S.host.vibrate(20);
-      if (gift) { tell(e.perk, `${p.name}, TWICE AS LONG`, e.later ? 'It starts when you are back from space' : p.text.replace(/, \ds$/, ''), p.color, true, false, { keep: true, life: 25 }); light(); return; }
+      if (gift) { tell(e.perk, `${p.name}, TWICE AS LONG`, e.later ? 'It starts when you are back from space' : twice(p), p.color, true, false, { keep: true, life: 25, later: e.later ? e.perk : '' }); light(); return; }
       tell(p.icon, e.perk === 'light' ? 'HALF A LIGHT' : `${p.name}: YOURS FOR THIS FLIGHT`, e.perk === 'light' ? 'The bar for a new light fills up by half' : PERK_TEXT[e.perk], '', now, false, { quiet: !now, keep: true, life: 25 });
       $('d-perks').innerHTML = s.perks.map((id) => `<i role="img" aria-label="${V.PERK[id].name}: ${PERK_TEXT[id]}">${icon(V.PERK[id].icon)}<small>${V.PERK[id].name}</small></i>`).join('');
       light();

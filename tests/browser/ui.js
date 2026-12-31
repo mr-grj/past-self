@@ -672,6 +672,7 @@ test('board and skins panels keep one size across tabs and states', async (cfg) 
 async function tapDraw(p) {
   await p.evaluate(() => {
     const R = PS.Render, d = R.draw;
+    window.__tapped = true;
     R.draw = function (sim, skin, o) { window.__sim = sim; window.__best = !!(o && o.best); window.__opts = o ? Object.assign({}, o) : {}; return d.apply(this, arguments); };
   });
 }
@@ -2375,7 +2376,7 @@ async function flyStage(p, id) {
 }
 async function onStart(p) {
   await vis(p, '#hint');
-  await until(p, () => !window.__sim || window.__sim.step === 0);
+  await until(p, () => !window.__tapped || (!!window.__sim && window.__sim.step === 0));
 }
 
 test('journey map: keys and swipes move through eras and stages', async (cfg) => {
@@ -2848,6 +2849,51 @@ test('every perk is explained, also the one picked right before space, and no me
   }
   check(picked > 0, 'at least one was picked on the way into space');
   return null;
+}, { timeout: 60000 });
+
+test('a drift message is never out of date, comes back when it was cut off, and teaches the guide', async (cfg) => {
+  const p = await open(cfg, Object.assign({}, base, { v: 2, drift: { best: 0, flights: 0, era: 0, seen: {} } }), '?drift=1&free=1&seed=12');
+  await flying(p);
+  const seen = await p.evaluate(() => {
+    const d = window.PS.DriftPlay, of = () => window.PS.Save.data.drift.seen, r = {};
+    for (let i = 0; i < 400 && d.peek().coach !== 'GATE'; i++) d.fast(0.1);
+    r.shown = d.peek().coach; d.fast(0.3); r.early = of().record || 0; d.fast(1); r.record = of().record; r.gate = of().gate;
+    return r;
+  });
+  check(seen.shown === 'GATE' && seen.early === 0, 'a message counts once it could be read: ' + JSON.stringify(seen));
+  check(seen.record === 1 && seen.gate === 1, 'the gate is known in the guide as well: ' + JSON.stringify(seen));
+  await p.click('#btn-d-pause'); await vis(p, '#pause'); await p.click('#pause-tabs [data-tab="guide"]');
+  check(!/Can appear in stretch 2\b/.test(await txt(p, '#pause')), 'no ??? for the gate you just read about');
+  await close(p);
+
+  const q = await open(cfg, Object.assign({}, base, { v: 2, drift: { best: 100, flights: 9, era: 0, seen: { steer: 2, line: 2, record: 2, gate: 2, radar: 2 } } }), '?drift=1&free=1&seed=12');
+  await flying(q);
+  const r = await q.evaluate(() => {
+    const d = window.PS.DriftPlay, s = d.sim(), out = {}, text = () => document.getElementById('coach-text').textContent;
+    d.fast(9);
+    for (let i = 0; i < 100 && d.peek().coach; i++) d.fast(0.1);
+    const gate = { perk: 'truce', later: true, x: s.x, y: s.y };
+    s.emit('gate', gate); d.fast(0.4); out.space = [d.peek().coach, text()];
+    s.emit('gift', { power: 'truce' }); d.fast(0.1); out.back = [d.peek().coach, text()];
+    return out;
+  });
+  check(/^TRUCE, TWICE/.test(r.space[0]) && /starts when you are back/.test(r.space[1]), 'in space it says when: ' + JSON.stringify(r));
+  check(/^TRUCE, TWICE/.test(r.back[0]) && !/back from space/.test(r.back[1]) && r.back[1].length > 8, 'back from space it says what: ' + JSON.stringify(r));
+  await close(q);
+
+  const c = await open(cfg, Object.assign({}, base, { v: 2, drift: { best: 100, flights: 9, era: 0, seen: { steer: 2, line: 2, record: 2, gate: 2, radar: 2 } } }), '?drift=1&seed=12');
+  await flying(c);
+  const cut = await c.evaluate(() => {
+    const d = window.PS.DriftPlay, s = d.sim(), said = [];
+    s.free = true; d.fast(9);
+    for (let i = 0; i < 100 && d.peek().coach; i++) d.fast(0.1);
+    s.emit('gate', { perk: 'net', x: s.x, y: s.y }); d.fast(0.4); said.push(d.peek().coach);
+    s.emit('hit', { x: s.x, y: s.y, lights: 2, by: 'ghost' }); d.fast(0.4); said.push(d.peek().coach);
+    for (let i = 0; i < 120 && !/YOURS/.test(d.peek().coach); i++) d.fast(0.1);
+    said.push(d.peek().coach); return said;
+  });
+  check(/YOURS/.test(cut[0]) && /^HIT/.test(cut[1]) && cut[2] === cut[0], 'a perk cut off by a hit is explained again: ' + JSON.stringify(cut));
+  return c;
 }, { timeout: 60000 });
 
 test('ending a flight keeps the rewards and touches nothing else', async (cfg) => {

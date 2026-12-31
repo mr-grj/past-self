@@ -1567,7 +1567,7 @@
     quit.dataset.tip = G.drift ? 'Keep what you earned' : 'Give up. Nobody saw.';
     $('btn-pause-retry').classList.toggle('hidden', !G.stage);
     $('btn-pause-museum').classList.toggle('hidden', !G.drift);
-    if (G.drift) { DriftPlay.how($('pause-how')); pauseTab('how'); }
+    if (G.drift) { Guide.render(); DriftPlay.how($('pause-how')); pauseTab('how'); }
     show('pause');
   }
   function pauseTab(tab) {
